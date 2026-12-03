@@ -16,3 +16,4 @@ htmlcov/
 *.db
 .DS_Store
 /data/
+/profiles/

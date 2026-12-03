@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f6f2">
+  <title>SpoolSense Chroma · Color workbench</title>
+  <link rel="icon" type="image/png" href="/static/chroma-icon.png">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><img class="brand-logo" src="/static/chroma-logo.png" alt="SpoolSense Chroma" width="216" height="72"></div>
+    <span class="local"><i></i> 3MF workbench</span>
+  </header>
+  <main>
+    <div class="intro">
+      <div>
+        <h1>Color workbench</h1>
+        <p>Preview a multicolor 3MF and find recipes for your loaded filaments.</p>
+      </div>
+      <div class="actions">
+        <button type="button" id="load-demo" class="button secondary">Load demo</button>
+        <button type="button" id="upload" class="button primary"><span aria-hidden="true">↑</span> Open 3MF</button>
+        <input type="file" id="file" accept=".3mf,application/vnd.ms-package.3dmanufacturing-3dmodel+xml" hidden>
+      </div>
+    </div>
+    <p id="status" role="status" class="status"></p>
+    <div class="workspace">
+      <div class="main-column">
+        <section class="panel preview" aria-labelledby="preview-heading">
+          <div class="panel-head">
+            <div><h2 id="preview-heading">Model preview</h2><p id="model-label">Opening built-in model…</p></div>
+            <div class="view-controls" aria-label="Preview controls">
+              <button type="button" id="zoom-out" class="button secondary" aria-label="Zoom out">−</button>
+              <button type="button" id="zoom-in" class="button secondary" aria-label="Zoom in">+</button>
+              <button type="button" id="reset" class="button secondary" aria-label="Reset view">↺ <span>Reset view</span></button>
+            </div>
+          </div>
+          <div class="viewer-pair">
+            <div class="viewer" id="viewer">
+              <canvas id="model" tabindex="0" aria-label="Original 3D model. Arrow keys rotate, plus and minus zoom, Home resets the view."></canvas>
+              <span class="viewer-title">Original</span>
+              <p id="viewer-message" class="viewer-message" hidden></p>
+              <span id="model-metrics" class="model-metrics"></span>
+            </div>
+            <div class="viewer" id="prediction-viewer">
+              <canvas id="prediction-model" tabindex="0" aria-label="Predicted 3D model. Arrow keys rotate, plus and minus zoom, Home resets the view."></canvas>
+              <span class="viewer-title">Converted color preview</span>
+              <p id="prediction-message" class="viewer-message">Waiting for recipes…</p>
+              <span class="viewer-help">Drag to rotate · Scroll to zoom</span>
+            </div>
+          </div>
+        </section>
+        <section class="panel results" aria-labelledby="results-heading">
+          <div class="panel-head">
+            <div><h2 id="results-heading">Color recipes</h2><p id="results-summary">Calculating with the loaded palette…</p></div>
+            <button type="button" class="button secondary" id="download" disabled>↓ <span>Recipe JSON</span></button>
+          </div>
+          <div class="export-bar">
+            <button type="button" id="convert" class="button primary" disabled>↓ <span>Download converted 3MF</span></button>
+            <span id="conversion-target">Bambu P3C · 0.4 mm · 0.20 mm Standard · PLA/PLA+</span>
+          </div>
+          <p class="table-note" id="conversion-note">Export replaces the printer, process and filament presets with this target. Review the project and slot mapping in Studio before printing.</p>
+          <div id="warning-list" class="warnings" hidden></div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th scope="col">Target</th><th scope="col">Predicted</th><th scope="col">Filament mix</th><th scope="col">ΔE₀₀</th></tr></thead>
+              <tbody id="recipes"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      <aside class="panel palette" aria-labelledby="palette-heading">
+        <div class="panel-head">
+          <div><h2 id="palette-heading">Physical palette</h2><p id="palette-summary"></p></div>
+          <span class="capacity" id="capacity"></span>
+        </div>
+        <div id="palette-slots" class="slots"></div>
+        <div class="palette-actions">
+          <button type="button" class="button secondary" id="add-slot">+ <span>Add filament</span></button>
+          <button type="button" class="button text-button" id="restore-black" hidden>Restore black</button>
+        </div>
+        <div class="palette-note">
+          <strong>Check your slot order</strong>
+          <p>Match the slots shown here to your printer. Removing a filament shifts every slot below it up one position.</p>
+          <p id="material-warning" class="material-warning" hidden></p>
+        </div>
+      </aside>
+    </div>
+    <footer><span>Models are processed by this server and discarded after processing.</span></footer>
+  </main>
+  <dialog id="edit-dialog" aria-labelledby="edit-heading">
+    <div class="dialog-head"><h2 id="edit-heading">Edit filament</h2><button type="button" id="close-dialog" class="button secondary" aria-label="Close filament editor">×</button></div>
+    <div class="dialog-body">
+      <section class="catalogue" aria-labelledby="catalogue-heading">
+        <div class="catalogue-header">
+          <h3 id="catalogue-heading">Filament catalogue</h3>
+          <button type="button" class="button secondary" id="catalogue-sync" hidden>Download catalogue</button>
+        </div>
+        <label for="catalogue-database">Filament database</label>
+        <select id="catalogue-database" disabled></select>
+        <p class="catalogue-status" id="catalogue-credit" hidden><a id="catalogue-credit-link" target="_blank" rel="noopener noreferrer"></a><span id="catalogue-description"></span></p>
+        <p id="catalogue-source" class="catalogue-status" role="status"></p>
+        <label for="catalogue-search">Search catalogue</label>
+        <input type="search" id="catalogue-search" placeholder="Color name, hex, brand, or material" maxlength="120" autofocus>
+        <div class="form-grid catalogue-filters">
+          <label>Filter by brand <input type="search" id="catalogue-brand" placeholder="Exact brand name" maxlength="120"></label>
+          <label>Filter by material or type <input type="search" id="catalogue-type" placeholder="e.g. PLA or PLA+" maxlength="60"></label>
+        </div>
+        <p id="catalogue-status" role="status" class="catalogue-status"></p>
+        <div id="catalogue-results" class="catalogue-results"></div>
+        <button type="button" class="button secondary" id="catalogue-more" aria-controls="catalogue-results" hidden>Load more</button>
+      </section>
+      <form id="filament-form">
+        <h3>Filament details</h3>
+        <div class="form-grid">
+          <label>Name <input id="filament-name" required maxlength="120"></label>
+          <label>Brand <input id="filament-brand" maxlength="120"></label>
+          <label>Material <input id="filament-material" required maxlength="60"></label>
+          <label>Hex color <input id="filament-hex" required pattern="#[0-9A-Fa-f]{6}" placeholder="#0599AD" maxlength="7"></label>
+        </div>
+        <fieldset><legend>Measured CIELAB (optional)</legend>
+          <div class="form-grid lab-grid">
+            <label>L* <input id="lab-l" type="number" min="0" max="100" step="any"></label>
+            <label>a* <input id="lab-a" type="number" step="any"></label>
+            <label>b* <input id="lab-b" type="number" step="any"></label>
+          </div>
+        </fieldset>
+        <label class="checkbox" id="save-catalogue-option" hidden><input type="checkbox" id="save-catalogue"> Save to local catalogue</label>
+        <p id="form-error" class="form-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button type="button" id="remove-slot" class="button text-button destructive" hidden>Remove filament</button>
+          <button type="submit" class="button primary" id="apply-filament">Use filament</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+</body>
+</html>

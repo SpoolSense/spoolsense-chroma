@@ -1,0 +1,408 @@
+"""HTTP application for model previews and experimental recipe planning."""
+
+from __future__ import annotations
+
+import os
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
+from pathlib import Path
+from threading import BoundedSemaphore, Lock
+from typing import Annotated
+
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from starlette.concurrency import run_in_threadpool
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from .colors import Lab, hex_to_lab, hex_to_srgb, srgb_to_hex, validate_lab
+from .demo import demo_3mf
+from .reader import read_3mf
+from .solver import solve_recipes
+from .storage import ColorStore, FilamentColor
+from .sync import (
+    CATALOGUES,
+    DEFAULT_SOURCE,
+    catalogue_path,
+    get_sync_status,
+    sync_catalogue,
+)
+
+MAX_UPLOAD = 25 * 1024 * 1024
+STATIC = Path(__file__).parent / "static"
+
+
+def _concurrency_setting(name: str, default: int, maximum: int) -> int:
+    try:
+        value = int(os.environ.get(name, str(default)))
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an integer between 1 and {maximum}") from exc
+    if not 1 <= value <= maximum:
+        raise ValueError(f"{name} must be between 1 and {maximum}")
+    return value
+
+
+class FilamentInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    name: str = Field(min_length=1, max_length=120)
+    manufacturer: str = Field(default="Manual", min_length=1, max_length=120)
+    material: str = Field(default="PLA", min_length=1, max_length=80)
+    hex: str
+    lab: tuple[float, float, float] | None = None
+
+    @field_validator("hex")
+    @classmethod
+    def valid_hex(cls, value: str) -> str:
+        return srgb_to_hex(hex_to_srgb(value))
+
+    @field_validator("lab")
+    @classmethod
+    def valid_lab(cls, value):
+        if value is not None:
+            validate_lab(Lab(*value))
+        return value
+
+    @field_validator("name", "manufacturer", "material")
+    @classmethod
+    def nonblank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Must not be blank")
+        return value.strip()
+
+
+class SolveInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    targets: list[str] = Field(min_length=1, max_length=256)
+    filaments: list[FilamentInput] = Field(min_length=1, max_length=7)
+    step_percent: int = Field(default=10, strict=True)
+    max_components: int = Field(default=3, ge=1, le=3, strict=True)
+
+    @field_validator("targets")
+    @classmethod
+    def valid_targets(cls, values: list[str]) -> list[str]:
+        return [srgb_to_hex(hex_to_srgb(value)) for value in values]
+
+    @field_validator("step_percent")
+    @classmethod
+    def valid_step(cls, value: int) -> int:
+        if value not in (5, 10, 20, 25, 50):
+            raise ValueError("Choose a grid step of 5, 10, 20, 25 or 50 percent")
+        return value
+
+
+def _solve(body: SolveInput) -> dict:
+    warnings = [
+        "Experimental Lab-average model: predicted colors are not calibrated printed colors.",
+        "Check physical slot mapping in the slicer before printing.",
+    ]
+    if any(f.lab is None for f in body.filaments):
+        warnings.append(
+            "Some filament colors use screen hex values rather than measured Lab."
+        )
+    if len({f.material.casefold() for f in body.filaments}) > 1:
+        warnings.append(
+            "Mixed materials selected. Use compatible filaments of the same material."
+        )
+    labs = [
+        Lab(*f.lab) if f.lab is not None else hex_to_lab(f.hex) for f in body.filaments
+    ]
+    return {
+        "recipes": solve_recipes(
+            [hex_to_lab(target) for target in body.targets],
+            labs,
+            step_percent=body.step_percent,
+            max_components=body.max_components,
+        ),
+        "warnings": warnings,
+    }
+
+
+def create_app(
+    db_path: str | Path | None = None, *, public: bool | None = None
+) -> FastAPI:
+    """Public mode keeps catalogue edits in the browser rather than shared storage."""
+    public = os.environ.get("CHROMA_PUBLIC", "0") == "1" if public is None else public
+    db_path = Path(db_path or os.environ.get("CHROMA_DB", "data/colors.sqlite3"))
+    sync_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="catalogue")
+    sync_lock = Lock()
+    sync_futures = {}
+
+    @asynccontextmanager
+    async def lifespan(app):
+        yield
+        await run_in_threadpool(sync_pool.shutdown, wait=True)
+
+    app = FastAPI(
+        title="SpoolSense Chroma", docs_url=None, redoc_url=None, lifespan=lifespan
+    )
+    job_count = _concurrency_setting("CHROMA_COMPUTE_JOBS", 2, 8)
+    upload_count = _concurrency_setting("CHROMA_UPLOAD_CONCURRENCY", 4, 16)
+    jobs = BoundedSemaphore(job_count)
+    uploads = BoundedSemaphore(upload_count)
+
+    async def compute(function, *args):
+        if not jobs.acquire(blocking=False):
+            raise HTTPException(503, "Server is busy. Please try again shortly.")
+        try:
+            return await run_in_threadpool(function, *args)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        finally:
+            jobs.release()
+
+    @app.middleware("http")
+    async def headers_and_limits(request: Request, call_next):
+        if request.method == "POST":
+            # Browser clients may only submit to their own site.
+            origin = request.headers.get("origin")
+            if (
+                origin
+                and origin != f"{request.url.scheme}://{request.headers.get('host')}"
+            ):
+                return Response(
+                    "Cross-origin requests are not allowed", status_code=403
+                )
+            limit = (
+                MAX_UPLOAD + 256 * 1024
+                if request.url.path == "/api/convert"
+                else MAX_UPLOAD
+                if request.url.path == "/api/preview"
+                else 256 * 1024
+            )
+            data = bytearray()
+            async for chunk in request.stream():
+                data.extend(chunk)
+                if len(data) > limit:
+                    return Response("Upload exceeds the size limit", status_code=413)
+            request._body = bytes(data)
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; "
+            "frame-ancestors 'none'; base-uri 'none'"
+        )
+        return response
+
+    @app.get("/api/config")
+    def config():
+        from .writer import conversion_profile_available
+
+        return {
+            "public": public,
+            "max_upload_bytes": MAX_UPLOAD,
+            "persistent_catalogue": not public,
+            "catalogues": CATALOGUES,
+            "default_catalogue": DEFAULT_SOURCE,
+            "compute_jobs": job_count,
+            "upload_concurrency": upload_count,
+            "conversion_available": conversion_profile_available(),
+            "conversion_target": "Bambu P3C · 0.4 mm · 0.20 mm Standard · PLA/PLA+",
+        }
+
+    @app.get("/api/demo")
+    async def demo():
+        return await compute(lambda: read_3mf(demo_3mf()))
+
+    @app.get("/api/demo.3mf")
+    def download_demo():
+        return Response(
+            demo_3mf(),
+            media_type="model/3mf",
+            headers={"Content-Disposition": 'attachment; filename="chroma-demo.3mf"'},
+        )
+
+    @app.post("/api/preview")
+    async def preview(request: Request):
+        data = await request.body()
+        if not data:
+            raise HTTPException(400, "Choose a 3MF file to preview")
+        return await compute(read_3mf, data)
+
+    @app.post("/api/solve")
+    async def solve(body: SolveInput):
+        return await compute(_solve, body)
+
+    @app.post("/api/convert")
+    async def convert(
+        file: Annotated[UploadFile, File()], settings: Annotated[str, Form()]
+    ):
+        try:
+            if len(settings) > 128 * 1024:
+                raise HTTPException(413, "Conversion settings exceed the size limit")
+            try:
+                body = SolveInput.model_validate_json(settings)
+            except ValidationError as exc:
+                raise HTTPException(422, "Invalid conversion settings") from exc
+            data = await file.read(MAX_UPLOAD + 1)
+            if len(data) > MAX_UPLOAD:
+                raise HTTPException(413, "Model exceeds the 25 MiB upload limit")
+
+            def build():
+                from .writer import convert_3mf
+
+                scene = read_3mf(data)
+                targets = [target["hex"] for target in scene["targets"]]
+                if body.targets != targets:
+                    raise ValueError(
+                        "Model colors changed. Preview the file again before converting."
+                    )
+                result = _solve(body)
+                return convert_3mf(
+                    data,
+                    [f.model_dump() for f in body.filaments],
+                    result["recipes"],
+                    targets,
+                    scene=scene,
+                )
+
+            converted = await compute(build)
+            return Response(
+                converted,
+                media_type="model/3mf",
+                headers={
+                    "Content-Disposition": 'attachment; filename="chroma-converted.3mf"'
+                },
+            )
+        finally:
+            await file.close()
+
+    def validate_source(source: str) -> None:
+        if source not in CATALOGUES:
+            raise HTTPException(422, "Unknown filament database")
+
+    @app.get("/api/catalogue")
+    def catalogue_status(source: str = "filamentcolors"):
+        validate_source(source)
+        with sync_lock:
+            sync_future = sync_futures.get(source)
+            pending = sync_future is not None and not sync_future.done()
+        status = get_sync_status(db_path, source=source)
+        status["source"] = source
+        status["syncing"] = status["state"] == "syncing" or pending
+        status["stale"] = status["state"] in {"empty", "stale", "error"}
+        status["can_sync"] = not public
+        if sync_future is not None and not pending and sync_future.exception():
+            status["error"] = (
+                "Unable to refresh the catalogue. Check the database path and permissions."
+            )
+            status["stale"] = True
+        if public and status.get("error"):
+            status["error"] = (
+                "The last catalogue refresh failed. Cached colors remain available."
+            )
+        return status
+
+    @app.post("/api/catalogue/sync", status_code=202)
+    def start_catalogue_sync(source: str = "filamentcolors"):
+        if public:
+            raise HTTPException(
+                403, "Catalogue refreshes are managed by the site operator."
+            )
+        validate_source(source)
+        with sync_lock:
+            sync_future = sync_futures.get(source)
+            if sync_future is None or sync_future.done():
+                sync_futures[source] = sync_pool.submit(
+                    sync_catalogue, db_path, source=source
+                )
+        return catalogue_status(source)
+
+    @app.get("/api/filaments")
+    def filaments(
+        source: str = "filamentcolors",
+        q: str = Query(default="", max_length=120),
+        brand: str = Query(default="", max_length=120),
+        filament_type: str = Query(default="", alias="type", max_length=80),
+        limit: int = Query(default=50, ge=1, le=100),
+        offset: int = Query(default=0, ge=0, le=100000),
+    ):
+        entries, total = [], 0
+        validate_source(source)
+        path = catalogue_path(db_path, source)
+        if path.exists():
+            with ColorStore(path) as store:
+                entries, total = store.search(
+                    q=q,
+                    brand=brand,
+                    filament_type=filament_type,
+                    include_manual=not public,
+                    limit=limit,
+                    offset=offset,
+                )
+        return {
+            "total": total,
+            "source": source,
+            "limit": limit,
+            "offset": offset,
+            "entries": [
+                {
+                    "id": e.id,
+                    "name": e.color.name,
+                    "manufacturer": e.color.manufacturer,
+                    "material": e.parent_type or e.color.filament_type,
+                    "type": e.color.filament_type,
+                    "hex": e.color.hex_color,
+                    "lab": e.color.lab,
+                    "origin": e.origin,
+                }
+                for e in entries
+            ],
+        }
+
+    @app.post("/api/filaments", status_code=201)
+    def save_filament(body: FilamentInput, source: str = "filamentcolors"):
+        if public:
+            raise HTTPException(
+                403,
+                "Shared catalogue writes are disabled. Edit your browser palette instead.",
+            )
+        validate_source(source)
+        path = catalogue_path(db_path, source)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with ColorStore(path) as store:
+            identifier = store.save_manual(
+                FilamentColor(
+                    body.manufacturer,
+                    body.name,
+                    body.material,
+                    Lab(*body.lab) if body.lab is not None else None,
+                    body.hex,
+                )
+            )
+        return {"id": f"manual:{identifier}"}
+
+    @app.get("/")
+    def index():
+        return FileResponse(STATIC / "index.html")
+
+    app.mount("/static", StaticFiles(directory=STATIC, check_dir=False), name="static")
+
+    @app.middleware("http")
+    async def bound_uploads(request: Request, call_next):
+        if request.method != "POST":
+            return await call_next(request)
+        if not uploads.acquire(blocking=False):
+            return Response(
+                "Server is busy. Please try again shortly.", status_code=503
+            )
+        try:
+            return await call_next(request)
+        finally:
+            uploads.release()
+
+    host_setting = os.environ.get("CHROMA_ALLOWED_HOSTS", "")
+    hosts = [host.strip() for host in host_setting.split(",") if host.strip()]
+    if hosts or not public:
+        app.add_middleware(
+            TrustedHostMiddleware,
+            allowed_hosts=hosts or ["localhost", "127.0.0.1", "[::1]"],
+            www_redirect=False,
+        )
+    return app
+
+
+app = create_app()

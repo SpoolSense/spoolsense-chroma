@@ -1,0 +1,560 @@
+"""Build an unsliced Bambu Studio P3C project from resolved color recipes."""
+
+import io
+import json
+import math
+import os
+from copy import deepcopy
+from functools import lru_cache
+from pathlib import Path
+from xml.parsers import expat
+from xml.sax.saxutils import XMLGenerator
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from lxml import etree as ET
+
+from .colors import hex_to_srgb, srgb_to_hex
+from .reader import (
+    CORE,
+    MIB,
+    MODEL_REL,
+    PRODUCTION,
+    RELATIONSHIPS,
+    SEGMENTATION,
+    _Package,
+    _part_path,
+    read_3mf,
+)
+
+MACHINE = "Bambu Lab P3C 0.4 nozzle"
+PROCESS = "0.20mm Standard @BBL P3C"
+FILAMENT = "Generic PLA @BBL P3C"
+VERSION = "02.09.02.62"
+MODEL = "3D/3dmodel.model"
+SETTINGS = "Metadata/project_settings.config"
+PARTS = "Metadata/model_settings.config"
+PROFILE_METADATA = {
+    "type",
+    "name",
+    "setting_id",
+    "include",
+    "inherits",
+    "from",
+    "instantiation",
+    "compatible_printers",
+    "description",
+    "filament_id",
+}
+
+
+def _profile_root():
+    return Path(
+        os.environ.get(
+            "CHROMA_BAMBU_PROFILES",
+            "/Applications/BambuStudio.app/Contents/Resources/profiles/BBL",
+        )
+    )
+
+
+def conversion_profile_available() -> bool:
+    try:
+        _profiles(_profile_root())
+    except ValueError:
+        return False
+    return True
+
+
+@lru_cache(maxsize=4)
+def _profiles(root):
+    def load(kind, name):
+        preset = json.loads(
+            (root / kind / (name + ".json")).read_text(encoding="utf-8")
+        )
+        settings = load(kind, preset["inherits"]) if "inherits" in preset else {}
+        for included in preset.get("include", []):
+            settings.update(load(kind, included))
+        settings.update(preset)
+        return settings
+
+    try:
+        return (
+            load("machine", MACHINE),
+            load("process", PROCESS),
+            load("filament", FILAMENT),
+        )
+    except (OSError, ValueError, RecursionError) as exc:
+        raise ValueError(
+            "P3C export requires Bambu Studio 2.9.2.62 stock profiles. "
+            "Set CHROMA_BAMBU_PROFILES to the resources/profiles/BBL folder."
+        ) from exc
+
+
+def _rgb(value):
+    return srgb_to_hex(hex_to_srgb(value))
+
+
+def _slots(filaments, recipes, targets):
+    count = len(filaments)
+    if not 1 <= count <= 7 or len(targets) != len(recipes) or not targets:
+        raise ValueError("Supply 1–7 filaments and one recipe per target")
+    if any(
+        f.get("material", "PLA").strip().upper() not in {"PLA", "PLA+", "PLA PLUS"}
+        for f in filaments
+    ):
+        raise ValueError(
+            "P3C export uses Generic PLA profiles and supports PLA and PLA+ only"
+        )
+    colors = [_rgb(f["hex"]) for f in filaments]
+    components, fractions = [""] * count, [""] * count
+    target_slots, virtual = {}, {}
+    for target, recipe in zip(targets, recipes, strict=True):
+        indices = recipe["indices"]
+        ratios = recipe["ratios"]
+        if (
+            not 1 <= len(indices) <= 3
+            or len(indices) != len(ratios)
+            or any(type(i) is not int or not 0 <= i < count for i in indices)
+            or len(set(indices)) != len(indices)
+            or not all(math.isfinite(r) and 0 < r <= 1 for r in ratios)
+            or not math.isclose(sum(ratios), 1, rel_tol=0, abs_tol=1e-8)
+        ):
+            raise ValueError("Invalid physical slot indices or recipe ratios")
+        key = tuple(sorted(zip(indices, ratios, strict=True)))
+        if len(key) == 1:
+            slot = key[0][0] + 1
+        else:
+            if key not in virtual:
+                colors.append(_rgb(recipe["predicted_hex"]))
+                components.append(",".join(str(i + 1) for i, _ in key))
+                fractions.append(",".join(format(r, ".10g") for _, r in key))
+                virtual[key] = len(colors)
+            slot = virtual[key]
+        target_slots[_rgb(target)] = slot
+    return target_slots, colors, components, fractions
+
+
+def _project_settings(colors, components, fractions):
+    machine, process, filament = _profiles(_profile_root())
+    size = len(colors)
+    result = {
+        k: v
+        for preset in (machine, process)
+        for k, v in preset.items()
+        if k not in PROFILE_METADATA
+    }
+    # Studio flattens per-filament variant arrays in slot-major order.
+    result.update(
+        {
+            k: v * size if isinstance(v, list) else v
+            for k, v in filament.items()
+            if k not in PROFILE_METADATA
+        }
+    )
+    variants = len(filament["filament_extruder_variant"])
+    result.update(
+        version=VERSION,
+        name="project_settings",
+        **{"from": "project"},
+        printer_settings_id=MACHINE,
+        print_settings_id=PROCESS,
+        filament_settings_id=[FILAMENT] * size,
+        filament_ids=[filament["filament_id"]] * size,
+        filament_self_index=[
+            str(i) for i in range(1, size + 1) for _ in range(variants)
+        ],
+        filament_colour=colors,
+        filament_is_mixed=["1" if c else "0" for c in components],
+        filament_colour_type=["1" if c else "2" for c in components],
+        filament_mixed_components=components,
+        filament_mixed_sublayer_ratios=fractions,
+        filament_mixed_gradient=["0"] * size,
+        filament_mixed_gradient_per_part=["0"] * size,
+        filament_mixed_gradient_range=[""] * size,
+        filament_mixed_gradient_curve=[""] * size,
+        enable_mixed_color_sublayer="1",
+        wipe_tower_x=["18"],
+        wipe_tower_y=["18"],
+        inherits_group=[""] * (size + 2),
+        different_settings_to_system=[
+            "enable_mixed_color_sublayer",
+            *([""] * (size + 1)),
+        ],
+    )
+    return result
+
+
+def _leaf(slot):
+    if slot < 3:
+        return str(slot * 4)
+    extra, last = divmod(slot - 3, 15)
+    return f"{last:X}" + "F" * extra + "C"
+
+
+def _remap_paint(code, slots):
+    """Keep the split topology and traversal order while replacing leaf states."""
+    if len(code) > 8192:
+        raise ValueError("Paint tree exceeds the supported size")
+    stream = iter(reversed(code))
+    output = []
+
+    def visit(depth):
+        if depth > 32:
+            raise ValueError("Paint tree exceeds the supported depth")
+        digit = next(stream)
+        node = int(digit, 16)
+        splits, state = node & 3, node >> 2
+        if splits:
+            if state >= 3 or (splits == 3 and state):
+                raise ValueError("Invalid subdivision")
+            output.append(digit)
+            for _ in range(splits + 1):
+                visit(depth + 1)
+        else:
+            if state == 3:
+                extension = int(next(stream), 16)
+                while extension == 15:
+                    state += 15
+                    extension = int(next(stream), 16)
+                state += extension
+            output.extend(reversed(_leaf(slots[state] if state else 0)))
+
+    try:
+        visit(0)
+        if next(stream, None) is not None:
+            raise ValueError("Trailing paint data")
+    except (KeyError, StopIteration, ValueError) as exc:
+        raise ValueError("Unsupported or unmapped Bambu filament paint") from exc
+    return "".join(reversed(output))
+
+
+def _metadata(parent, key, value):
+    return ET.SubElement(parent, "metadata", key=key, value=str(value))
+
+
+def _native_parts(package, slots):
+    source = package.xml(PARTS, 4 * MIB)
+    if len(source.findall("plate")) != 1:
+        raise ValueError("P3C conversion currently supports one source plate")
+    result = ET.Element("config")
+    for old in source.findall("object"):
+        obj = ET.SubElement(result, "object", id=old.attrib["id"])
+        for original, item in [
+            (old, obj),
+            *[
+                (
+                    part,
+                    ET.SubElement(
+                        obj,
+                        "part",
+                        id=part.attrib["id"],
+                        subtype=part.get("subtype", "normal_part"),
+                    ),
+                )
+                for part in old.findall("part")
+            ],
+        ]:
+            if item.get("subtype", "normal_part") != "normal_part":
+                raise ValueError("Conversion requires printable model parts")
+            for meta in original.findall("metadata"):
+                key, value = meta.get("key"), meta.get("value")
+                if key in {"name", "matrix"} and value is not None:
+                    _metadata(item, key, value)
+                elif key == "extruder":
+                    index = int(value)
+                    if index:
+                        if index not in slots:
+                            raise ValueError(
+                                "An object or part uses an unmapped filament"
+                            )
+                        _metadata(item, "extruder", slots[index])
+            if item is obj and obj.find("metadata[@key='extruder']") is None:
+                _metadata(obj, "extruder", slots.get(1, 1))
+    plate = ET.SubElement(result, "plate")
+    _metadata(plate, "plater_id", 1)
+    for original in source.findall("plate/model_instance"):
+        instance = ET.SubElement(plate, "model_instance")
+        for key in ("object_id", "instance_id", "identify_id"):
+            value = original.find(f"metadata[@key='{key}']")
+            if value is not None:
+                _metadata(instance, key, int(value.attrib["value"]))
+    if source.find("assemble") is not None:
+        result.append(deepcopy(source.find("assemble")))
+    return result
+
+
+def _native_model(raw, path, root, remap):
+    # A SAX pass avoids retaining hundreds of thousands of XML triangle elements.
+    # Only geometry, placement and filament paint are carried into the new project.
+    output = io.BytesIO()
+    xml = XMLGenerator(output, encoding="utf-8", short_empty_elements=True)
+    refs = set()
+    elements = {
+        "model",
+        "resources",
+        "object",
+        "mesh",
+        "vertices",
+        "vertex",
+        "triangles",
+        "triangle",
+        "components",
+        "component",
+        "build",
+        "item",
+    }
+    retained = {
+        "id",
+        "name",
+        "type",
+        "unit",
+        "objectid",
+        "transform",
+        "printable",
+        "x",
+        "y",
+        "z",
+        "v1",
+        "v2",
+        "v3",
+        "paint_color",
+    }
+
+    def start(qname, attrs):
+        if not qname.startswith(CORE + "}"):
+            raise ValueError("Unsupported native 3MF model extension")
+        tag = qname.split("}", 1)[1]
+        if tag == "metadata":
+            return
+        if tag not in elements or "pid" in attrs:
+            raise ValueError("Unsupported native 3MF model resource")
+        selected = {k: v for k, v in attrs.items() if k in retained}
+        if PRODUCTION + "}path" in attrs:
+            referenced = _part_path(attrs[PRODUCTION + "}path"], path)
+            if not referenced.endswith(".model"):
+                raise ValueError("Unsupported component reference")
+            refs.add(referenced)
+            selected["p:path"] = "/" + referenced
+        if PRODUCTION + "}UUID" in attrs:
+            selected["p:UUID"] = attrs[PRODUCTION + "}UUID"]
+        if "paint_color" not in selected and SEGMENTATION[1:] in attrs:
+            selected["paint_color"] = attrs[SEGMENTATION[1:]]
+        if "paint_color" in selected:
+            selected["paint_color"] = remap(selected["paint_color"])
+        if tag == "model":
+            selected.update(
+                xmlns=CORE,
+                **{
+                    "xml:lang": "en-US",
+                    "xmlns:p": PRODUCTION,
+                    "xmlns:BambuStudio": "http://schemas.bambulab.com/package/2021",
+                },
+            )
+        xml.startElement(tag, selected)
+        if tag == "model" and path == root:
+            for name, value in (
+                ("Application", f"BambuStudio-{VERSION}"),
+                ("BambuStudio:3mfVersion", "1"),
+            ):
+                xml.startElement("metadata", {"name": name})
+                xml.characters(value)
+                xml.endElement("metadata")
+
+    def end(qname):
+        tag = qname.split("}")[-1]
+        if tag != "metadata":
+            xml.endElement(tag)
+
+    def reject_doctype(*args):
+        raise ValueError("DOCTYPE declarations are unsupported in 3MF packages")
+
+    parser = expat.ParserCreate(namespace_separator="}")
+    parser.StartElementHandler, parser.EndElementHandler = start, end
+    parser.StartDoctypeDeclHandler = reject_doctype
+    xml.startDocument()
+    try:
+        parser.Parse(raw, True)
+    except expat.ExpatError as exc:
+        raise ValueError("Invalid native 3MF model XML") from exc
+    return output.getvalue(), sorted(refs)
+
+
+def _relations(paths):
+    root = ET.Element("Relationships", xmlns=RELATIONSHIPS)
+    for i, path in enumerate(paths, 1):
+        ET.SubElement(
+            root, "Relationship", Target="/" + path, Id=f"rel-{i}", Type=MODEL_REL
+        )
+    return ET.tostring(root, encoding="utf-8")
+
+
+def _write_native(output, package, root, target_slots):
+    source = json.loads(package.read(SETTINGS, 4 * MIB))
+    slots = {
+        i: target_slots[rgb[:7].upper()]
+        for i, rgb in enumerate(source.get("filament_colour", []), 1)
+        if isinstance(rgb, str) and rgb[:7].upper() in target_slots
+    }
+    remap = lru_cache(maxsize=32768)(lambda code: _remap_paint(code, slots))
+    parts = _native_parts(package, slots)
+    pending = [root]
+    written = set()
+    while pending:
+        path = pending.pop()
+        if path in written:
+            continue
+        written.add(path)
+        model, refs = _native_model(package.read(path, 64 * MIB), path, root, remap)
+        output.writestr(path, model)
+        if refs:
+            directory, _, filename = path.rpartition("/")
+            output.writestr(f"{directory}/_rels/{filename}.rels", _relations(refs))
+            pending.extend(refs)
+    return parts
+
+
+def _write_portable(output, meshes, target_slots):
+    assembly = str(len(meshes) + 1)
+    parts = ET.Element("config")
+    group = ET.SubElement(parts, "object", id=assembly)
+    _metadata(group, "name", "Converted model")
+    _metadata(group, "extruder", 1)
+    # Portable models have no P3C bed origin. Translate the entire assembly
+    # together to center it in XY and seat its lowest point at Z=0.
+    bounds = []
+    with output.open(MODEL, "w") as stream:
+        xml = XMLGenerator(stream, encoding="utf-8", short_empty_elements=True)
+        xml.startDocument()
+        xml.startElement(
+            "model",
+            {
+                "unit": "millimeter",
+                "xml:lang": "en-US",
+                "xmlns": CORE,
+                "xmlns:BambuStudio": "http://schemas.bambulab.com/package/2021",
+            },
+        )
+        for name, value in (
+            ("Application", f"BambuStudio-{VERSION}"),
+            ("BambuStudio:3mfVersion", "1"),
+        ):
+            xml.startElement("metadata", {"name": name})
+            xml.characters(value)
+            xml.endElement("metadata")
+        xml.startElement("resources", {})
+        for number, mesh in enumerate(meshes, 1):
+            ident = str(number)
+            part = ET.SubElement(group, "part", id=ident, subtype="normal_part")
+            _metadata(part, "name", mesh["name"])
+            _metadata(part, "extruder", target_slots[mesh["colors"][0]])
+            xml.startElement("object", {"id": ident, "type": "model"})
+            xml.startElement("mesh", {})
+            xml.startElement("vertices", {})
+            for x, y, z in mesh["vertices"]:
+                xml.startElement("vertex", {"x": str(x), "y": str(y), "z": str(z)})
+                xml.endElement("vertex")
+            bounds.append(
+                [
+                    (
+                        min(v[i] for v in mesh["vertices"]),
+                        max(v[i] for v in mesh["vertices"]),
+                    )
+                    for i in range(3)
+                ]
+            )
+            xml.endElement("vertices")
+            xml.startElement("triangles", {})
+            for (a, b, c), color in zip(mesh["triangles"], mesh["colors"], strict=True):
+                xml.startElement(
+                    "triangle",
+                    {
+                        "v1": str(a),
+                        "v2": str(b),
+                        "v3": str(c),
+                        "paint_color": _leaf(target_slots[color]),
+                    },
+                )
+                xml.endElement("triangle")
+            xml.endElement("triangles")
+            xml.endElement("mesh")
+            xml.endElement("object")
+        xml.startElement("object", {"id": assembly, "type": "model"})
+        xml.startElement("components", {})
+        for number in range(1, len(meshes) + 1):
+            xml.startElement("component", {"objectid": str(number)})
+            xml.endElement("component")
+        xml.endElement("components")
+        xml.endElement("object")
+        xml.endElement("resources")
+        offsets = []
+        for axis, pairs in enumerate(zip(*bounds)):
+            low, high = min(p[0] for p in pairs), max(p[1] for p in pairs)
+            offsets.append(128 - (low + high) / 2 if axis < 2 else -low)
+        xml.startElement("build", {})
+        xml.startElement(
+            "item",
+            {
+                "objectid": assembly,
+                "transform": "1 0 0 0 1 0 0 0 1 " + " ".join(map(str, offsets)),
+            },
+        )
+        xml.endElement("item")
+        xml.endElement("build")
+        xml.endElement("model")
+        xml.endDocument()
+    plate = ET.SubElement(parts, "plate")
+    _metadata(plate, "plater_id", 1)
+    instance = ET.SubElement(plate, "model_instance")
+    _metadata(instance, "object_id", assembly)
+    _metadata(instance, "instance_id", 0)
+    return parts
+
+
+def convert_3mf(
+    data: bytes,
+    filaments: list[dict],
+    recipes: list[dict],
+    targets: list[str],
+    *,
+    scene=None,
+) -> bytes:
+    """Convert supported single-plate Bambu projects and colored core 3MF assemblies.
+
+    An optional scene must be the preview of the same archive. All geometry is
+    read from the original file whenever preview simplification was active.
+    """
+    target_slots, colors, components, fractions = _slots(filaments, recipes, targets)
+    settings = _project_settings(colors, components, fractions)
+    scene = read_3mf(data) if scene is None else scene
+    if {t["hex"] for t in scene["targets"]} != set(target_slots):
+        raise ValueError("Recipe targets differ from the colors in this 3MF")
+    for warning in scene["warnings"]:
+        if not warning.startswith("Preview geometry was simplified."):
+            raise ValueError("Cannot convert this model. " + warning)
+    buffer = io.BytesIO()
+    with (
+        ZipFile(io.BytesIO(data)) as source,
+        ZipFile(buffer, "w", ZIP_DEFLATED, compresslevel=3) as output,
+    ):
+        package = _Package(source)
+        if PARTS in package.names and SETTINGS in package.names:
+            root = package.root_model()
+            parts = _write_native(output, package, root, target_slots)
+        else:
+            root = MODEL
+            scene = read_3mf(data, simplify=False)
+            parts = _write_portable(output, scene["meshes"], target_slots)
+        output.writestr("_rels/.rels", _relations([root]))
+        types = ET.Element(
+            "Types",
+            xmlns="http://schemas.openxmlformats.org/package/2006/content-types",
+        )
+        for ext, content_type in (
+            ("rels", "application/vnd.openxmlformats-package.relationships+xml"),
+            ("model", "application/vnd.ms-package.3dmanufacturing-3dmodel+xml"),
+            ("config", "application/octet-stream"),
+        ):
+            ET.SubElement(types, "Default", Extension=ext, ContentType=content_type)
+        output.writestr("[Content_Types].xml", ET.tostring(types))
+        output.writestr(PARTS, ET.tostring(parts, encoding="utf-8"))
+        output.writestr(SETTINGS, json.dumps(settings).encode())
+    return buffer.getvalue()

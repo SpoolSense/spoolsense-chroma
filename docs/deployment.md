@@ -1,0 +1,73 @@
+# Running the demo as a service
+
+Install the locked Python dependencies and run `spoolsense-chroma --host 0.0.0.0`.
+Set `CHROMA_PUBLIC=1` for a public instance. This prevents visitors from reading
+or changing the host's private manual filament catalogue. Model files are
+request-scoped: preview bytes are held in memory, and temporary multipart files
+are closed after conversion. Returned files are sent in response bodies,
+not stored in a public directory. Do not add request-body logging at the proxy.
+
+Serve HTTPS through a reverse proxy. Set its request-body limit slightly above
+25 MiB to accommodate multipart overhead, and enforce request-rate and connection
+limits. Four POST requests per process may enter body buffering at once;
+additional requests receive HTTP 503 before their bodies are read. Set a request
+timeout appropriate for the host, and run the application
+under a supervisor with a memory limit and process restart policy. Avoid adding
+workers without budgeting for two simultaneous geometry jobs per worker. This
+demo uses a bounded in-process thread pool rather than an isolated job queue.
+
+Forward the original host and scheme only from a trusted reverse proxy. The
+application rejects browser POST requests from a different Origin; it does not
+enable cross-origin API access. Local mode only accepts loopback Host headers.
+For a hosted instance set `CHROMA_ALLOWED_HOSTS` to a comma-separated list of the
+actual public domain names. Do not enable wildcard trusted proxy addresses
+on a directly exposed process. Follow the server's proxy-header configuration
+for the actual deployment topology.
+
+The frontend assets are included in the Python package. There are no external
+JavaScript, font, analytics or model-rendering services. The catalogue credit
+links to the selected data provider; clicking it leaves the application. Catalogue
+refreshes contact the provider from the server, while searches use SQLite.
+
+## Catalogue maintenance
+
+Run `spoolsense-chroma sync --source ofd` and
+`spoolsense-chroma sync --source filamentcolors` once after installation and schedule them daily as the
+same user that owns the database. A host cron entry can use absolute paths:
+
+```cron
+0 4 * * * /path/to/project/.venv/bin/spoolsense-chroma sync --source ofd --db /path/to/data/colors.sqlite3 >> /path/to/catalogue-sync.log 2>&1
+15 4 * * * /path/to/project/.venv/bin/spoolsense-chroma sync --source filamentcolors --db /path/to/data/colors.sqlite3 >> /path/to/catalogue-sync.log 2>&1
+```
+
+The regular command respects the 24-hour cache and failure cooldown. Failed
+refreshes leave the previous data available. A database lease prevents overlapping
+refreshes by web and CLI processes. Local instances also have a download button;
+public instances expose only source swatches and rely on the operator's schedule.
+Public clients can select either database but cannot read manual records or
+override values, or start a sync. Both database files must be on persistent
+storage. See [catalogue sources](catalogue-sources.md).
+
+For smaller hosts, set `CHROMA_COMPUTE_JOBS=1` and
+`CHROMA_UPLOAD_CONCURRENCY=2`. The defaults are two and four respectively; limits
+apply per process. See [Raspberry Pi setup](raspberry-pi.md) for the container path.
+
+For conversion downloads, provision the official Bambu Studio 2.9.2.62
+`resources/profiles/BBL` directory as a read-only asset and set
+`CHROMA_BAMBU_PROFILES` to its location. Preserve the complete directory hierarchy
+because printer, process and filament presets inherit other profiles. The app
+does not download or redistribute that bundle. `/api/config` exposes whether it
+is available, and the frontend disables conversion if it is missing. The runtime
+converts archives directly in Python; Studio is used only for offline validation.
+
+## Before treating this as a production converter
+
+- Verify the target slicer version and installed profile bundle used for exports.
+- Check conversion with representative painted and multipart models and physical
+  test prints. The current Lab-average prediction is experimental.
+- Add operational monitoring, resource isolation and abuse controls appropriate
+  to the traffic volume. Upload size limits alone are not rate limiting.
+- Confirm licensing for the application and any profile resources distributed
+  with the deployment. Third-party test models are not bundled.
+
+The public mode is a deployment option, not a claim that a site has been deployed.

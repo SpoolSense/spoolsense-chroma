@@ -1,0 +1,24 @@
+services:
+  web:
+    build: .
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${CHROMA_BIND:-127.0.0.1}:${CHROMA_PORT:-8000}:8000"
+    environment:
+      CHROMA_DB: /data/colors.sqlite3
+      CHROMA_PUBLIC: "${CHROMA_PUBLIC:-0}"
+      CHROMA_ALLOWED_HOSTS: "${CHROMA_ALLOWED_HOSTS:-localhost,127.0.0.1,[::1]}"
+      CHROMA_BAMBU_PROFILES: /profiles/BBL
+      CHROMA_COMPUTE_JOBS: "${CHROMA_COMPUTE_JOBS:-1}"
+      CHROMA_UPLOAD_CONCURRENCY: "${CHROMA_UPLOAD_CONCURRENCY:-2}"
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      WEB_CONCURRENCY: "1"
+    volumes:
+      - catalogue:/data
+      - "${CHROMA_PROFILE_SOURCE:-profiles}:/profiles/BBL:ro"
+
+volumes:
+  catalogue:
+  profiles:

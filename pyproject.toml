@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spoolsense-chroma"
+version = "0.1.0"
+description = "Convert multicolor 3MF projects to mixed filaments."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "colour-science>=0.4.6,<0.5",
+    "fastapi",
+    "httpx",
+    "lxml",
+    "numpy",
+    "python-multipart",
+    "uvicorn",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "ruff",
+]
+
+[project.scripts]
+spoolsense-chroma = "spoolsense_chroma.cli:main"
+
+[tool.setuptools.package-data]
+spoolsense_chroma = ["static/*"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
