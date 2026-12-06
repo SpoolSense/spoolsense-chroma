@@ -13,24 +13,15 @@ from urllib.parse import quote
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    ValidationError,
-    field_validator,
-    model_validator,
-)
+from pydantic import Field, ValidationError, field_validator
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .colors import Lab, hex_to_lab, hex_to_srgb, srgb_to_hex, validate_lab
+from .colors import Lab
 from .limits import MAX_FILAMENTS
-from .measurements import validate_derived_lab
-from .mixing import YuleNielsenMixingModel
+from .planner import FilamentInput, SolveInput, _solve
 from .reader import read_3mf
 from .reference import REFERENCE_FILENAME, annotate_reference, reference_3mf
-from .solver import solve_recipes
 from .storage import ColorStore, FilamentColor
 from .sync import (
     CATALOGUES,
@@ -58,68 +49,6 @@ def _concurrency_setting(name: str, default: int, maximum: int) -> int:
     return value
 
 
-class FilamentInput(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
-    name: str = Field(min_length=1, max_length=120)
-    manufacturer: str = Field(default="Manual", min_length=1, max_length=120)
-    material: str = Field(default="PLA", min_length=1, max_length=80)
-    hex: str
-    lab: tuple[float, float, float] | None = None
-    lab_provenance: Literal["measured", "derived"] | None = None
-    td_mm: float | None = Field(default=None, ge=0, strict=True)
-
-    @model_validator(mode="after")
-    def color_provenance(self):
-        if self.lab is None:
-            if self.lab_provenance is not None:
-                raise ValueError("Lab provenance requires Lab coordinates")
-        elif self.lab_provenance is None:
-            # Existing API callers supplied measured Lab before provenance was explicit.
-            self.lab_provenance = "measured"
-        elif self.lab_provenance == "derived":
-            validate_derived_lab(self.hex, self.lab)
-        return self
-
-    @field_validator("hex")
-    @classmethod
-    def valid_hex(cls, value: str) -> str:
-        return srgb_to_hex(hex_to_srgb(value))
-
-    @field_validator("lab")
-    @classmethod
-    def valid_lab(cls, value):
-        if value is not None:
-            validate_lab(Lab(*value))
-        return value
-
-    @field_validator("name", "manufacturer", "material")
-    @classmethod
-    def nonblank(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("Must not be blank")
-        return value.strip()
-
-
-class SolveInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    targets: list[str] = Field(min_length=1, max_length=256)
-    filaments: list[FilamentInput] = Field(min_length=1, max_length=MAX_FILAMENTS)
-    step_percent: int = Field(default=10, strict=True)
-    max_components: int = Field(default=3, ge=1, le=3, strict=True)
-
-    @field_validator("targets")
-    @classmethod
-    def valid_targets(cls, values: list[str]) -> list[str]:
-        return [srgb_to_hex(hex_to_srgb(value)) for value in values]
-
-    @field_validator("step_percent")
-    @classmethod
-    def valid_step(cls, value: int) -> int:
-        if value not in (5, 10, 20, 25, 50):
-            raise ValueError("Choose a grid step of 5, 10, 20, 25 or 50 percent")
-        return value
-
-
 class ConvertInput(SolveInput):
     slicer: Literal["bambu", "orca"] = "bambu"
 
@@ -135,38 +64,12 @@ class SwatchInput(ConvertInput):
         return values
 
 
-def _solve(body: SolveInput) -> dict:
-    warnings = [
-        "Experimental layer-mixing model: sidewall color estimates are not calibrated for your filaments or printer.",
-        "Check physical slot mapping in the slicer before printing.",
-    ]
-    if any(f.lab_provenance != "measured" for f in body.filaments):
-        warnings.append(
-            "Some filament colors use screen hex values rather than measured Lab."
-        )
-    if len({f.material.casefold() for f in body.filaments}) > 1:
-        warnings.append(
-            "Mixed materials selected. Use compatible filaments of the same material."
-        )
-    labs = [
-        Lab(*f.lab) if f.lab_provenance == "measured" else hex_to_lab(f.hex)
-        for f in body.filaments
-    ]
-    return {
-        "mix_model": "yule-nielsen-n3",
-        "recipes": solve_recipes(
-            [hex_to_lab(target) for target in body.targets],
-            labs,
-            step_percent=body.step_percent,
-            max_components=body.max_components,
-            model=YuleNielsenMixingModel(),
-        ),
-        "warnings": warnings,
-    }
-
-
 def create_app(
-    db_path: str | Path | None = None, *, public: bool | None = None, scanner_service=None
+    db_path: str | Path | None = None,
+    *,
+    public: bool | None = None,
+    scanner_service=None,
+    inventory_client=None,
 ) -> FastAPI:
     """Public mode keeps catalogue edits in the browser rather than shared storage."""
     public = os.environ.get("CHROMA_PUBLIC", "0") == "1" if public is None else public
@@ -174,10 +77,12 @@ def create_app(
     sync_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="catalogue")
     sync_lock = Lock()
     sync_futures = {}
+    from .inventory_api import InventoryAccess
     from .scanner import ScannerService
     from .scanner_api import scanner_router
 
     scanner = None if public else (scanner_service or ScannerService())
+    inventory = InventoryAccess(db_path, public=public, client=inventory_client)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -186,12 +91,16 @@ def create_app(
         finally:
             if scanner is not None:
                 await run_in_threadpool(scanner.close)
+            await run_in_threadpool(inventory.close)
             await run_in_threadpool(sync_pool.shutdown, wait=True)
 
     app = FastAPI(
         title="SpoolSense Chroma", docs_url=None, redoc_url=None, lifespan=lifespan
     )
-    app.include_router(scanner_router(db_path, public=public, service=scanner))
+    app.include_router(inventory.router())
+    app.include_router(
+        scanner_router(db_path, public=public, service=scanner, inventory=inventory)
+    )
     job_count = _concurrency_setting("CHROMA_COMPUTE_JOBS", 2, 8)
     upload_count = _concurrency_setting("CHROMA_UPLOAD_CONCURRENCY", 4, 16)
     jobs = BoundedSemaphore(job_count)
@@ -264,6 +173,7 @@ def create_app(
         return {
             "public": public,
             "scanner_available": not public,
+            "inventory_available": not public,
             "max_upload_bytes": MAX_UPLOAD,
             "max_filaments": MAX_FILAMENTS,
             "persistent_catalogue": not public,

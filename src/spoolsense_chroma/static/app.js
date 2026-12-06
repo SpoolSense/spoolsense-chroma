@@ -336,19 +336,29 @@ function fillEditor(filament) {
   hexInput.value = filament.hex ?? "";
   labInputs.forEach((input, index) => { input.value = filament.lab?.[index] ?? ""; });
   byId("form-error").textContent = "";
+  const inventoryDetail = byId("editor-inventory");
+  inventoryDetail.hidden = !filament.inventory;
+  inventoryDetail.replaceChildren();
+  if (filament.inventory) inventoryDetail.append(inventoryDetails(filament.inventory));
   updateEditorColorSource();
 }
 
 function updateEditorColorSource(message = "") {
+  const status = byId("editor-color-source");
+  if (editorColor.inventory && !/^#[0-9a-f]{6}$/i.test(hexInput.value)) {
+    status.textContent = "No usable color. Measure this spool or enter a hex color before using it.";
+    return;
+  }
   const entered = labInputs.filter((input) => input.value !== "").length;
   const prediction = entered === labInputs.length ? (editorColor.lab_provenance === "derived" ? "Predictions will use Lab derived from hex." : "Predictions will use measured CIELAB.")
     : entered ? "Complete all three CIELAB fields to use measurements."
     : "Predictions will use a hex estimate.";
-  byId("editor-color-source").textContent = `${colorSource(editorColor)}. ${message}${prediction}`;
+  status.textContent = `${colorSource(editorColor)}. ${message}${prediction}`;
 }
 
 function openEditor(slot) {
   if (scannerDialog.open) closeScanner();
+  if (inventoryPicker.open) closeInventoryPicker();
   ++editorRevision;
   editSlot = slot;
   form.reset();
@@ -472,12 +482,12 @@ hexInput.addEventListener("input", () => {
   if (hexInput.value.toUpperCase() === (editorColor.hex ?? "").toUpperCase()) return;
   const hadLab = labInputs.some((input) => input.value !== "");
   labInputs.forEach((input) => { input.value = ""; });
-  editorColor = { hex: hexInput.value };
+  editorColor = { hex: hexInput.value, inventory: editorColor.inventory };
   updateEditorColorSource(hadLab ? "CIELAB values cleared. " : "");
 });
 for (const input of labInputs) {
   input.addEventListener("input", () => {
-    editorColor = { hex: hexInput.value };
+    editorColor = { hex: hexInput.value, inventory: editorColor.inventory };
     updateEditorColorSource();
   });
 }
@@ -501,8 +511,9 @@ form.addEventListener("submit", async (event) => {
     return;
   }
   const slot = editSlot;
+  const { synthetic, source, scannerSpoolLabel, inventory } = editorColor;
   if (byId("save-catalogue").checked) {
-    const busyButtons = [applyButton, byId("close-dialog"), byId("remove-slot"), byId("measure-filament")];
+    const busyButtons = [applyButton, byId("close-dialog"), byId("remove-slot"), byId("measure-filament"), byId("choose-inventory")];
     busyButtons.forEach((button) => { button.disabled = true; });
     try {
       const query = new URLSearchParams({ source: catalogueDatabase.value });
@@ -515,8 +526,7 @@ form.addEventListener("submit", async (event) => {
     }
   }
   const previous = palette.find((entry) => entry.slot === slot);
-  const { synthetic, source, scannerSpoolLabel } = editorColor;
-  const updated = { ...filament, slot, synthetic, source, scannerSpoolLabel, optional: previous ? previous.optional : "extra" };
+  const updated = { ...filament, slot, synthetic, source, scannerSpoolLabel, inventory, optional: previous ? previous.optional : "extra" };
   updatePalette(previous ? palette.map((entry) => entry.slot === slot ? updated : entry) : [...palette, updated]);
   editor.close();
   byId("palette-slots").children[slot - 1]?.focus();
@@ -524,6 +534,7 @@ form.addEventListener("submit", async (event) => {
 editor.addEventListener("cancel", (event) => { if (applyButton.disabled) event.preventDefault(); });
 editor.addEventListener("close", () => {
   if (!editor.open && scannerDialog.open) closeScanner();
+  if (!editor.open && inventoryPicker.open) closeInventoryPicker();
   ++catalogueRequest;
   ++catalogueStatusRequest;
   clearTimeout(catalogueTimer);
@@ -557,10 +568,185 @@ catalogueDatabase.addEventListener("change", () => {
   refreshCatalogueStatus();
 });
 
+const inventorySettings = byId("inventory-settings-dialog");
+const inventoryTest = byId("inventory-test");
+const inventoryPicker = byId("inventory-picker");
+const inventoryInputs = [byId("inventory-search"), byId("inventory-brand"), byId("inventory-material")];
+const inventoryResults = byId("inventory-results");
+const inventoryMore = byId("inventory-more");
+let inventoryConnectionRequest = 0;
+let inventorySession;
+
+async function testInventoryConnection() {
+  const generation = ++inventoryConnectionRequest;
+  const current = () => generation === inventoryConnectionRequest && inventorySettings.open;
+  const status = byId("inventory-connection");
+  inventoryTest.disabled = true;
+  status.classList.remove("form-error");
+  status.textContent = "Checking Spoolman connection…";
+  try {
+    const { configured, available, auth_configured: authConfigured, message } = await request("/api/inventory/status", { cache: "no-store" });
+    if (!current()) return;
+    const summary = configured ? "Spoolman is offline." : "Spoolman is unconfigured.";
+    const auth = authConfigured ? "Server authentication configured." : "";
+    const details = available ? [message || "Connected to Spoolman.", auth] : [summary, message, auth];
+    status.textContent = details.filter(Boolean).join(" ");
+    status.classList.toggle("form-error", !available);
+  } catch (error) {
+    if (!current()) return;
+    status.textContent = `Could not check Spoolman connection. ${error.message}`;
+    status.classList.add("form-error");
+  } finally {
+    if (current()) inventoryTest.disabled = false;
+  }
+}
+
+function inventoryDetails(spool) {
+  const details = document.createDocumentFragment();
+  const identity = `Spool #${spool.spool_id} · Filament #${spool.filament_id}`;
+  const weight = Number.isFinite(spool.remaining_weight_g) ? `${spool.remaining_weight_g.toLocaleString()} g remaining` : "Remaining weight unknown";
+  const values = spool.palette_values;
+  const colors = [
+    spool.catalog_hex && `Spoolman catalogue ${spool.catalog_hex}`,
+    spool.measured_hex && `Spoolman ${spool.measured_hex_scope} optical hex ${spool.measured_hex}`,
+    Number.isFinite(spool.td_mm) && `Spoolman ${spool.td_scope} optical TD ${spool.td_mm.toLocaleString()} mm`,
+  ];
+  details.append(element("span", "slot-name", spool.name || "Unnamed filament"));
+  details.append(element("span", "slot-detail", [spool.manufacturer, spool.material, identity, weight].filter(Boolean).join(" · ")));
+  if (colors.some(Boolean)) details.append(element("span", "slot-detail", colors.filter(Boolean).join(" · ")));
+  if (values && spool.local_measurement_id) {
+    const local = [spool.color_source, values.hex, Number.isFinite(values.td_mm) && `TD ${values.td_mm.toLocaleString()} mm`];
+    details.append(element("span", "slot-detail", local.filter(Boolean).join(" · ")));
+  }
+  if (spool.warnings?.length) details.append(element("span", "inventory-warning", spool.warnings.join(" ")));
+  return details;
+}
+
+function inventorySessionIsCurrent(session) {
+  return session && session === inventorySession && inventoryPicker.open && editor.open && session.revision === editorRevision && session.slot === editSlot;
+}
+
+function abandonInventoryPicker() {
+  clearTimeout(inventorySession?.timer);
+  inventorySession = undefined;
+}
+
+function closeInventoryPicker() {
+  abandonInventoryPicker();
+  inventoryPicker.close();
+}
+
+async function chooseInventorySpool(session, spool) {
+  if (!inventorySessionIsCurrent(session)) return;
+  const { spool_id: spoolId, spool_scope_id: scopeId } = spool;
+  const generation = ++session.selectionRequest;
+  const current = () => inventorySessionIsCurrent(session) && generation === session.selectionRequest;
+  const status = byId("inventory-selection");
+  status.classList.remove("form-error");
+  status.textContent = `Checking spool #${spoolId}…`;
+  try {
+    const inventory = await request(`/api/inventory/spools/${encodeURIComponent(spoolId)}`, { cache: "no-store" });
+    if (!current()) return;
+    if (inventory.spool_scope_id !== scopeId) throw new Error("Spoolman inventory changed. Search again to select this spool.");
+    const { name, manufacturer, material, palette_values: values, color_source: source } = inventory;
+    fillEditor({ name, manufacturer, material: material ?? "", ...values, source, inventory });
+    byId("save-catalogue").checked = false;
+    closeInventoryPicker();
+    byId(values ? "filament-name" : "filament-hex").focus();
+  } catch (error) {
+    if (!current()) return;
+    status.textContent = `Could not load spool #${spoolId}. ${error.message}`;
+    status.classList.add("form-error");
+  }
+}
+
+async function searchInventory(session, offset = 0) {
+  if (!inventorySessionIsCurrent(session)) return;
+  const generation = ++session.searchRequest;
+  const current = () => inventorySessionIsCurrent(session) && generation === session.searchRequest;
+  const status = byId("inventory-results-status");
+  const focusNewResult = offset > 0 && document.activeElement === inventoryMore;
+  inventoryMore.disabled = true;
+  status.classList.remove("form-error");
+  status.textContent = offset ? "Loading more spools…" : "Searching Spoolman…";
+  const [q, brand, material] = inventoryInputs.map(({ value }) => value.trim());
+  const query = new URLSearchParams({ q, brand, material, limit: 25, offset });
+  try {
+    const { spools, total, has_more: hasMore } = await request(`/api/inventory/spools?${query}`, { cache: "no-store" });
+    if (!current()) return;
+    session.offset = offset + spools.length;
+    const count = session.offset.toLocaleString();
+    status.textContent = !session.offset ? "No matching spools." : Number.isFinite(total)
+      ? `Showing ${count} of ${total.toLocaleString()} spools.` : `Showing ${count} spools.`;
+    for (const spool of spools) {
+      const button = element("button", "catalogue-option");
+      button.type = "button";
+      const color = swatch(spool.palette_values?.hex);
+      const label = element("span");
+      label.append(inventoryDetails(spool));
+      if (!spool.palette_values) {
+        color.classList.add("inventory-unknown-color");
+        label.append(element("span", "inventory-warning", "No usable color. Select for measurement."));
+      }
+      button.append(color, label);
+      button.addEventListener("click", () => chooseInventorySpool(session, spool));
+      inventoryResults.append(button);
+    }
+    inventoryMore.hidden = !hasMore || spools.length === 0;
+    if (focusNewResult && [document.body, inventoryMore].includes(document.activeElement)) inventoryResults.children[offset]?.focus();
+  } catch (error) {
+    if (!current()) return;
+    status.textContent = `Could not load Spoolman inventory. ${error.message}`;
+    status.classList.add("form-error");
+  } finally {
+    if (current()) inventoryMore.disabled = false;
+  }
+}
+
+function resetInventoryResults(session) {
+  ++session.searchRequest;
+  ++session.selectionRequest;
+  clearTimeout(session.timer);
+  inventoryResults.replaceChildren();
+  inventoryResults.scrollTop = 0;
+  inventoryMore.hidden = true;
+  byId("inventory-selection").textContent = "";
+}
+
+byId("inventory-settings").addEventListener("click", () => {
+  inventorySettings.showModal();
+  testInventoryConnection();
+});
+byId("inventory-settings-close").addEventListener("click", () => inventorySettings.close());
+inventoryTest.addEventListener("click", testInventoryConnection);
+byId("choose-inventory").addEventListener("click", () => {
+  const session = { revision: editorRevision, slot: editSlot, offset: 0, searchRequest: 0, selectionRequest: 0 };
+  inventorySession = session;
+  for (const input of inventoryInputs) input.value = "";
+  resetInventoryResults(session);
+  inventoryPicker.showModal();
+  searchInventory(session);
+});
+for (const input of inventoryInputs) {
+  input.addEventListener("input", () => {
+    const session = inventorySession;
+    if (!inventorySessionIsCurrent(session)) return;
+    resetInventoryResults(session);
+    byId("inventory-results-status").textContent = "Searching Spoolman…";
+    session.timer = setTimeout(() => searchInventory(session), 180);
+  });
+}
+inventoryMore.addEventListener("click", () => {
+  if (inventorySession) searchInventory(inventorySession, inventorySession.offset);
+});
+byId("inventory-picker-close").addEventListener("click", closeInventoryPicker);
+inventoryPicker.addEventListener("close", () => { if (!inventoryPicker.open) abandonInventoryPicker(); });
+
 const hardwareDialog = byId("hardware-dialog");
 const scannerDialog = byId("scanner-dialog");
 const scannerForm = byId("scanner-form");
 const scannerSpool = byId("scanner-spool");
+const scannerInventorySpool = byId("scanner-inventory-spool");
 const scannerDevice = byId("scanner-device");
 const scannerRefresh = byId("scanner-refresh");
 const scannerStart = byId("scanner-start");
@@ -625,14 +811,21 @@ function renderScanner(session) {
   const result = capture?.state === "complete" ? capture.result : null;
   const canSave = result?.stability === "stable";
   const busy = Boolean(session.pending);
-  scannerSpool.disabled = busy || running || Boolean(result);
-  scannerDevice.disabled = scannerSpool.disabled || scannerDevice.options.length < 2;
-  scannerRefresh.disabled = scannerSpool.disabled || Boolean(scannerRefresh.dataset.loading);
+  const captureActive = busy || running || Boolean(result);
+  const spool = capture?.inventory_spool ?? session.inventory;
+  byId("scanner-local-spool").hidden = Boolean(spool);
+  scannerInventorySpool.hidden = !spool;
+  if (spool) {
+    scannerInventorySpool.textContent = [`Spoolman spool #${spool.spool_id}`, `Filament #${spool.filament_id}`, spool.name, spool.manufacturer, spool.material].filter(Boolean).join(" · ");
+  }
+  scannerSpool.disabled = Boolean(spool) || captureActive;
+  scannerDevice.disabled = captureActive || scannerDevice.options.length < 2;
+  scannerRefresh.disabled = captureActive || Boolean(scannerRefresh.dataset.loading);
   byId("scanner-close").disabled = session.pending === "saving";
   byId("scanner-cancel").hidden = !running;
   byId("scanner-cancel").disabled = busy;
   scannerStart.hidden = running;
-  scannerStart.disabled = busy || !scannerDevice.value || !scannerSpool.value.trim();
+  scannerStart.disabled = busy || !scannerDevice.value || (!spool && !scannerSpool.value.trim());
   scannerStart.textContent = session.capture ? "Rescan" : "Start capture";
   scannerStart.classList.toggle("secondary", canSave);
   scannerStart.classList.toggle("primary", !canSave);
@@ -654,7 +847,7 @@ function renderScanner(session) {
     byId("scanner-scope").textContent = capture.scope_id;
     byId("scanner-review-samples").textContent = result.sample_count;
     byId("scanner-review-help").textContent = canSave
-      ? "Saving records this reading and loads the color into the editor. Select Use filament there to update the palette."
+      ? "Saving records this reading in Chroma's local measurement ledger and loads the color into the editor. Select Use filament there to update the palette."
       : "This reading was unstable. Reposition the filament and rescan.";
   }
   const pendingMessages = { starting: "Starting capture…", cancelling: "Cancelling capture…", saving: "Saving measurement…" };
@@ -740,9 +933,10 @@ byId("measure-filament").addEventListener("click", () => {
     manufacturer: byId("filament-brand").value,
     material: byId("filament-material").value,
   };
-  scannerSession = { slot: editSlot, revision: editorRevision, filament, pollGeneration: 0 };
+  const { inventory } = editorColor;
+  scannerSession = { slot: editSlot, revision: editorRevision, filament, inventory, pollGeneration: 0 };
   scannerSpool.value = editorColor.scannerSpoolLabel ?? "";
-  byId("scanner-context").textContent = [`Slot ${editSlot}`, filament.name || "Unnamed filament", filament.manufacturer, filament.material].filter(Boolean).join(" · ");
+  byId("scanner-context").textContent = inventory ? `Slot ${editSlot}` : [`Slot ${editSlot}`, filament.name || "Unnamed filament", filament.manufacturer, filament.material].filter(Boolean).join(" · ");
   byId("scanner-current-color").replaceChildren(...scannerColor(hexInput.value));
   renderScanner(scannerSession);
   scannerDialog.showModal();
@@ -760,7 +954,11 @@ scannerForm.addEventListener("submit", async (event) => {
   session.error = "";
   renderScanner(session);
   try {
-    const snapshot = await postJSON("/api/scanner/captures", { device_id: scannerDevice.value, scope_id: `local:${session.spoolLabel}` });
+    const identity = session.inventory ? {
+      inventory_spool_id: session.inventory.spool_id,
+      inventory_scope_id: session.inventory.spool_scope_id,
+    } : { scope_id: `local:${session.spoolLabel}` };
+    const snapshot = await postJSON("/api/scanner/captures", { device_id: scannerDevice.value, ...identity });
     const capture = { token: snapshot.token, snapshot };
     if (!scannerSessionIsCurrent(session)) {
       cancelDetachedScanner(capture);
@@ -805,12 +1003,19 @@ scannerSave.addEventListener("click", async () => {
   session.error = "";
   renderScanner(session);
   try {
-    const { palette_values: values } = await captureRequest(capture, "/save");
+    const { measurement, palette_values: values } = await captureRequest(capture, "/save");
     if (!scannerSessionIsCurrent(session)) return;
     const source = capture.snapshot.simulated ? "Simulated TD1S measurement" : "TD1S measurement";
-    fillEditor({ ...session.filament, ...values, source, scannerSpoolLabel: session.spoolLabel });
+    let inventory = session.inventory;
+    if (inventory) {
+      inventory = { ...inventory, ...capture.snapshot.inventory_spool };
+      if (!capture.snapshot.simulated) {
+        inventory = { ...inventory, palette_values: values, color_source: "Local spool measurement", local_measurement_id: measurement.id };
+      }
+    }
+    fillEditor({ ...session.filament, ...values, source, scannerSpoolLabel: inventory ? undefined : session.spoolLabel, inventory });
     byId("save-catalogue").checked = false;
-    updateEditorColorSource("Measurement saved. Use filament to update the palette. ");
+    updateEditorColorSource("Measurement saved in Chroma's local ledger. Use filament to update the palette. ");
     closeScanner();
     applyButton.focus();
   } catch (error) {
@@ -1224,7 +1429,7 @@ renderPalette();
 resetCamera();
 loadModel();
 
-request("/api/config").then(({ persistent_catalogue: canSave, max_upload_bytes: maxUpload, max_filaments: maxSlots, conversion_targets: targets, default_conversion_target: defaultTarget, catalogues: sources, default_catalogue: defaultSource, scanner_available: canScan }) => {
+request("/api/config").then(({ persistent_catalogue: canSave, max_upload_bytes: maxUpload, max_filaments: maxSlots, conversion_targets: targets, default_conversion_target: defaultTarget, catalogues: sources, default_catalogue: defaultSource, scanner_available: canScan, inventory_available: canImportInventory }) => {
   maxFilaments = maxSlots;
   updatePaletteCapacity();
   catalogues = sources;
@@ -1245,6 +1450,8 @@ request("/api/config").then(({ persistent_catalogue: canSave, max_upload_bytes: 
   byId("save-catalogue-option").hidden = !canSave;
   byId("hardware-settings").hidden = !canScan;
   byId("measure-filament").hidden = !canScan;
+  byId("inventory-settings").hidden = !canImportInventory;
+  byId("choose-inventory").hidden = !canImportInventory;
   if (Number.isFinite(maxUpload)) byId("file").dataset.maxBytes = maxUpload;
   conversionTargets = targets;
   const selector = byId("conversion-slicer");

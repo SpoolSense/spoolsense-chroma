@@ -1,0 +1,351 @@
+"""Read-only access to one operator-configured Spoolman inventory."""
+
+import hashlib
+import json
+import math
+import os
+import re
+from time import monotonic
+
+import httpx
+
+_MAX_BYTES = 2 * 1024 * 1024
+_FILTERS = {
+    "q": "filament.name",
+    "brand": "filament.vendor.name",
+    "material": "filament.material",
+}
+_SCOPES = ("spool", "filament")
+_OPTICS = ("hex", "td")
+
+
+class InventoryError(Exception):
+    status_code = 502
+
+
+class InventoryConfigurationError(InventoryError):
+    status_code = 503
+
+
+class InventoryUnavailable(InventoryError):
+    pass
+
+
+class InventoryNotFound(InventoryError):
+    status_code = 404
+
+
+def _rgb(value: object, *, allow_opaque_alpha: bool = False) -> str | None:
+    if not isinstance(value, str):
+        return None
+    rgb = value.removeprefix("#").upper()
+    if allow_opaque_alpha and len(rgb) == 8 and rgb.endswith("FF"):
+        rgb = rgb[:6]
+    return "#" + rgb if re.fullmatch("[0-9A-F]{6}", rgb) else None
+
+
+def _number(value: object) -> float | None:
+    if type(value) not in (int, float):
+        return None
+    try:
+        return float(value) if math.isfinite(value) and value >= 0 else None
+    except OverflowError:
+        return None
+
+
+def _label(value: object) -> str | None:
+    if isinstance(value, str):
+        return value.strip() or None
+    return None
+
+
+class SpoolmanClient:
+    def __init__(
+        self,
+        url: str | None = None,
+        *,
+        token: str | None = None,
+        fields: dict[tuple[str, str], str] | None = None,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self.auth_configured = bool(token)
+        self.configured = bool(url)
+        self._fields = dict(fields or {})
+        self._http = None
+        if not self.configured:
+            return
+
+        try:
+            parsed = httpx.URL(url)
+            if (
+                parsed.scheme not in ("http", "https")
+                or not parsed.host
+                or parsed.userinfo
+                or "?" in url
+                or "#" in url
+                or any(c.isspace() or ord(c) < 32 for c in url)
+            ):
+                raise ValueError
+        except (ValueError, httpx.InvalidURL):
+            raise InventoryConfigurationError(
+                "Supply an HTTP(S) Spoolman service URL without credentials, query or fragment."
+            ) from None
+        base = str(parsed).rstrip("/").removesuffix("/api/v1")
+        self._namespace = "spoolman:" + hashlib.sha256(base.encode()).hexdigest()[:16]
+        if any(
+            scope not in _SCOPES
+            or purpose not in _OPTICS
+            or not re.fullmatch("[a-z0-9_]{1,64}", field)
+            for (scope, purpose), field in self._fields.items()
+        ):
+            raise InventoryConfigurationError("Invalid Spoolman custom-field mapping.")
+        headers = {"Accept": "application/json", "Accept-Encoding": "identity"}
+        if token:
+            if not re.fullmatch(r"[\x21-\x7e]+", token):
+                raise InventoryConfigurationError("Invalid Spoolman bearer token.")
+            headers["Authorization"] = "Bearer " + token
+        self._http = httpx.Client(
+            base_url=base + "/api/v1/",
+            headers=headers,
+            transport=transport,
+            trust_env=False,
+            timeout=5.0,
+            follow_redirects=False,
+        )
+
+    @classmethod
+    def from_env(cls, *, transport: httpx.BaseTransport | None = None):
+        fields = {
+            (scope, purpose): key
+            for scope in _SCOPES
+            for purpose in _OPTICS
+            if (
+                key := os.environ.get(
+                    f"CHROMA_SPOOLMAN_{scope.upper()}_{purpose.upper()}_FIELD"
+                )
+            )
+        }
+        return cls(
+            os.environ.get("CHROMA_SPOOLMAN_URL"),
+            token=os.environ.get("CHROMA_SPOOLMAN_TOKEN"),
+            fields=fields,
+            transport=transport,
+        )
+
+    def close(self) -> None:
+        if self._http is not None:
+            self._http.close()
+
+    def _get(
+        self, path: str, params: dict | None = None
+    ) -> tuple[object, httpx.Headers]:
+        if self._http is None:
+            raise InventoryConfigurationError("Spoolman is not configured.")
+        try:
+            started = monotonic()
+            with self._http.stream("GET", path, params=params) as response:
+                if response.status_code == 404 and path.startswith("spool/"):
+                    raise InventoryNotFound("Spoolman resource was not found.")
+                if response.status_code in (401, 403):
+                    raise InventoryUnavailable(
+                        "Spoolman denied access. Check the server credentials."
+                    )
+                if response.status_code != 200:
+                    raise InventoryUnavailable(
+                        f"Spoolman returned HTTP {response.status_code}."
+                    )
+                # Request identity encoding so the byte budget covers the decoded JSON too.
+                if (
+                    response.headers.get("content-encoding", "identity").lower()
+                    != "identity"
+                ):
+                    raise InventoryUnavailable(
+                        "Spoolman returned an unsupported content encoding."
+                    )
+                body = bytearray()
+                for chunk in response.iter_bytes():
+                    if len(body) + len(chunk) > _MAX_BYTES:
+                        raise InventoryUnavailable(
+                            "Spoolman response exceeds the 2 MiB limit."
+                        )
+                    if monotonic() - started > 10:
+                        raise InventoryUnavailable("Spoolman request timed out.")
+                    body.extend(chunk)
+                return json.loads(body), response.headers
+        except (httpx.HTTPError, OSError):
+            raise InventoryUnavailable(
+                "Could not reach Spoolman. Check the connection and server settings."
+            ) from None
+        except (ValueError, RecursionError):
+            raise InventoryUnavailable("Spoolman returned invalid JSON.") from None
+
+    def status(self) -> dict:
+        if self.configured:
+            payload, _ = self._get("health")
+            if not isinstance(payload, dict) or payload.get("status") != "healthy":
+                raise InventoryUnavailable("Spoolman did not report healthy status.")
+            # Health can be public even when a reverse proxy restricts inventory.
+            page, _ = self._get("spool", {"limit": 1, "allow_archived": "false"})
+            if not isinstance(page, list) or len(page) > 1:
+                raise InventoryUnavailable("Spoolman returned an invalid search page.")
+        return {
+            "configured": self.configured,
+            "available": self.configured,
+            "auth_configured": self.auth_configured,
+        }
+
+    def _field_definitions(self) -> tuple[dict, list[str]]:
+        supported = {}
+        warnings = []
+        for scope in _SCOPES:
+            mappings = [
+                (purpose, key)
+                for (s, purpose), key in self._fields.items()
+                if s == scope
+            ]
+            if not mappings:
+                continue
+            try:
+                definitions, _ = self._get("field/" + scope)
+            except InventoryError:
+                warnings.append(f"Could not read Spoolman {scope} field definitions.")
+                continue
+            if not isinstance(definitions, list):
+                warnings.append(f"Invalid Spoolman {scope} field definitions.")
+                continue
+            for purpose, key in mappings:
+                definition = next(
+                    (
+                        item
+                        for item in definitions
+                        if isinstance(item, dict)
+                        and item.get("key") == key
+                        and item.get("entity_type") == scope
+                    ),
+                    {},
+                )
+                field_type = definition.get("field_type")
+                if purpose == "hex":
+                    valid = field_type == "text"
+                else:
+                    valid = field_type in ("float", "integer") and definition.get(
+                        "unit"
+                    ) in (None, "", "mm")
+                if valid:
+                    supported[(scope, purpose)] = (key, field_type)
+                else:
+                    warnings.append(
+                        f"Missing or incompatible {scope} field for measured {purpose.upper()}."
+                    )
+        return supported, warnings
+
+    def _normalize(
+        self, record: object, definitions: dict, warnings: list[str]
+    ) -> dict:
+        if not isinstance(record, dict) or not isinstance(record.get("filament"), dict):
+            raise InventoryUnavailable("Spoolman returned an invalid spool record.")
+        filament = record["filament"]
+        spool_id, filament_id = record.get("id"), filament.get("id")
+        if any(type(i) is not int or i < 1 for i in (spool_id, filament_id)):
+            raise InventoryUnavailable(
+                "Spoolman returned an invalid spool or filament ID."
+            )
+        warnings = list(warnings)
+        catalog_hex = _rgb(filament.get("color_hex"), allow_opaque_alpha=True)
+        if filament.get("multi_color_hexes"):
+            catalog_hex = None
+            warnings.append("Multicolor filament has no single catalogue color.")
+        elif catalog_hex is None:
+            warnings.append("Filament has no usable single catalogue color.")
+        vendor = filament.get("vendor")
+        result = {
+            "source": "spoolman",
+            "spool_id": spool_id,
+            "filament_id": filament_id,
+            "spool_scope_id": f"{self._namespace}:spool:{spool_id}",
+            "filament_scope_id": f"{self._namespace}:filament:{filament_id}",
+            "name": _label(filament.get("name")),
+            "manufacturer": _label(vendor.get("name"))
+            if isinstance(vendor, dict)
+            else None,
+            "material": _label(filament.get("material")),
+            "catalog_hex": catalog_hex,
+            "measured_hex": None,
+            "measured_hex_scope": None,
+            "td_mm": None,
+            "td_scope": None,
+            "remaining_weight_g": _number(record.get("remaining_weight")),
+            "warnings": warnings,
+        }
+        for purpose, output, provenance in (
+            ("hex", "measured_hex", "measured_hex_scope"),
+            ("td", "td_mm", "td_scope"),
+        ):
+            for scope, entity in (("spool", record), ("filament", filament)):
+                definition = definitions.get((scope, purpose))
+                extras = entity.get("extra")
+                if definition is None or not isinstance(extras, dict):
+                    continue
+                key, field_type = definition
+                encoded = extras.get(key)
+                if encoded is None:
+                    continue
+                try:
+                    value = json.loads(encoded) if isinstance(encoded, str) else None
+                except (ValueError, RecursionError):
+                    value = None
+                if field_type == "integer" and type(value) is not int:
+                    value = None
+                parsed = _rgb(value) if purpose == "hex" else _number(value)
+                if parsed is not None:
+                    result[output], result[provenance] = parsed, scope
+                    break
+                warnings.append(f"Invalid measured {purpose.upper()} value on {scope}.")
+        return result
+
+    def search(
+        self,
+        q: str = "",
+        brand: str = "",
+        material: str = "",
+        limit: int = 25,
+        offset: int = 0,
+    ) -> dict:
+        if not 1 <= limit <= 100 or offset < 0:
+            raise ValueError(
+                "Spool search requires a limit of 1–100 and a nonnegative offset."
+            )
+        params = {
+            "limit": limit,
+            "offset": offset,
+            "sort": "id:asc",
+            "allow_archived": "false",
+        }
+        for field, value in (("q", q), ("brand", brand), ("material", material)):
+            if value and value.strip():
+                if len(value) > 256:
+                    raise ValueError(
+                        "Spool search filters support up to 256 characters."
+                    )
+                params[_FILTERS[field]] = value.strip()
+        rows, headers = self._get("spool", params)
+        if not isinstance(rows, list) or len(rows) > limit:
+            raise InventoryUnavailable("Spoolman returned an invalid search page.")
+        definitions, warnings = self._field_definitions() if rows else ({}, [])
+        spools = [self._normalize(row, definitions, warnings) for row in rows]
+        raw_count = headers.get("x-total-count", "")
+        total = int(raw_count) if re.fullmatch("[0-9]{1,18}", raw_count) else None
+        has_more = bool(spools) and (
+            offset + len(spools) < total if total is not None else len(spools) == limit
+        )
+        return {"spools": spools, "total": total, "has_more": has_more}
+
+    def get_spool(self, spool_id: int) -> dict:
+        if type(spool_id) is not int or spool_id < 1:
+            raise ValueError("Spool ID must be a positive integer.")
+        payload, _ = self._get(f"spool/{spool_id}")
+        if not isinstance(payload, dict) or payload.get("id") != spool_id:
+            raise InventoryUnavailable(
+                "Spoolman returned a different spool ID than requested."
+            )
+        return self._normalize(payload, *self._field_definitions())

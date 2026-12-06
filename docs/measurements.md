@@ -1,10 +1,10 @@
 # Local optical measurements
 
 Chroma stores approved measurements separately from synchronized catalogues and
-legacy manual swatches. This is the local foundation for issue #32. Capture from
-TD1S now has a separate [capture and approval workflow](scanner.md). RFID
-identification, Spoolman synchronization and printer-palette loading remain
-future integrations; these ledger commands do not connect to hardware or inventory.
+legacy manual swatches. The ledger supports local import, export and selection.
+TD1S capture can save an approved reading against a local spool label or a spool
+selected from a configured Spoolman inventory.
+[TD1S workflow](scanner.md) · [Spoolman inventory](inventory.md)
 
 The ledger lives in the base `CHROMA_DB` file (default `data/colors.sqlite3`),
 regardless of the selected catalogue. Use the same `--db` with every command.
@@ -68,7 +68,7 @@ Example bundle, using an illustrative sample identity and color:
 | `measured_at` | Timestamp with timezone, normalized to UTC with microsecond precision. |
 | `sample_count`, `stability` | Optional positive integer count; `stable`, `unstable` or `unknown`. Capturing drivers determine stability; storing it does not validate a capture. |
 | `raw_data` | Optional JSON, limited to 64 KiB per observation. |
-| `external_spool_id`, `external_filament_id` | Optional external IDs retained for future integration; scoped selection uses `scope_id` to avoid collisions. |
+| `external_spool_id`, `external_filament_id` | Optional external IDs. Capture for a selected Spoolman spool records both IDs. Scoped selection uses `scope_id` to avoid collisions. |
 
 ## Selection and prediction
 
@@ -108,13 +108,12 @@ the timestamp, scope, raw data and capture provenance must be retained.
 
 ## Middleware contract status
 
+The proposed middleware API covers TD in millimeters, color and provenance,
+sample metadata, spool identity and approved shared updates. Remote writes
+depend on finalized field names and a supported request and response schema.
 [Middleware issue #131](https://github.com/SpoolSense/spoolsense_middleware/issues/131)
-requests TD in millimeters, color/provenance, sample metadata, spool identity and
-explicitly approved shared updates. Chroma's local fields cover those concepts.
-No canonical external field names or final request/response schema were
-published in that issue when this implementation was reviewed. These local
-field names are a proposed mapping, not a claim of wire compatibility.
 
-Actual middleware/Spoolman writes, custom-field discovery and consent, shared
-filament changes, and partial-failure recovery remain in issues #33–35. There
-is no automatic writeback or fallback to direct inventory writes.
+Chroma's Spoolman client reads optical values from custom fields explicitly
+mapped by the operator. Capture approval remains local. Remote writes, including
+shared filament changes and partial-failure recovery, are tracked in #34.
+[Spoolman inventory](inventory.md)

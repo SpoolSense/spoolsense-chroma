@@ -34,7 +34,8 @@ saves the approved reading and fills the editor. **Use filament** applies that
 editor to the palette. Capturing alone does not change the palette or database.
 
 Simulation is explicitly labeled. Saved simulator observations have source
-`simulated-td1s` and a `simulated:local:…` scope, separate from real spool readings.
+`simulated-td1s` and a scope beginning with `simulated:`, separate from real spool
+readings.
 The simulator does not model the optics of a physical filament. Stop the server
 and remove the environment setting before testing real hardware (`unset
 CHROMA_SCANNER_SIMULATED` in a POSIX shell, or `Remove-Item
@@ -54,12 +55,13 @@ uv run --extra scanner spoolsense-chroma
 
 In **Hardware**, refresh the device list and select the scanner. No serial port
 opens merely from listing devices. Close any other program using the TD1S.
-In a filament editor, start **Measure filament**, then insert the sample. The
-default capture collects three fresh readings within 60 seconds. Reinsert the
-sample for another reading if the firmware emits only once per insertion.
+In a filament editor, choose **Measure filament**. Enter a local spool label or
+verify the details of the Spoolman spool you selected. Start capture and insert
+the sample. The default capture collects three fresh readings within 60 seconds.
+Reinsert the sample for another reading if the firmware emits only once per insertion.
 Review the result and save only when satisfied. Cancel or close the dialog to
 stop a capture. A failed/disconnected capture must be restarted after reconnecting
-and refreshing devices; old partial readings are not reused.
+and refreshing devices; old partial readings are not reused. [Spoolman setup and selection](inventory.md)
 
 An alternative diagnostic prints JSON without saving anything:
 
@@ -153,13 +155,13 @@ validation. Avoid a privileged container merely to bypass device mapping.
 | --- | --- |
 | Chroma alone | Manual/catalogue palette, conversion, measurement ledger, scanner simulation. |
 | Chroma + TD1S | Local capture, review, explicit ledger save and editor update; physical verification pending. |
-| Chroma + Spoolman | Direct inventory integration remains issue #34. |
+| Chroma + Spoolman | Search and select physical spools. Save TD1S readings under the selected spool identity in the local ledger. Remote writes remain in #34. |
 | Chroma + SpoolSense middleware | RFID identification and printer assignment sync remain #33 and #35. |
 | Full stack | Depends on those integrations; not yet an end-to-end supported workflow. |
 
 Scanner routes and controls are disabled in public mode. A public website cannot
 use a visitor's USB scanner through this host service. Use a local instance for
-measurement. No network credentials are needed for the current scanner workflow.
+measurement. Captures using a local spool label need no inventory connection.
 
 ## Hardware acceptance checklist
 
@@ -179,5 +181,6 @@ unique serial numbers or private inventory identifiers:
    then apply it to a palette and convert the reference model.
 8. Repeat on physical Raspberry Pi hardware and check permissions and resource use.
 
-These checks remain open in #30; RFID/inventory/full-stack checks remain open in
-#33–37. Automated serial fixtures are synthetic and do not replace device tests.
+These checks remain open in #30. RFID identification, remote inventory updates
+and full-stack acceptance remain open in #33–37. Automated serial fixtures are
+synthetic and do not replace device tests.

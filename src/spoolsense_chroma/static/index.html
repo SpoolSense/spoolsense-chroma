@@ -21,6 +21,7 @@
         <p>Preview a multicolor 3MF and find recipes for your loaded filaments.</p>
       </div>
       <div class="actions">
+        <button type="button" id="inventory-settings" class="button secondary" aria-haspopup="dialog" hidden>Spoolman</button>
         <button type="button" id="hardware-settings" class="button secondary" aria-haspopup="dialog" hidden>Hardware</button>
         <button type="button" id="load-demo" class="button secondary">Load color test</button>
         <a id="download-reference" class="button secondary" href="/api/demo.3mf" download><span aria-hidden="true">↓</span> Download reference 3MF</a>
@@ -129,7 +130,10 @@
         <button type="button" class="button secondary" id="catalogue-more" aria-controls="catalogue-results" hidden>Load more</button>
       </section>
       <form id="filament-form">
-        <h3>Filament details</h3>
+        <div class="catalogue-header filament-header">
+          <h3>Filament details</h3>
+          <button type="button" id="choose-inventory" class="button secondary" aria-haspopup="dialog" hidden>Choose from Spoolman</button>
+        </div>
         <div class="form-grid">
           <label>Name <input id="filament-name" required maxlength="120"></label>
           <label>Brand <input id="filament-brand" maxlength="120"></label>
@@ -145,6 +149,7 @@
           </div>
         </fieldset>
         <p id="editor-color-source" class="form-help" role="status"></p>
+        <div id="editor-inventory" class="inventory-detail" hidden></div>
         <label class="checkbox" id="save-catalogue-option" hidden><input type="checkbox" id="save-catalogue"> Save to local catalogue</label>
         <p id="form-error" class="form-error" role="alert"></p>
         <div class="dialog-actions">
@@ -153,6 +158,29 @@
           <button type="submit" class="button primary" id="apply-filament">Use filament</button>
         </div>
       </form>
+    </div>
+  </dialog>
+  <dialog id="inventory-settings-dialog" aria-labelledby="inventory-settings-heading">
+    <div class="dialog-head"><h2 id="inventory-settings-heading">Spoolman settings</h2><button type="button" id="inventory-settings-close" class="button secondary" aria-label="Close Spoolman settings">×</button></div>
+    <div class="dialog-body">
+      <p class="form-help">Chroma reads inventory from the Spoolman connection configured on this server.</p>
+      <p id="inventory-connection" class="form-help" role="status"></p>
+      <div class="dialog-actions"><button type="button" id="inventory-test" class="button secondary">Test connection</button></div>
+    </div>
+  </dialog>
+  <dialog id="inventory-picker" aria-labelledby="inventory-picker-heading">
+    <div class="dialog-head"><h2 id="inventory-picker-heading">Choose from Spoolman</h2><button type="button" id="inventory-picker-close" class="button secondary" aria-label="Close Spoolman picker">×</button></div>
+    <div class="dialog-body">
+      <label for="inventory-search">Search inventory</label>
+      <input id="inventory-search" type="search" maxlength="120" placeholder="Filament name" autofocus>
+      <div class="form-grid catalogue-filters">
+        <label>Filter inventory by brand <input id="inventory-brand" type="search" maxlength="120"></label>
+        <label>Filter inventory by material <input id="inventory-material" type="search" maxlength="60"></label>
+      </div>
+      <p id="inventory-results-status" class="form-help" role="status"></p>
+      <div id="inventory-results" class="catalogue-results inventory-results"></div>
+      <button type="button" id="inventory-more" class="button secondary" aria-controls="inventory-results" hidden>Load more spools</button>
+      <p id="inventory-selection" class="form-help" role="status"></p>
     </div>
   </dialog>
   <dialog id="hardware-dialog" aria-labelledby="hardware-heading">
@@ -169,9 +197,12 @@
     <div class="dialog-body">
       <p id="scanner-context" class="scanner-context"></p>
       <form id="scanner-form">
-        <label for="scanner-spool">Local spool label</label>
-        <input id="scanner-spool" maxlength="200" required autofocus aria-describedby="scanner-spool-help">
-        <p id="scanner-spool-help" class="form-help">Enter a unique label for this physical spool. Reuse the same label to group its readings.</p>
+        <div id="scanner-local-spool">
+          <label for="scanner-spool">Local spool label</label>
+          <input id="scanner-spool" maxlength="200" required autofocus aria-describedby="scanner-spool-help">
+          <p id="scanner-spool-help" class="form-help">Enter a unique label for this physical spool. Reuse the same label to group its readings.</p>
+        </div>
+        <p id="scanner-inventory-spool" class="inventory-detail" hidden></p>
         <label for="scanner-device">TD1S scanner</label>
         <div class="scanner-device-row">
           <select id="scanner-device" class="scanner-device" aria-describedby="scanner-status" disabled></select>

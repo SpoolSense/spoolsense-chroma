@@ -28,6 +28,9 @@ not all block a beta.
   overload before consuming the body and recover after a failed compute job.
 - GPL-3.0-only license, preserved third-party notices, locked packaging and
   ARM64 container setup with configurable memory/CPU limits.
+- Recipe CLI with table/JSON output using the same planner as the web workbench.
+- Optional read-only Spoolman connection, inventory search and selection, typed
+  optical-field reads and local measurement association with verified spool IDs.
 
 ## Required before claiming validated print results
 
@@ -45,6 +48,22 @@ not all block a beta.
    observe latency and peak memory. ARM64 Linux VM checks are not Pi timings.
 
 ## Candidate checks
+
+Checks after the inventory/recipe CLI update on December 6, 2026:
+
+- `.venv/bin/ruff check .` and `.venv/bin/pytest -q`: passed, 329 tests with the
+  same three dependency warnings below.
+- `tests/browser/inventory.cjs`, `tests/browser/scanner.cjs` and
+  `tests/browser/workbench.cjs`: passed in headless Chrome. Inventory requests
+  were mocked; scanner regression checks used the actual simulator API.
+- Inventory checks cover connection/auth errors, typed optical fields, search,
+  missing colors, stale selections, public-mode isolation, local measurement
+  precedence, explicit approval and simulated/real scope separation.
+- The client also passed an isolated smoke check against Spoolman v0.23.1's
+  actual API routes with a fresh in-memory database. No live inventory was
+  contacted or changed. Remote measurement synchronization remains unfinished.
+- Recipe CLI tests compare table/JSON results with the web API and verify input
+  bounds, physical slot order and slicer-compatible ratios.
 
 Checks after the scanner update on December 6, 2026:
 
@@ -136,8 +155,8 @@ cover automated format tests instead.
 | 1 | #32 measurement storage | Local schema, migration, selection, import/export and solver adapters implemented. Middleware field agreement remains open; see [measurement contract status](measurements.md#middleware-contract-status). |
 | 2 | #30 TD1S driver | Optional pinned serial adapter, bounded service, replay tests, simulator and CLI implemented. Physical acceptance remains open; see [scanner checklist](scanner.md#hardware-acceptance-checklist). |
 | 3 | #31 scanner API/settings | Local discovery/settings, owned capture/cancel/status and approval UI implemented and tested with simulation. |
-| 4 | #34 Spoolman integration | Needs the agreed measurement contract, field discovery and explicit save semantics. |
-| 5 | #33 measurement/RFID workflow | Local labeled-spool capture/review/save works. RFID, inventory selection and integration-backed save remain open. |
+| 4 | #34 Spoolman integration | Connection test, inventory selection, explicit typed optical-field reads and local ledger association implemented. Remote writes and agreed canonical fields remain open; see [inventory](inventory.md). |
+| 5 | #33 measurement/RFID workflow | Local labeled-spool and selected inventory-spool capture/review/save work. RFID and integration-backed remote save remain open. |
 | 6 | #35 printer palette sync | Read-only assignment API contract and handling of empty/unknown physical slots needed. |
 | 7 | #37 deployment workflow | Native install and simulator documented. Real host/container USB and complete RFID/inventory workflow remain unverified. |
 | 8 | #36 TD-aware prediction | Requires printed measurements and held-out comparisons, not just software implementation. |
@@ -149,5 +168,5 @@ is still part of future printer integration. #29 has licensing/docs prepared,
 but repository publication has not been performed.
 
 Following the user's request to close completed, tested issues, #5, #6, #7, #8,
-#9, #13 and #19 were closed against the existing implementation and passing CI.
+#9, #11, #13, #19, #22 and #31 were closed against the existing implementation and passing CI.
 Hardware-dependent issues remain open until their physical checks are recorded.

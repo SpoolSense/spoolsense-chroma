@@ -36,6 +36,16 @@ measured Lab values in the filament editor to use your own measurements.
 Editing the hex value clears existing Lab measurements so the newly entered
 color is used. The editor identifies the active source of the prediction.
 
+## Solve recipes from a settings file
+
+Run the recipe planner from the terminal to get a table of targets, predicted
+colors, ΔE2000 and physical slot percentages. Add `--json` for structured
+output. [Settings example and options](docs/recipe-cli.md)
+
+```sh
+uv run spoolsense-chroma solve settings.json
+```
+
 ## Print a small recipe test
 
 Select target colors using the checkboxes in the recipe table and choose
@@ -103,9 +113,17 @@ uv run spoolsense-chroma measurements export --output backup.json
 uv run spoolsense-chroma measurements resolve --spool local:sample-a
 ```
 
-This local data foundation is also used by the optional TD1S capture workflow.
-RFID and inventory connections are not implemented yet. TD is preserved as metadata and does not change the
-mixing prediction. See [measurement schema and workflow](docs/measurements.md).
+The optional TD1S capture workflow uses the same ledger. TD is preserved as
+metadata and does not change the mixing prediction.
+[Measurement schema and workflow](docs/measurements.md)
+
+## Select spools from Spoolman
+
+In local mode, configure `CHROMA_SPOOLMAN_URL` on the Chroma server. Open a
+palette slot and choose **Choose from Spoolman** to search your physical spools.
+You can use a spool's color or measure that spool with a TD1S. Spoolman access is
+read-only. Approved readings are saved to Chroma’s local ledger.
+[Spoolman setup and measurement workflow](docs/inventory.md)
 
 ## TD1S scanner
 
@@ -169,7 +187,8 @@ CHROMA_PUBLIC=1 uv run spoolsense-chroma --host 0.0.0.0 --port 8000
 Public mode enables the same upload/preview/recipe workflow and read-only access
 to synced swatches. Private manual entries and overrides are excluded, and
 visitors cannot refresh or write the shared catalogue. Each visitor edits a palette in their own browser.
-No model or palette is added to a shared database in public mode. The default
+Spoolman and host scanner access are disabled in public mode. No model or
+palette is added to a shared database. The default
 local catalogue is `data/colors.sqlite3`; set `CHROMA_DB` to choose another path.
 Preview uploads stay in memory; multipart conversion requests may use temporary
 files, which are closed after processing. The frontend uses no external scripts

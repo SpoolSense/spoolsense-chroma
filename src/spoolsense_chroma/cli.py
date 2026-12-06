@@ -19,9 +19,11 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command")
     from .measurement_cli import add_measurement_commands, run_measurement_command
     from .scanner_cli import add_scanner_commands, run_scanner_command
+    from .solve_cli import add_solve_command, run_solve_command
 
     add_measurement_commands(commands)
     add_scanner_commands(commands)
+    add_solve_command(commands)
     sync = commands.add_parser(
         "sync", help="Cache filament database swatches (daily by default)"
     )
@@ -49,6 +51,9 @@ def main() -> None:
         return
     if args.command == "scanner":
         run_scanner_command(args, parser)
+        return
+    if args.command == "solve":
+        run_solve_command(args, parser)
         return
     if args.command:
         from .storage import ColorStore

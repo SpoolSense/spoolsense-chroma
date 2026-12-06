@@ -7,7 +7,7 @@ from time import monotonic
 from typing import Annotated
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .colors import hex_to_lab
 from .measurements import Measurement, MeasurementBundle, MeasurementStore
@@ -18,12 +18,30 @@ from .storage import ColorStore
 class CaptureInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     device_id: str = Field(min_length=1, max_length=512)
-    scope_id: str = Field(min_length=3, max_length=230)
+    scope_id: str | None = Field(default=None, min_length=3, max_length=230)
+    inventory_spool_id: int | None = Field(default=None, ge=1, strict=True)
+    inventory_scope_id: str | None = Field(default=None, min_length=3, max_length=230)
+
+    @model_validator(mode="after")
+    def one_identity(self):
+        if (self.scope_id is None) == (self.inventory_spool_id is None):
+            raise ValueError(
+                "Choose either a local spool identity or an inventory spool"
+            )
+        if (self.inventory_scope_id is None) != (self.inventory_spool_id is None):
+            raise ValueError("Inventory capture requires the selected spool scope")
+        return self
 
     @field_validator("scope_id")
     @classmethod
     def scoped_identity(cls, value):
+        if value is None:
+            return None
         value = value.strip()
+        if value.startswith("spoolman:"):
+            raise ValueError(
+                "Select an inventory spool to capture a Spoolman measurement"
+            )
         namespace, _, identity = value.partition(":")
         if (
             not namespace.strip()
@@ -36,7 +54,9 @@ class CaptureInput(BaseModel):
         return value
 
 
-def scanner_router(db_path: Path, *, public: bool, service: ScannerService | None):
+def scanner_router(
+    db_path: Path, *, public: bool, service: ScannerService | None, inventory=None
+):
     router = APIRouter(prefix="/api/scanner")
     lock = Lock()
     captures = {}
@@ -83,6 +103,8 @@ def scanner_router(db_path: Path, *, public: bool, service: ScannerService | Non
     def snapshot(capture_id, context):
         state = call(enabled().capture_status, capture_id, owner=context["owner"])
         state = {**state, "scope_id": context["scope_id"]}
+        if context.get("inventory_spool"):
+            state["inventory_spool"] = context["inventory_spool"]
         if state.get("result"):
             state["result"] = {
                 **state["result"],
@@ -116,14 +138,38 @@ def scanner_router(db_path: Path, *, public: bool, service: ScannerService | Non
     def start(body: CaptureInput):
         scanner = enabled()
         owner = secrets.token_urlsafe(32)
+        spool = None
+        scope_id = body.scope_id
+        if body.inventory_spool_id is not None:
+            if inventory is None:
+                raise HTTPException(503, "Spoolman is not configured")
+            # Refresh identity before opening hardware; no remote write is performed.
+            spool = inventory.get_spool(body.inventory_spool_id)
+            scope_id = spool["spool_scope_id"]
+            if scope_id != body.inventory_scope_id:
+                raise HTTPException(
+                    409, "Inventory changed. Select the spool again before measuring."
+                )
         with lock:
             prune()
             state = call(scanner.start_capture, body.device_id, owner=owner)
-            scope_id = ("simulated:" if state["simulated"] else "") + body.scope_id
+            scope_id = ("simulated:" if state["simulated"] else "") + scope_id
             captures[state["id"]] = {
                 "owner": owner,
                 "scope_id": scope_id,
                 "created": monotonic(),
+                "inventory_spool": {
+                    key: spool[key]
+                    for key in (
+                        "spool_id",
+                        "filament_id",
+                        "name",
+                        "manufacturer",
+                        "material",
+                    )
+                }
+                if spool
+                else None,
             }
             while len(captures) > max_captures:
                 captures.pop(next(iter(captures)))
@@ -169,6 +215,14 @@ def scanner_router(db_path: Path, *, public: bool, service: ScannerService | Non
                     "id": capture_id,
                     "scope": "spool",
                     "scope_id": context["scope_id"],
+                    "external_spool_id": str(context["inventory_spool"]["spool_id"])
+                    if context.get("inventory_spool")
+                    else None,
+                    "external_filament_id": str(
+                        context["inventory_spool"]["filament_id"]
+                    )
+                    if context.get("inventory_spool")
+                    else None,
                 }
             )
             db_path.parent.mkdir(parents=True, exist_ok=True)
