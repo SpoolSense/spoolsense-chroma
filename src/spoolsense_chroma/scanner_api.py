@@ -9,6 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .calibration import ReferenceInput, reference_check
 from .colors import hex_to_lab
 from .measurements import Measurement, MeasurementBundle, MeasurementStore
 from .scanner import ScannerBusy, ScannerNotFound, ScannerService, ScannerUnavailable
@@ -192,6 +193,23 @@ def scanner_router(
             context = context_for(capture_id, x_chroma_scanner_token)
             call(scanner.cancel, capture_id, owner=context["owner"])
             return snapshot(capture_id, context)
+
+    @router.post("/captures/{capture_id}/reference-check")
+    def check_reference(
+        capture_id: str,
+        body: ReferenceInput,
+        x_chroma_scanner_token: Annotated[str | None, Header()] = None,
+    ):
+        enabled()
+        with lock:
+            context = context_for(capture_id, x_chroma_scanner_token)
+            state = snapshot(capture_id, context)
+            if state["state"] != "complete" or not state.get("result"):
+                raise HTTPException(
+                    409, "Complete a fresh capture before checking a reference"
+                )
+            report = call(reference_check, state["result"], **body.model_dump())
+            return {**report, "capture_id": capture_id, "scope_id": context["scope_id"]}
 
     @router.post("/captures/{capture_id}/save")
     def save(

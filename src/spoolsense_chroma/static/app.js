@@ -23,6 +23,9 @@ let conversionTargets = {};
 const defaultSwatchCount = 12;
 const maxSwatchCount = 36;
 let selectedSwatches = new Set();
+let recipeOverrides = new Map();
+const automaticStepPercent = 10;
+const maxRecipeComponents = 3;
 let solution;
 let loadingModel = false;
 let modelRequest = 0;
@@ -194,6 +197,17 @@ function renderRecipes() {
       mix.append(label);
     });
     mixCell.append(mix);
+    const actions = element("div", "recipe-actions");
+    const edit = element("button", "button secondary", "Edit recipe");
+    edit.type = "button";
+    edit.id = `edit-recipe-${hex.slice(1)}`;
+    edit.setAttribute("aria-label", `Edit recipe for ${hex}`);
+    edit.setAttribute("aria-haspopup", "dialog");
+    edit.disabled = loadingModel;
+    edit.addEventListener("click", () => openRecipeEditor(hex, recipe, tiles.get(hex)));
+    actions.append(edit);
+    if (recipe.overridden) actions.append(element("span", "", "Manual"));
+    mixCell.append(actions);
     const metricCell = element("td");
     const metric = element("span", recipe.out_of_gamut ? "metric caution" : "metric", Number(recipe.delta_e).toFixed(1));
     metricCell.append(metric);
@@ -206,23 +220,34 @@ function renderRecipes() {
   });
   const count = solution.recipes.length;
   const caution = poorMatches ? ` · ${poorMatches} poor predicted ${poorMatches === 1 ? "match" : "matches"}` : "";
-  byId("results-summary").textContent = `${count} ${count === 1 ? "target" : "targets"} · 10% mixing steps${caution}`;
+  byId("results-summary").textContent = `${count} ${count === 1 ? "target" : "targets"} · ${automaticStepPercent}% automatic mixing steps${caution}`;
   updateExportControls();
 }
 
-function solveSettings() {
+function solveSettings(targets = scene.targets.map(({ hex }) => hex), overrides = recipeOverrides) {
+  const selectedOverrides = targets.filter((hex) => overrides.has(hex)).map((hex) => [hex, overrides.get(hex)]);
   return {
-    targets: scene.targets.map(({ hex }) => hex),
+    targets,
     filaments: palette.map(({ name, manufacturer, hex, material, lab, lab_provenance, td_mm }) => ({
       name, manufacturer: manufacturer || "Unspecified", hex, material, lab, lab_provenance, td_mm,
     })),
-    step_percent: 10,
-    max_components: 3,
+    step_percent: automaticStepPercent,
+    max_components: maxRecipeComponents,
+    ...(selectedOverrides.length ? { overrides: Object.fromEntries(selectedOverrides) } : {}),
   };
 }
 
-async function solve() {
+function showSolution(result) {
+  solution = result;
+  renderRecipes();
+  const colors = new Map(scene.targets.map(({ hex }, index) => [hex, result.recipes[index].predicted_hex]));
+  predictionRenderer?.setColors(colors);
+  showMessage("prediction-message", predictionRenderer ? "" : "WebGL is unavailable in this browser");
+}
+
+async function solve({ overrides = recipeOverrides, keepPreviousOnError = false } = {}) {
   const currentRequest = ++solveRequest;
+  const previous = keepPreviousOnError ? solution : undefined;
   solution = undefined;
   const usableTargets = scene?.targets.length;
   byId("results-summary").textContent = usableTargets ? "Calculating with the loaded palette…" : "No target colors to mix";
@@ -231,21 +256,26 @@ async function solve() {
   showMessage("prediction-message", usableTargets ? "Calculating recipes…" : "No target colors to mix");
   if (!usableTargets) return;
   try {
-    const result = await postJSON("/api/solve", solveSettings());
+    const result = await postJSON("/api/solve", solveSettings(undefined, overrides));
     if (currentRequest !== solveRequest) return;
-    solution = result;
-    renderRecipes();
-    const colors = new Map(scene.targets.map(({ hex }, index) => [hex, solution.recipes[index].predicted_hex]));
-    predictionRenderer?.setColors(colors);
-    showMessage("prediction-message", predictionRenderer ? "" : "WebGL is unavailable in this browser");
+    showSolution(result);
+    recipeOverrides = overrides;
+    return { applied: true };
   } catch (error) {
     if (currentRequest !== solveRequest) return;
-    byId("results-summary").textContent = error.message;
-    showMessage("prediction-message", "Color preview unavailable");
+    if (previous) {
+      showSolution(previous);
+    } else {
+      byId("results-summary").textContent = error.message;
+      showMessage("prediction-message", "Color preview unavailable");
+    }
+    return { error: error.message };
   }
 }
 
 function updatePalette(next) {
+  closeRecipeEditor();
+  recipeOverrides.clear();
   palette = next.map((filament, index) => ({ ...filament, slot: index + 1 }));
   renderPalette();
   if (scene && !loadingModel) solve();
@@ -263,6 +293,7 @@ async function loadModel(file) {
   }
   const currentRequest = ++modelRequest;
   ++solveRequest;
+  closeRecipeEditor();
   loadingModel = true;
   renderRecipes();
   setStatus(file ? "Reading 3MF…" : "Loading the color test…");
@@ -273,6 +304,7 @@ async function loadModel(file) {
     if (currentRequest !== modelRequest) return;
     const geometry = buildGeometry(result.meshes);
     scene = result;
+    recipeOverrides.clear();
     const reference = scene.reference_test;
     selectedSwatches = new Set(scene.targets.slice(0, reference ? maxSwatchCount : defaultSwatchCount).map(({ hex }) => hex));
     modelFile = file;
@@ -301,6 +333,104 @@ async function loadModel(file) {
     }
   }
 }
+
+const recipeDialog = byId("recipe-dialog");
+const recipeForm = byId("recipe-form");
+const recipeClose = byId("recipe-close");
+const recipeApply = byId("recipe-apply");
+const recipeRevert = byId("recipe-revert");
+const recipeError = byId("recipe-error");
+const recipeInputs = Array.from({ length: maxRecipeComponents }, (_, index) => ({
+  slot: byId(`recipe-slot-${index + 1}`),
+  share: byId(`recipe-share-${index + 1}`),
+}));
+let recipeEditor;
+
+function updateRecipeEditor() {
+  const { saving } = recipeEditor;
+  recipeApply.disabled = recipeRevert.disabled = recipeClose.disabled = saving;
+  recipeApply.textContent = saving ? "Calculating…" : "Apply recipe";
+  let total = 0;
+  for (const { slot, share } of recipeInputs) {
+    slot.disabled = saving;
+    share.disabled = saving || !slot.value;
+    if (!slot.value) share.value = "";
+    if (Number.isFinite(share.valueAsNumber)) total += share.valueAsNumber;
+  }
+  byId("recipe-share-total").textContent = `Total ${total}% of 100%`;
+}
+
+function openRecipeEditor(hex, recipe, tile) {
+  if (!solution || loadingModel || recipeDialog.open) return;
+  recipeEditor = { hex, saving: false };
+  byId("recipe-target").replaceChildren(swatch(hex), element("span", "", tile ? `${tile.number}. ${tile.name} (${hex})` : hex));
+  recipeInputs.forEach(({ slot, share }, index) => {
+    slot.replaceChildren(new Option("Unused", ""), ...palette.map((filament, index) =>
+      new Option(`Slot ${filament.slot} · ${filament.name}`, index)));
+    slot.value = recipe.indices[index] ?? "";
+    share.value = index < recipe.ratios.length ? Math.round(recipe.ratios[index] * 100) : "";
+  });
+  recipeError.textContent = "";
+  recipeRevert.hidden = !recipe.overridden;
+  updateRecipeEditor();
+  recipeDialog.showModal();
+}
+
+function closeRecipeEditor() {
+  recipeEditor = undefined;
+  if (recipeDialog.open) recipeDialog.close();
+}
+
+async function applyRecipeOverride(override) {
+  const session = recipeEditor;
+  if (!session || session.saving) return;
+  const next = new Map(recipeOverrides);
+  if (override) next.set(session.hex, override);
+  else next.delete(session.hex);
+  session.saving = true;
+  recipeError.textContent = "";
+  updateRecipeEditor();
+  const result = await solve({ overrides: next, keepPreviousOnError: true });
+  if (recipeEditor !== session) return;
+  if (result?.applied) {
+    closeRecipeEditor();
+    byId(`edit-recipe-${session.hex.slice(1)}`)?.focus();
+  } else {
+    session.saving = false;
+    updateRecipeEditor();
+    recipeError.textContent = result?.error || "Could not update this recipe.";
+    (override ? recipeApply : recipeRevert).focus();
+  }
+}
+
+recipeClose.addEventListener("click", closeRecipeEditor);
+recipeDialog.addEventListener("cancel", (event) => {
+  if (recipeEditor?.saving) event.preventDefault();
+});
+recipeDialog.addEventListener("close", () => {
+  if (!recipeDialog.open) recipeEditor = undefined;
+});
+recipeForm.addEventListener("input", () => {
+  recipeError.textContent = "";
+  updateRecipeEditor();
+});
+recipeRevert.addEventListener("click", () => applyRecipeOverride());
+recipeForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!recipeEditor || recipeEditor.saving) return;
+  const selected = recipeInputs.filter(({ slot }) => slot.value !== "");
+  const indices = selected.map(({ slot }) => Number(slot.value));
+  const shares = selected.map(({ share }) => share.valueAsNumber);
+  if (!indices.length || new Set(indices).size !== indices.length) {
+    recipeError.textContent = "Choose one to three distinct filament slots.";
+  } else if (shares.some((share) => !Number.isInteger(share) || share < 10 || share > 100)) {
+    recipeError.textContent = "Enter a whole percentage from 10% to 100% for each selected filament.";
+  } else if (shares.reduce((total, share) => total + share, 0) !== 100) {
+    recipeError.textContent = "The selected shares must add to 100%.";
+  } else {
+    applyRecipeOverride({ indices, ratios: shares.map((share) => share / 100) });
+  }
+});
 
 const editor = byId("edit-dialog");
 const form = byId("filament-form");
@@ -909,12 +1039,50 @@ function scannerColor(hex) {
   return /^#[0-9a-f]{6}$/i.test(hex) ? [swatch(hex), element("span", "hex", hex)] : [element("span", "", "No hex color")];
 }
 
+function renderReferenceCheck(session, result, busy) {
+  const fields = [byId("reference-label"), byId("reference-hex"), byId("reference-td")];
+  if (!session.referenceInitialized) {
+    session.referenceInitialized = true;
+    session.referenceGeneration = 0;
+    fields.forEach((input) => { input.value = ""; });
+    byId("scanner-reference").open = false;
+  }
+  const captureId = session.capture?.snapshot.id;
+  if (captureId !== session.referenceCaptureId) {
+    session.referenceCaptureId = captureId;
+    ++session.referenceGeneration;
+    session.referenceReport = null;
+    session.referencePending = false;
+    byId("reference-status").textContent = "";
+  }
+  fields.forEach((input) => { input.disabled = !result || busy; });
+  byId("reference-check").disabled = !result || busy || session.referencePending;
+  byId("reference-download").disabled = !session.referenceReport || busy;
+  const list = byId("reference-results");
+  list.hidden = !session.referenceReport;
+  list.replaceChildren();
+  if (!session.referenceReport) return;
+  const report = session.referenceReport;
+  const number = (value, unit = "") => Number.isFinite(value) ? `${value.toFixed(3)}${unit}` : "No reference supplied";
+  const rows = [
+    ["Reading type", report.simulated ? "Simulation" : "Device capture"],
+    ["Repeatability", `${report.observed.stability} · ${report.observed.sample_count} readings`],
+    ["TD range", `${number(report.repeatability.td_min_mm)}–${number(report.repeatability.td_max_mm, " mm")}`],
+    ["Largest RGB channel spread", `${report.repeatability.rgb_max_channel_span} / 255`],
+    ["TD difference (observed − reference)", number(report.comparison.td_difference_mm, " mm")],
+    ["Relative TD difference", report.reference.td_mm === 0 ? "Undefined for a zero reference" : number(report.comparison.td_difference_percent, "%")],
+    ["Color difference (ΔE2000 from hex)", number(report.comparison.delta_e_2000)],
+  ];
+  for (const [label, value] of rows) list.append(element("dt", "", label), element("dd", "", value));
+}
+
 function renderScanner(session) {
   const capture = session.capture?.snapshot;
   const running = capture?.state === "running";
   const result = capture?.state === "complete" ? capture.result : null;
   const canSave = result?.stability === "stable";
   const busy = Boolean(session.pending);
+  renderReferenceCheck(session, result, busy);
   const captureActive = busy || running || Boolean(result);
   const spool = capture?.inventory_spool ?? session.inventory;
   byId("scanner-local-spool").hidden = Boolean(spool);
@@ -960,6 +1128,63 @@ function renderScanner(session) {
   if (status.textContent !== message) status.textContent = message;
   status.classList.toggle("form-error", Boolean(session.error) || ["timeout", "error"].includes(capture?.state));
 }
+
+byId("reference-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  byId("reference-check").click();
+});
+for (const id of ["reference-label", "reference-hex", "reference-td"]) {
+  byId(id).addEventListener("input", () => {
+    const session = scannerSession;
+    if (!scannerSessionIsCurrent(session)) return;
+    ++session.referenceGeneration;
+    session.referenceReport = null;
+    session.referencePending = false;
+    byId("reference-status").textContent = "";
+    renderScanner(session);
+  });
+}
+byId("reference-check").addEventListener("click", async () => {
+  const session = scannerSession;
+  const capture = session?.capture;
+  if (!scannerSessionIsCurrent(session) || capture?.snapshot.state !== "complete" || session.referencePending || !byId("reference-form").reportValidity()) return;
+  const generation = ++session.referenceGeneration;
+  const current = () => scannerSessionIsCurrent(session) && session.capture === capture && session.referenceGeneration === generation;
+  const status = byId("reference-status");
+  session.referencePending = true;
+  session.referenceReport = null;
+  status.textContent = "Checking captured readings…";
+  status.classList.remove("form-error");
+  renderScanner(session);
+  try {
+    const report = await request(`/api/scanner/captures/${encodeURIComponent(capture.snapshot.id)}/reference-check`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Chroma-Scanner-Token": capture.token },
+      body: JSON.stringify({
+        reference_label: byId("reference-label").value.trim() || null,
+        reference_hex: byId("reference-hex").value.trim() || null,
+        reference_td_mm: byId("reference-td").value === "" ? null : Number(byId("reference-td").value),
+      }),
+    });
+    if (!current()) return;
+    session.referenceReport = report;
+    status.textContent = report.warnings.join(" ");
+  } catch (error) {
+    if (!current()) return;
+    status.textContent = `Could not check reference. ${error.message}`;
+    status.classList.add("form-error");
+  } finally {
+    if (current()) {
+      session.referencePending = false;
+      renderScanner(session);
+    }
+  }
+});
+byId("reference-download").addEventListener("click", () => {
+  const session = scannerSession;
+  if (!scannerSessionIsCurrent(session) || !session.referenceReport) return;
+  downloadBlob(new Blob([JSON.stringify(session.referenceReport, null, 2)], { type: "application/json" }), "chroma-reference-check.json");
+});
 
 function captureRequest(capture, action = "", keepalive = false) {
   return request(`/api/scanner/captures/${encodeURIComponent(capture.snapshot.id)}${action}`, {
@@ -1159,11 +1384,11 @@ for (const viewer of [byId("viewer"), byId("prediction-viewer")]) {
   });
 }
 byId("download").addEventListener("click", () => {
-  if (!solution) return;
+  if (!solution || loadingModel) return;
   const payload = {
     model: modelName,
     mix_model: solution.mix_model,
-    step_percent: 10,
+    step_percent: automaticStepPercent,
     filaments: palette,
     warnings: [...new Set([...(scene.warnings ?? []), ...(solution.warnings ?? [])])],
     recipes: solution.recipes.map(({ indices, ratios, ...recipe }, index) => ({
@@ -1264,8 +1489,7 @@ byId("convert").addEventListener("click", async () => {
 byId("download-swatches").addEventListener("click", async () => {
   const slicer = byId("conversion-slicer").value;
   if (!conversionTargets[slicer]?.available || !solution || activeExport || loadingModel || !selectedSwatches.size) return;
-  const settings = solveSettings();
-  settings.targets = settings.targets.filter((hex) => selectedSwatches.has(hex));
+  const settings = solveSettings(scene.targets.map(({ hex }) => hex).filter((hex) => selectedSwatches.has(hex)));
   const requestId = modelRequest;
   activeExport = "swatches";
   updateExportControls();

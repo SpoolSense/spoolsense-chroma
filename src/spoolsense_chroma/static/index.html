@@ -107,6 +107,27 @@
       <span>Catalogue data from <a href="https://filamentcolors.xyz/" target="_blank" rel="noopener noreferrer">filamentcolors.xyz</a> and <a href="https://openfilamentdatabase.org/" target="_blank" rel="noopener noreferrer">Open Filament Database</a>.</span>
     </footer>
   </main>
+  <dialog id="recipe-dialog" aria-labelledby="recipe-heading" aria-describedby="recipe-target">
+    <div class="dialog-head"><h2 id="recipe-heading">Edit recipe</h2><button type="button" id="recipe-close" class="button secondary" aria-label="Close recipe editor">×</button></div>
+    <form id="recipe-form" class="dialog-body" novalidate>
+      <p id="recipe-target" class="swatch-cell"></p>
+      <p class="form-help">Choose one to three distinct slots. Each share must be a whole percentage of at least 10%. Shares must add to 100%.</p>
+      <div class="recipe-editor-mix">
+        <label>Filament 1 <select id="recipe-slot-1" autofocus></select></label>
+        <label>Share 1 (%) <input id="recipe-share-1" type="number" min="10" max="100" step="1"></label>
+        <label>Filament 2 <select id="recipe-slot-2"></select></label>
+        <label>Share 2 (%) <input id="recipe-share-2" type="number" min="10" max="100" step="1"></label>
+        <label>Filament 3 <select id="recipe-slot-3"></select></label>
+        <label>Share 3 (%) <input id="recipe-share-3" type="number" min="10" max="100" step="1"></label>
+      </div>
+      <p id="recipe-share-total" class="form-help" role="status"></p>
+      <p id="recipe-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" id="recipe-revert" class="button secondary" hidden>Use automatic recipe</button>
+        <button type="submit" id="recipe-apply" class="button primary">Apply recipe</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="edit-dialog" aria-labelledby="edit-heading">
     <div class="dialog-head"><h2 id="edit-heading">Edit filament</h2><button type="button" id="close-dialog" class="button secondary" aria-label="Close filament editor">×</button></div>
     <div class="dialog-body">
@@ -192,12 +213,20 @@
       <p id="inventory-selection" class="form-help" role="status"></p>
     </div>
   </dialog>
+  <form id="reference-form"></form>
   <dialog id="hardware-dialog" aria-labelledby="hardware-heading">
     <div class="dialog-head"><h2 id="hardware-heading">Hardware</h2><button type="button" id="hardware-close" class="button secondary" aria-label="Close hardware settings">×</button></div>
     <div class="dialog-body">
       <label for="hardware-device">TD1S scanner</label>
       <select id="hardware-device" class="scanner-device" aria-describedby="hardware-status" disabled></select>
       <p id="hardware-status" class="form-help" role="status"></p>
+      <details class="scanner-calibration-guide">
+        <summary>TD1S calibration and reference checks</summary>
+        <p>Use the maker's current instructions to calibrate the device in HueForge or the AJAX standalone tool. Close that program before capturing in Chroma.</p>
+        <p><a href="https://ajax-3d.com/td1-td1s-color-calibration-guide/" target="_blank" rel="noopener noreferrer">AJAX calibration guide</a> · <a href="https://ajax-3d.com/resources/" target="_blank" rel="noopener noreferrer">AJAX tools and resources</a></p>
+        <p>To check readings, edit a filament slot, choose Measure filament, capture a sample, then open Reference check. Compare numbers against a reference for that physical sample. Catalogue colors and TD values may differ from your spool.</p>
+        <p>A repeatable reading does not prove accuracy. Chroma's reference check reports differences and exports the readings; device calibration and printed-color calibration are separate steps.</p>
+      </details>
       <div class="dialog-actions"><button type="button" id="hardware-refresh" class="button secondary">Refresh devices</button></div>
     </div>
   </dialog>
@@ -236,6 +265,22 @@
             <dt>Sample count</dt><dd id="scanner-review-samples"></dd>
           </dl>
           <p id="scanner-review-help" class="form-help"></p>
+          <details id="scanner-reference" class="scanner-calibration-guide">
+            <summary>Reference check</summary>
+            <p class="form-help">Optional: compare this capture with a known reference for the same physical sample. With no reference, the report shows repeatability only. This check does not adjust the scanner or its readings.</p>
+            <label for="reference-label">Reference label or source (optional)</label>
+            <input id="reference-label" form="reference-form" maxlength="120" placeholder="e.g. independently measured sample">
+            <div class="form-grid">
+              <label for="reference-hex">Reference hex (optional)<input id="reference-hex" form="reference-form" placeholder="#808080" maxlength="7" pattern="#?[0-9a-fA-F]{6}"></label>
+              <label for="reference-td">Reference TD in mm (optional)<input id="reference-td" form="reference-form" type="number" min="0" step="any"></label>
+            </div>
+            <div class="dialog-actions">
+              <button type="button" id="reference-check" class="button secondary">Check reference</button>
+              <button type="button" id="reference-download" class="button secondary" disabled>Download check JSON</button>
+            </div>
+            <p id="reference-status" class="form-help" role="status"></p>
+            <dl id="reference-results" class="scanner-reading" hidden></dl>
+          </details>
         </div>
         <p id="scanner-capture-status" class="form-help" role="status"></p>
         <div class="dialog-actions">

@@ -11,7 +11,8 @@ from typing import Annotated, Literal
 from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, ValidationError, field_validator
 from starlette.concurrency import run_in_threadpool
@@ -97,6 +98,16 @@ def create_app(
     app = FastAPI(
         title="SpoolSense Chroma", docs_url=None, redoc_url=None, lifespan=lifespan
     )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_request: Request, exc: RequestValidationError):
+        # Invalid inputs can contain values that cannot be serialized as JSON.
+        detail = [
+            {key: error[key] for key in ("type", "loc", "msg")}
+            for error in exc.errors()
+        ]
+        return JSONResponse(content={"detail": detail}, status_code=422)
+
     app.include_router(inventory.router())
     app.include_router(
         scanner_router(db_path, public=public, service=scanner, inventory=inventory)

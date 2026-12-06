@@ -17,10 +17,12 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     commands = parser.add_subparsers(dest="command")
+    from .filament_cli import add_filament_commands, run_filament_command
     from .measurement_cli import add_measurement_commands, run_measurement_command
     from .scanner_cli import add_scanner_commands, run_scanner_command
     from .solve_cli import add_solve_command, run_solve_command
 
+    add_filament_commands(commands)
     add_measurement_commands(commands)
     add_scanner_commands(commands)
     add_solve_command(commands)
@@ -46,6 +48,9 @@ def main() -> None:
             help="Filament database (default: filamentcolors)",
         )
     args = parser.parse_args()
+    if args.command == "filaments":
+        run_filament_command(args, parser)
+        return
     if args.command == "measurements":
         run_measurement_command(args, parser)
         return
@@ -94,7 +99,11 @@ def main() -> None:
                                 "material": entry.parent_type
                                 or entry.color.filament_type,
                                 "lab": entry.color.lab,
+                                "lab_provenance": "measured"
+                                if entry.color.lab is not None
+                                else None,
                                 "hex": entry.color.hex_color,
+                                "td_mm": entry.transmission_distance,
                                 "origin": entry.origin,
                             }
                             for entry in entries

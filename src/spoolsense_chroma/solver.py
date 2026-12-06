@@ -1,13 +1,44 @@
 """Grid search over physical filament recipes using predicted CIEDE2000."""
 
+from collections.abc import Sequence
 from itertools import combinations, pairwise
+from math import isfinite
 
 import colour
 import numpy as np
 
-from .colors import Lab, lab_to_hex, validate_lab
+from .colors import Lab, delta_e_2000, lab_to_hex, validate_lab
 from .limits import MAX_FILAMENTS
 from .mixing import MixingModel, NaiveLabMixingModel
+
+
+def _recipe_result(
+    indices: Sequence[int], ratios: list[float], prediction: Lab, distance: float
+) -> dict:
+    return {
+        "indices": list(indices),
+        "ratios": list(ratios),
+        "predicted_lab": list(prediction),
+        "predicted_hex": lab_to_hex(prediction),
+        "delta_e": distance,
+        "out_of_gamut": distance > 15,
+    }
+
+
+def evaluate_recipe(
+    target: Lab,
+    filaments: list[Lab],
+    indices: list[int],
+    ratios: list[float],
+    *,
+    model: MixingModel,
+) -> dict:
+    """Report a recipe with prevalidated slot indices and shares."""
+    prediction = model.predict([filaments[index] for index in indices], ratios)
+    distance = delta_e_2000(target, prediction)
+    if not isfinite(distance):
+        raise ValueError("Lab coordinates exceed the numerical range for CIEDE2000")
+    return _recipe_result(indices, ratios, prediction, distance)
 
 
 def solve_recipes(
@@ -68,15 +99,7 @@ def solve_recipes(
             raise ValueError("Lab coordinates exceed the numerical range for CIEDE2000")
         best = int(np.argmin(distances))
         indices, ratios = recipes[best]
-        distance = float(distances[best])
         results.append(
-            {
-                "indices": list(indices),
-                "ratios": list(ratios),
-                "predicted_lab": list(predictions[best]),
-                "predicted_hex": lab_to_hex(predictions[best]),
-                "delta_e": distance,
-                "out_of_gamut": distance > 15,
-            }
+            _recipe_result(indices, ratios, predictions[best], float(distances[best]))
         )
     return results

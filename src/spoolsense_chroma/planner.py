@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from math import isclose
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -10,7 +11,7 @@ from .colors import Lab, hex_to_lab, hex_to_srgb, srgb_to_hex, validate_lab
 from .limits import MAX_FILAMENTS
 from .measurements import validate_derived_lab
 from .mixing import YuleNielsenMixingModel
-from .solver import solve_recipes
+from .solver import evaluate_recipe, solve_recipes
 
 
 class FilamentInput(BaseModel):
@@ -55,12 +56,44 @@ class FilamentInput(BaseModel):
         return value.strip()
 
 
+class RecipeOverride(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    indices: list[Annotated[int, Field(ge=0, lt=MAX_FILAMENTS, strict=True)]] = Field(
+        min_length=1, max_length=3
+    )
+    ratios: list[
+        Annotated[float, Field(gt=0, le=1, strict=True, allow_inf_nan=False)]
+    ] = Field(min_length=1, max_length=3)
+
+    @model_validator(mode="after")
+    def valid_recipe(self):
+        if len(self.indices) != len(self.ratios):
+            raise ValueError("Supply one ratio per physical slot")
+        if len(set(self.indices)) != len(self.indices):
+            raise ValueError("Choose distinct physical slots")
+
+        percentages = [round(ratio * 100) for ratio in self.ratios]
+        ratios = [percentage / 100 for percentage in percentages]
+        if any(
+            not isclose(ratio, rounded, rel_tol=0, abs_tol=1e-10)
+            for ratio, rounded in zip(self.ratios, ratios, strict=True)
+        ):
+            raise ValueError("Use whole percentage points for recipe ratios")
+        if sum(percentages) != 100:
+            raise ValueError("Recipe ratios must total 100 percent")
+        if len(percentages) > 1 and min(percentages) < 10:
+            raise ValueError("Each mixed component must have at least 10 percent")
+        self.ratios = ratios
+        return self
+
+
 class SolveInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     targets: list[str] = Field(min_length=1, max_length=256)
     filaments: list[FilamentInput] = Field(min_length=1, max_length=MAX_FILAMENTS)
     step_percent: int = Field(default=10, strict=True)
     max_components: int = Field(default=3, ge=1, le=3, strict=True)
+    overrides: dict[str, RecipeOverride] = Field(default_factory=dict, max_length=256)
 
     @field_validator("targets")
     @classmethod
@@ -73,6 +106,28 @@ class SolveInput(BaseModel):
         if value not in (5, 10, 20, 25, 50):
             raise ValueError("Choose a grid step of 5, 10, 20, 25 or 50 percent")
         return value
+
+    @model_validator(mode="after")
+    def valid_overrides(self):
+        if not self.overrides:
+            return self
+        targets = set(self.targets)
+        overrides = {}
+        for color, recipe in self.overrides.items():
+            target = srgb_to_hex(hex_to_srgb(color))
+            if target not in targets:
+                raise ValueError(f"Override color {target} must be a requested target")
+            if target in overrides:
+                raise ValueError(f"Choose only one override for target {target}")
+            if max(recipe.indices) >= len(self.filaments):
+                raise ValueError(
+                    f"Override for {target} uses a slot outside the palette"
+                )
+            if len(recipe.indices) > self.max_components:
+                raise ValueError(f"Override for {target} exceeds max_components")
+            overrides[target] = recipe
+        self.overrides = overrides
+        return self
 
 
 def _solve(body: SolveInput) -> dict:
@@ -92,14 +147,28 @@ def _solve(body: SolveInput) -> dict:
         Lab(*f.lab) if f.lab_provenance == "measured" else hex_to_lab(f.hex)
         for f in body.filaments
     ]
-    return {
-        "mix_model": "yule-nielsen-n3",
-        "recipes": solve_recipes(
-            [hex_to_lab(target) for target in body.targets],
+    model = YuleNielsenMixingModel()
+    automatic = iter(
+        solve_recipes(
+            [
+                hex_to_lab(target)
+                for target in body.targets
+                if target not in body.overrides
+            ],
             labs,
             step_percent=body.step_percent,
             max_components=body.max_components,
-            model=YuleNielsenMixingModel(),
-        ),
-        "warnings": warnings,
-    }
+            model=model,
+        )
+    )
+    recipes = []
+    for target in body.targets:
+        override = body.overrides.get(target)
+        if override is None:
+            recipe = next(automatic)
+        else:
+            recipe = evaluate_recipe(
+                hex_to_lab(target), labs, override.indices, override.ratios, model=model
+            )
+        recipes.append({**recipe, "overridden": override is not None})
+    return {"mix_model": "yule-nielsen-n3", "recipes": recipes, "warnings": warnings}

@@ -5,6 +5,12 @@ and local capture/approval controls. The simulator and serial replay paths are
 tested. Physical TD1S compatibility, USB hotplug on each operating system, and
 DIY TD-1 compatibility have **not** been verified. No firmware changes are made.
 
+For device calibration, follow the [TD1S calibration and reference-check guide](td1s-calibration.md).
+The Hardware dialog links the maker's current tools and instructions. After a
+capture, **Reference check** reports repeated readings and optional differences
+against reference HEX/TD values. **Download check JSON** exports the report.
+The check does not save a measurement, adjust the device or change the palette.
+
 ## Try the workflow without hardware
 
 For a terminal diagnostic that saves nothing:

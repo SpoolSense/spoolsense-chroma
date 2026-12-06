@@ -38,6 +38,11 @@ color is used. The editor identifies the active source of the prediction.
 
 ## Solve recipes from a settings file
 
+Use **Edit recipe** in a target's row to choose up to three physical slots and
+whole-percentage shares totaling 100%. Each component in a mix needs at least
+10%. Manual recipes update the preview and all exports; **Use automatic recipe**
+restores the solver's choice. Changing the palette or model clears overrides.
+
 Run the recipe planner from the terminal to get a table of targets, predicted
 colors, ΔE2000 and physical slot percentages. Add `--json` for structured
 output. [Settings example and options](docs/recipe-cli.md)
@@ -101,6 +106,9 @@ single-color variants with valid hex values and excludes explicitly multicolor
 variants. See [database comparison](docs/catalogue-sources.md) for the choice of
 default, coverage and limitations.
 
+Use `spoolsense-chroma filaments add` to save a manual color or replace the color
+shown for a synced swatch in local searches. [Manual filament CLI](docs/manual-filaments.md)
+
 ## Local filament measurements
 
 Store approved optical readings independently of catalogue colors. The local
@@ -127,6 +135,11 @@ to Chroma's local ledger.
 [Spoolman setup and measurement workflow](docs/inventory.md)
 
 ## TD1S scanner
+
+The Hardware dialog links the maker's calibration instructions. After capture,
+**Reference check** shows repeatability and optional differences against known
+HEX/TD values, with a JSON report download. These checks do not establish device
+accuracy or adjust measurements. [Calibration and reference guide](docs/td1s-calibration.md)
 
 Install the optional USB dependencies with `uv sync --locked --extra scanner`
 and start `uv run --extra scanner spoolsense-chroma`. Use **Hardware** to discover

@@ -49,6 +49,20 @@ not all block a beta.
 
 ## Candidate checks
 
+Checks after recipe overrides and scanner reference checks on December 6, 2026:
+
+- The full Python suite passed 414 tests with the same dependency warnings.
+  New coverage includes manual recipes in actual 3MF/swatch exports, CLI manual
+  catalogue records and overrides, reference-report ownership and validation,
+  and original conversion goldens for both slicer formats.
+- Chrome browser checks passed for recipe overrides, reference-check JSON
+  downloads, scanner simulation, the workbench and inventory settings. Delayed
+  responses cannot apply a recipe or reference report to a changed selection.
+- Original painted-cube fixtures replace the need to redistribute a third-party
+  model for golden regression tests. See [conversion fixtures](conversion-fixtures.md).
+- TD1S device calibration and physical accuracy remain unverified. See the
+  [vendor workflow and reference checks](td1s-calibration.md), tracked in #38.
+
 Checks after webpage connection settings on December 6, 2026:
 
 - `.venv/bin/pytest -q`: 347 passed with the same three dependency warnings;

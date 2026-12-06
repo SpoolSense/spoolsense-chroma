@@ -34,7 +34,27 @@ The table reports the target, predicted color, ΔE2000 and percentages by
 physical slot. It flags poor matches when ΔE2000 exceeds 15. JSON includes
 the mixing model, warnings, normalized filament inputs and one recipe per
 target in input order. Each recipe includes its `target_hex`, `predicted_hex`,
-`predicted_lab`, `delta_e`, `out_of_gamut`, zero-based `indices` into the
-`filaments` array and fractional `ratios` between 0 and 1. Predictions use
-the experimental layer-mixing model. Check matches against printed swatches
+`predicted_lab`, `delta_e`, `out_of_gamut`, `overridden`, zero-based `indices`
+into the `filaments` array and fractional `ratios` between 0 and 1. Predictions
+use the experimental layer-mixing model. Check matches against printed swatches
 with your filaments and process settings.
+
+## Choose a recipe manually
+
+Add an `overrides` field to set recipes for specific target colors. For the
+example palette above, this assigns 31% black and 69% white to `#636363`.
+
+```json
+{
+  "overrides": {
+    "#636363": {"indices": [0, 1], "ratios": [0.31, 0.69]}
+  }
+}
+```
+
+Use distinct zero-based slot indices and one fractional ratio per index. The
+ratios must total 1 using whole percentage points. For a plain filament, use
+one index with a ratio of `1`. Mixed recipes use two or three slots, with at
+least 10% per slot and at most `max_components` slots. The search grid applies
+to automatic recipes. Chroma recomputes the prediction and ΔE2000 for your
+selected recipe and sets `overridden` to `true`.
