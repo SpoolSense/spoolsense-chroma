@@ -1,4 +1,4 @@
-"""Build an unsliced Bambu Studio P3C project from resolved color recipes."""
+"""Build an unsliced Bambu Studio or OrcaSlicer project from resolved color recipes."""
 
 import io
 import json
@@ -14,6 +14,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from lxml import etree as ET
 
 from .colors import hex_to_srgb, srgb_to_hex
+from .limits import MAX_FILAMENTS
 from .reader import (
     CORE,
     MIB,
@@ -21,8 +22,10 @@ from .reader import (
     PRODUCTION,
     RELATIONSHIPS,
     SEGMENTATION,
+    _model,
     _Package,
     _part_path,
+    _published_colors,
     read_3mf,
 )
 
@@ -30,6 +33,10 @@ MACHINE = "Bambu Lab P3C 0.4 nozzle"
 PROCESS = "0.20mm Standard @BBL P3C"
 FILAMENT = "Generic PLA @BBL P3C"
 VERSION = "02.09.02.62"
+# Bambu Studio 2.9.2.62 permits 64 mixes in addition to 32 physical slots.
+BAMBU_MAX_MIXED_FILAMENTS = 64
+# OrcaSlicer 2.5.3 shares its 32 paint states between physical slots and mixes.
+ORCA_MAX_FILAMENT_SLOTS = 32
 MODEL = "3D/3dmodel.model"
 SETTINGS = "Metadata/project_settings.config"
 PARTS = "Metadata/model_settings.config"
@@ -56,7 +63,9 @@ def _profile_root():
     )
 
 
-def conversion_profile_available() -> bool:
+def conversion_profile_available(target="bambu") -> bool:
+    if target != "bambu":
+        return target == "orca"
     try:
         _profiles(_profile_root())
     except ValueError:
@@ -95,14 +104,16 @@ def _rgb(value):
 
 def _slots(filaments, recipes, targets):
     count = len(filaments)
-    if not 1 <= count <= 7 or len(targets) != len(recipes) or not targets:
-        raise ValueError("Supply 1–7 filaments and one recipe per target")
+    if not 1 <= count <= MAX_FILAMENTS:
+        raise ValueError(f"Supply between 1 and {MAX_FILAMENTS} physical filaments")
+    if len(targets) != len(recipes) or not targets:
+        raise ValueError("Supply one recipe per target")
     if any(
         f.get("material", "PLA").strip().upper() not in {"PLA", "PLA+", "PLA PLUS"}
         for f in filaments
     ):
         raise ValueError(
-            "P3C export uses Generic PLA profiles and supports PLA and PLA+ only"
+            "Export uses Generic PLA profiles and supports PLA and PLA+ only"
         )
     colors = [_rgb(f["hex"]) for f in filaments]
     components, fractions = [""] * count, [""] * count
@@ -119,6 +130,8 @@ def _slots(filaments, recipes, targets):
             or not math.isclose(sum(ratios), 1, rel_tol=0, abs_tol=1e-8)
         ):
             raise ValueError("Invalid physical slot indices or recipe ratios")
+        if len(indices) > 1 and any(ratio < 0.1 for ratio in ratios):
+            raise ValueError("Each mixed component must have at least 10 percent")
         key = tuple(sorted(zip(indices, ratios, strict=True)))
         if len(key) == 1:
             slot = key[0][0] + 1
@@ -234,7 +247,7 @@ def _metadata(parent, key, value):
 def _native_parts(package, slots):
     source = package.xml(PARTS, 4 * MIB)
     if len(source.findall("plate")) != 1:
-        raise ValueError("P3C conversion currently supports one source plate")
+        raise ValueError("Conversion currently supports one source plate")
     result = ET.Element("config")
     for old in source.findall("object"):
         obj = ET.SubElement(result, "object", id=old.attrib["id"])
@@ -282,7 +295,51 @@ def _native_parts(package, slots):
     return result
 
 
-def _native_model(raw, path, root, remap):
+def _published_metadata(colors, components, fractions):
+    # Orca 2.5.3 uses INI in the root model metadata. ConfigOptionStrings joins
+    # slot cells with semicolons, while ConfigOptionBools uses commas.
+    count = len(colors)
+    flags = ["1" if c else "0" for c in components]
+    off = ",".join(["0"] * count)
+    empty = ";".join([""] * count) if count > 1 else '""'
+    mixed = {
+        "filament_is_mixed": ",".join(flags),
+        "filament_mixed_components": ";".join(components) or empty,
+        "filament_mixed_sublayer_ratios": ";".join(fractions) or empty,
+        "filament_mixed_gradient": off,
+        "filament_mixed_gradient_per_part": off,
+        "filament_mixed_gradient_range": empty,
+        "filament_mixed_gradient_curve": empty,
+    }
+    process = "enable_mixed_color_sublayer"
+    payload = {process: "1", "filament_colour": ";".join(colors), **mixed}
+    materials = [
+        {
+            "slot": slot,
+            "keys": list(mixed) if components[slot] else [],
+            "publish_type": not components[slot],
+            "type": "PLA" if not components[slot] else "",
+            "publish_color": True,
+            "color": color,
+        }
+        for slot, color in enumerate(colors)
+    ]
+    return [
+        ("orca_published", "1"),
+        ("orca_published_keys", json.dumps([process])),
+        ("orca_published_material_keys", json.dumps(materials)),
+        ("orca_published_config", "".join(f"{k} = {v}\n" for k, v in payload.items())),
+    ]
+
+
+def _write_model_metadata(xml, fields):
+    for name, value in fields:
+        xml.startElement("metadata", {"name": name})
+        xml.characters(value)
+        xml.endElement("metadata")
+
+
+def _native_model(raw, path, root, remap, metadata):
     # A SAX pass avoids retaining hundreds of thousands of XML triangle elements.
     # Only geometry, placement and filament paint are carried into the new project.
     output = io.BytesIO()
@@ -351,13 +408,7 @@ def _native_model(raw, path, root, remap):
             )
         xml.startElement(tag, selected)
         if tag == "model" and path == root:
-            for name, value in (
-                ("Application", f"BambuStudio-{VERSION}"),
-                ("BambuStudio:3mfVersion", "1"),
-            ):
-                xml.startElement("metadata", {"name": name})
-                xml.characters(value)
-                xml.endElement("metadata")
+            _write_model_metadata(xml, metadata)
 
     def end(qname):
         tag = qname.split("}")[-1]
@@ -387,13 +438,24 @@ def _relations(paths):
     return ET.tostring(root, encoding="utf-8")
 
 
-def _write_native(output, package, root, target_slots):
-    source = json.loads(package.read(SETTINGS, 4 * MIB))
+def _write_native(output, package, root, target_slots, metadata):
+    if SETTINGS in package.names:
+        colors = json.loads(package.read(SETTINGS, 4 * MIB)).get("filament_colour", [])
+    else:
+        colors = _published_colors(_model(package, root, set()).root)
+        if colors is None:
+            return None
     slots = {
         i: target_slots[rgb[:7].upper()]
-        for i, rgb in enumerate(source.get("filament_colour", []), 1)
+        for i, rgb in enumerate(colors, 1)
         if isinstance(rgb, str) and rgb[:7].upper() in target_slots
     }
+    if SETTINGS not in package.names:
+        # A published object's fallback slot may be hidden by paint on every
+        # face. The preview has already resolved all printable faces, so these
+        # unused palette entries can default to the first physical filament.
+        for i in range(1, len(colors) + 1):
+            slots.setdefault(i, 1)
     remap = lru_cache(maxsize=32768)(lambda code: _remap_paint(code, slots))
     parts = _native_parts(package, slots)
     pending = [root]
@@ -403,7 +465,9 @@ def _write_native(output, package, root, target_slots):
         if path in written:
             continue
         written.add(path)
-        model, refs = _native_model(package.read(path, 64 * MIB), path, root, remap)
+        model, refs = _native_model(
+            package.read(path, 64 * MIB), path, root, remap, metadata
+        )
         output.writestr(path, model)
         if refs:
             directory, _, filename = path.rpartition("/")
@@ -412,7 +476,7 @@ def _write_native(output, package, root, target_slots):
     return parts
 
 
-def _write_portable(output, meshes, target_slots):
+def _write_portable(output, meshes, target_slots, metadata):
     assembly = str(len(meshes) + 1)
     parts = ET.Element("config")
     group = ET.SubElement(parts, "object", id=assembly)
@@ -433,13 +497,7 @@ def _write_portable(output, meshes, target_slots):
                 "xmlns:BambuStudio": "http://schemas.bambulab.com/package/2021",
             },
         )
-        for name, value in (
-            ("Application", f"BambuStudio-{VERSION}"),
-            ("BambuStudio:3mfVersion", "1"),
-        ):
-            xml.startElement("metadata", {"name": name})
-            xml.characters(value)
-            xml.endElement("metadata")
+        _write_model_metadata(xml, metadata)
         xml.startElement("resources", {})
         for number, mesh in enumerate(meshes, 1):
             ident = str(number)
@@ -516,6 +574,7 @@ def convert_3mf(
     targets: list[str],
     *,
     scene=None,
+    target="bambu",
 ) -> bytes:
     """Convert supported single-plate Bambu projects and colored core 3MF assemblies.
 
@@ -523,7 +582,30 @@ def convert_3mf(
     read from the original file whenever preview simplification was active.
     """
     target_slots, colors, components, fractions = _slots(filaments, recipes, targets)
-    settings = _project_settings(colors, components, fractions)
+    if target == "bambu":
+        mixes = len(colors) - len(filaments)
+        if mixes > BAMBU_MAX_MIXED_FILAMENTS:
+            raise ValueError(
+                f"Bambu Studio supports up to {BAMBU_MAX_MIXED_FILAMENTS} mixed "
+                f"filament slots. This project needs {mixes}. Reduce the number "
+                "of distinct mixes."
+            )
+        settings = _project_settings(colors, components, fractions)
+        metadata = [
+            ("Application", "BambuStudio-" + VERSION),
+            ("BambuStudio:3mfVersion", "1"),
+        ]
+    elif target == "orca":
+        if len(colors) > ORCA_MAX_FILAMENT_SLOTS:
+            raise ValueError(
+                f"OrcaSlicer supports up to {ORCA_MAX_FILAMENT_SLOTS} total "
+                f"filament slots. This project needs {len(colors)}. Reduce the "
+                "physical palette or the number of distinct mixes."
+            )
+        settings = None
+        metadata = _published_metadata(colors, components, fractions)
+    else:
+        raise ValueError("Unknown export target. Choose bambu or orca.")
     scene = read_3mf(data) if scene is None else scene
     if {t["hex"] for t in scene["targets"]} != set(target_slots):
         raise ValueError("Recipe targets differ from the colors in this 3MF")
@@ -536,13 +618,14 @@ def convert_3mf(
         ZipFile(buffer, "w", ZIP_DEFLATED, compresslevel=3) as output,
     ):
         package = _Package(source)
-        if PARTS in package.names and SETTINGS in package.names:
+        parts = None
+        if PARTS in package.names:
             root = package.root_model()
-            parts = _write_native(output, package, root, target_slots)
-        else:
+            parts = _write_native(output, package, root, target_slots, metadata)
+        if parts is None:
             root = MODEL
             scene = read_3mf(data, simplify=False)
-            parts = _write_portable(output, scene["meshes"], target_slots)
+            parts = _write_portable(output, scene["meshes"], target_slots, metadata)
         output.writestr("_rels/.rels", _relations([root]))
         types = ET.Element(
             "Types",
@@ -556,5 +639,6 @@ def convert_3mf(
             ET.SubElement(types, "Default", Extension=ext, ContentType=content_type)
         output.writestr("[Content_Types].xml", ET.tostring(types))
         output.writestr(PARTS, ET.tostring(parts, encoding="utf-8"))
-        output.writestr(SETTINGS, json.dumps(settings).encode())
+        if settings is not None:
+            output.writestr(SETTINGS, json.dumps(settings).encode())
     return buffer.getvalue()

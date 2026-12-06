@@ -41,6 +41,14 @@ def srgb_to_lab(rgb: SRGB) -> Lab:
     return Lab(*map(float, colour.XYZ_to_Lab(xyz, _SRGB.whitepoint)))
 
 
+def linear_srgb_to_lab(rgb: SRGB) -> Lab:
+    """Convert linear-light sRGB channels in [0, 1] to D65/2° Lab."""
+    _validate_srgb(rgb)
+    # Linear-light sRGB and these Lab values use the same D65 white point.
+    xyz = _SRGB.matrix_RGB_to_XYZ @ rgb
+    return Lab(*map(float, colour.XYZ_to_Lab(xyz, _SRGB.whitepoint)))
+
+
 def lab_to_srgb(lab: Lab) -> SRGB:
     """Encode Lab for display, clipping out-of-gamut channels to [0, 1]."""
     validate_lab(lab)

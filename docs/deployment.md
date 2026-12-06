@@ -10,7 +10,9 @@ not stored in a public directory. Do not add request-body logging at the proxy.
 Serve HTTPS through a reverse proxy. Set its request-body limit slightly above
 25 MiB to accommodate multipart overhead, and enforce request-rate and connection
 limits. Four POST requests per process may enter body buffering at once;
-additional requests receive HTTP 503 before their bodies are read. Set a request
+additional requests receive HTTP 503 before their bodies are read. Buffering,
+multipart parsing and conversion can hold several copies of an upload plus its
+expanded geometry; the 25 MiB upload limit is not a per-job memory budget. Set a request
 timeout appropriate for the host, and run the application
 under a supervisor with a memory limit and process restart policy. Avoid adding
 workers without budgeting for two simultaneous geometry jobs per worker. This
@@ -57,17 +59,25 @@ For conversion downloads, provision the official Bambu Studio 2.9.2.62
 `CHROMA_BAMBU_PROFILES` to its location. Preserve the complete directory hierarchy
 because printer, process and filament presets inherit other profiles. The app
 does not download or redistribute that bundle. `/api/config` exposes whether it
-is available, and the frontend disables conversion if it is missing. The runtime
+is available, and the frontend disables the Bambu target if it is missing. The runtime
 converts archives directly in Python; Studio is used only for offline validation.
+
+Orca export creates a portable published 3MF and requires no printer profile
+bundle on the server. The recipient applies its color settings in OrcaSlicer
+2.5.3 using their own printer, nozzle and process configuration. The browser
+distinguishes this portable target from the printer-specific Bambu target.
+See [Orca export](orca-export.md). Neither slicer executable is needed on the
+server: slicing remains a desktop step after downloading the converted project.
 
 ## Before treating this as a production converter
 
 - Verify the target slicer version and installed profile bundle used for exports.
 - Check conversion with representative painted and multipart models and physical
-  test prints. The current Lab-average prediction is experimental.
+  test prints. The current layer-mixing prediction is experimental.
 - Add operational monitoring, resource isolation and abuse controls appropriate
   to the traffic volume. Upload size limits alone are not rate limiting.
-- Confirm licensing for the application and any profile resources distributed
+- Include the GPL-3.0-only application license and third-party notices when
+  distributing the application. Check any additional profile resources distributed
   with the deployment. Third-party test models are not bundled.
 
 The public mode is a deployment option, not a claim that a site has been deployed.

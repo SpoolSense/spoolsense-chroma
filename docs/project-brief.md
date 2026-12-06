@@ -51,7 +51,7 @@ It competes with colourmagic.app, which only offers two Bambu filament sets (PLA
 
 Do not hard-code 5 filaments. The physical palette is a list of N filaments, limited by the printer's slot count.
 
-**Requirement: optional 6th and 7th filament.** The UI must let the user add up to two extra filaments beyond CMYKW (P3C has 7 slots), each picked from the color DB or entered manually. Each extra slot is optional and can be removed. The writer must emit 6 or 7 physical filaments and map mixes across all of them.
+**Requirement: configurable palette capacity.** The UI supports up to 16 physical filaments, including nine-slot setups. Extra filaments can be picked from a color database or entered manually and can be removed. The solver considers every loaded slot, and the writer validates the selected slicer's combined physical/mixed capacity. Palette capacity does not imply support for a new printer preset.
 
 Default suggestions to show when adding a slot (from gamut reasoning: side-wall layer alternation averages like additive mixing, so CMY pairs land on pale secondaries and the saturated R/G/B corners are out of reach):
 1. Red, warm/orange-leaning (biggest common gap: skin, food, wood, warm browns, holiday red; with Y gives strong oranges)

@@ -3,6 +3,8 @@ services:
     build: .
     init: true
     restart: unless-stopped
+    mem_limit: "${CHROMA_MEMORY_LIMIT:-1g}"
+    cpus: "${CHROMA_CPUS:-2.0}"
     ports:
       - "${CHROMA_BIND:-127.0.0.1}:${CHROMA_PORT:-8000}:8000"
     environment:

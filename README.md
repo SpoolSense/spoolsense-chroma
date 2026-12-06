@@ -1,18 +1,25 @@
 # SpoolSense Chroma
 
-Convert a multicolor 3MF into a project where every color is a **mixed filament** made from a small set of physical filaments (CMYKW, plus optional extra slots), using **measured colors of any brand**.
+Convert a multicolor 3MF into a project using plain or mixed filaments from up to
+16 physical slots (including nine-slot palettes). Use catalogue colors or your
+own measured colors, regardless of brand.
 
-Targets: Bambu Studio first, then OrcaSlicer. Runs as a local application or a
+Targets: Bambu Studio and OrcaSlicer. Runs as a local application or a
 server-hosted demo. Uploaded models are processed by that server and discarded
 after the response; no model storage or public download links are created.
 
 Status: working color-planning demo with an embedded 3MF viewer, uploads, linked
-original/predicted views, editable one-to-seven-filament palettes, recipe search
-and Bambu Studio conversion downloads. Selectable, locally cached Open Filament
+original/predicted views, editable one-to-16-filament palettes, recipe search
+and slicer-specific conversion downloads. Selectable, locally cached Open Filament
 Database and filamentcolors.xyz catalogues provide filament colors; SQLite stores
 manual measurements separately.
-The mixing model is an experimental Lab average, not a calibrated print model.
+The default prediction uses an experimental Yule–Nielsen layer model. It estimates
+sidewall appearance and is not calibrated for your own filaments or printer.
+See [color prediction and validation](docs/color-prediction.md) and
+[release readiness](docs/release-readiness.md) for the remaining print checks.
 See [docs/project-brief.md](docs/project-brief.md) and the GitHub issues/milestones.
+
+![Chroma workbench showing linked original and estimated model views](docs/images/workbench.png)
 
 ## Run the demo
 
@@ -21,11 +28,31 @@ uv sync --locked --python 3.12
 uv run spoolsense-chroma
 ```
 
-Open <http://127.0.0.1:8000>. The original built-in rocket loads automatically.
+Open <http://127.0.0.1:8000>. The built-in 16-color reference loads automatically.
 Drag either model to orbit both views; scroll to zoom. Upload a `.3mf`, edit the
 physical palette, compare the original with the predicted converted colors, and
 download the recipe plan. The example filament colors are synthetic. Enter
 measured Lab values in the filament editor to use your own measurements.
+Editing the hex value clears existing Lab measurements so the newly entered
+color is used. The editor identifies the active source of the prediction.
+
+## Print a small recipe test
+
+Select target colors using the checkboxes in the recipe table and choose
+**Download test swatches**. The ZIP contains a converted, numbered 3MF and text
+and JSON color keys. Up to 36 tiles fit in a 82 × 118 mm layout. Each tile has an
+8 × 8 × 6 mm upright tower on a 1.2 mm base; raised numbers use the same recipe.
+Open the included 3MF directly in the selected slicer and review mapping and
+placement. Its recipes are already assigned; do not convert it again.
+
+Judge the vertical faces rather than only the top. The key records exact
+physical slots and ratios so samples can be identified without distinguishing
+red from green. Printed appearance still needs verification. An original
+[16-color reference model](examples/color-test) is also available for testing the
+upload/conversion workflow. Its fixed colors are independent of the loaded
+filament brands. Gray is number 12, and black and white use exact sRGB endpoints.
+See [reference design and use](docs/color-reference.md) for the research rationale
+and numbered color key.
 
 ## Download filament colors
 
@@ -63,22 +90,39 @@ single-color variants with valid hex values and excludes explicitly multicolor
 variants. See [database comparison](docs/catalogue-sources.md) for the choice of
 default, coverage and limitations.
 
-## Conversion target
+## Conversion targets
 
-The converted 3MF targets **P3C, 0.4 mm, 0.20 mm Standard, Generic PLA** with mixed
-color sublayers enabled. PLA and PLA+ are accepted. Export replaces the original
-printing presets and excludes auxiliary assets and existing G-code. Native
+Choose the slicer beside the conversion download button. Bambu Studio export
+targets **P3C, 0.4 mm, 0.20 mm Standard, Generic PLA** and replaces the original
+printing presets. OrcaSlicer exports a **portable published 3MF** carrying color
+assignments and mixing recipes, without a printer preset. Open it in OrcaSlicer
+2.5.3 with your own printer and nozzle selected and apply the published settings.
+Both enable mixed color sublayers; PLA and PLA+ are accepted. Export excludes
+auxiliary assets and existing G-code. Native
 supported projects retain their source geometry, placements and paint topology;
-portable models are assembled and centered on the plate. Review the project in
-Studio before printing. Unknown color features and multiple native plates are
-rejected instead of silently discarded.
+portable models are assembled for placement in the target slicer. Review the
+project before printing. Unknown color features and multiple native plates are
+rejected instead of silently discarded. Download names preserve the uploaded
+basename: `filename.3mf` becomes `filename-ss_chroma.3mf`.
 
-Conversion requires the stock profile bundle from Bambu Studio **2.9.2.62**.
+The workbench accepts up to 16 physical filaments. Orca export supports at most
+32 combined physical and mixed entries; Bambu export allows up to 64 mixed
+entries. Exports that exceed these format limits explain the problem. Increasing
+the palette capacity does not add a new printer preset: the Bambu target remains
+P3C-specific.
+
+The Bambu target requires the stock profile bundle from Bambu Studio **2.9.2.62**.
 On macOS the installed app is detected. Elsewhere set `CHROMA_BAMBU_PROFILES` to
 the bundle's `resources/profiles/BBL` directory. The site remains usable for
-preview and recipe planning without those files; conversion is then disabled.
+preview and recipe planning without those files; that target is then disabled.
 No slicer executable is invoked to process a web request. See
 [Bambu format and validation](docs/bambu-3mf-format.md).
+
+The Orca target needs no printer profile bundle or slicer installation on the
+server. It preserves the recipient's printer and process settings rather than
+carrying the source project's presets. Select the actual nozzle and review layer
+height, filament mapping and placement in Orca before slicing. See
+[Orca export and validation](docs/orca-export.md).
 
 The viewer reads core 3MF meshes, build/component placements, base materials,
 color groups and supported Bambu filament paint. Large previews are simplified
@@ -121,6 +165,9 @@ uv run pytest
 ```
 
 The GitHub Actions workflow runs lint and tests on Python 3.12.
+The optional [browser smoke test](tests/browser/workbench.cjs) checks palette
+editing, downloads, swatch selection and a narrow viewport; its header gives
+the invocation and browser prerequisites.
 
 ## Python API
 
@@ -157,12 +204,20 @@ for upstream fields and limitations.
 
 ## Reference fixtures
 
-The test suite generates its own portable 3MF files and the built-in rocket.
+The test suite generates portable 3MF files, the default color reference and a
+legacy rocket fixture for geometry regression tests.
 Original and converted Grinch files can be checked locally but are not tracked.
 Confirm redistribution rights before adding third-party models. Tests of the
 reader and recipe solver do not establish printed-color accuracy.
 
 ## Credits
+
+SpoolSense Chroma is licensed under [GPL-3.0-only](LICENSE). The original bundled
+rocket and numbered test geometry use the same license. Third-party components
+retain their own notices; see [third-party notices](docs/third-party-notices.md).
+
+Layer prediction is adapted from [Prusa's FDM mixer](https://github.com/prusa3d/prusa-fdm-mixer),
+with its [MIT notice](src/spoolsense_chroma/prusa-fdm-mixer-LICENSE.txt) preserved.
 
 Filament data comes from [Open Filament Database](https://openfilamentdatabase.org)
 ([source](https://github.com/SimplyPrint/open-filament-database),

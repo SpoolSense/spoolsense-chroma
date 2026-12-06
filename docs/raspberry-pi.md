@@ -8,7 +8,7 @@ From the checkout on the Pi, run these commands.
 
 ```sh
 docker compose up -d --build
-docker compose exec web spoolsense-chroma sync
+docker compose exec web spoolsense-chroma sync --source ofd
 ```
 
 The default address is `http://127.0.0.1:8000` on the Pi. To open it from another computer without exposing a port on the Pi's network, forward port 8000 over SSH.
@@ -36,6 +36,14 @@ Public visitors can select and search either downloaded catalogue. Populate both
 
 Copy Bambu Studio 2.9.2.62's `resources/profiles/BBL` directory to the checkout's `profiles/BBL` directory. Keep its subdirectories and inherited preset files and make them readable by the container. Add `CHROMA_PROFILE_SOURCE=./profiles/BBL` to `.env` and run `docker compose up -d` to mount it read-only. Model previews and recipe downloads also work without Bambu profiles.
 
+## Enable OrcaSlicer project export
+
+Orca export is available without additional profiles or an Orca installation on
+the Pi. It creates a portable published 3MF for OrcaSlicer 2.5.3, where the user
+applies the color settings to their own printer configuration. No Orca profile
+volume or environment variable is required. See [Orca export](orca-export.md)
+for the import workflow and validation limits.
+
 ## Verification and resource limits
 
 The ARM64 image was built and run in a local Linux virtual machine with a 1 GiB
@@ -46,10 +54,31 @@ browser. A full Grinch upload and conversion retained 678,988 painted leaf
 triangles. The observed container memory peak was approximately 279 MiB during
 these checks; this is a measured workload, not an upper bound for all files.
 
-The Compose defaults use one compute job, two upload slots and one BLAS thread.
+Before the 16-slot/reference update, the release-candidate ARM64 image also passed `tools/smoke_container.py` with
+networking disabled, a 1 GiB limit and two CPUs. That check used seven physical
+slots, Yule–Nielsen prediction, an original demo Orca export and the numbered
+swatch ZIP endpoint. Python's reported maximum resident set was 119,248 KiB
+(about 116 MiB) for this small workload; it is not total container peak memory.
+
+To repeat after building the image locally:
+
+```sh
+docker run --rm -i --network none --memory 1g --cpus 2 \
+  -e CHROMA_COMPUTE_JOBS=1 -e CHROMA_UPLOAD_CONCURRENCY=2 \
+  -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 \
+  spoolsense-chroma:release-check python < tools/smoke_container.py
+```
+
+The Compose defaults use one compute job, two upload slots, one BLAS thread,
+a 1 GiB memory limit and a two-CPU quota. `CHROMA_MEMORY_LIMIT` and `CHROMA_CPUS`
+can override the container limits when the host has capacity. Hitting the memory
+limit can restart the container and fail in-flight requests, so monitor usage.
 The app does not run a slicer executable or a desktop environment. Large uploads
 and additional concurrent visitors need more memory, so keep the supplied
 concurrency settings on smaller hosts.
+
+The palette accepts up to 16 physical filaments. More slots increase recipe
+search work; physical Pi performance at that capacity has not been measured.
 
 This setup targets 64-bit Raspberry Pi OS. It has not been tested on physical
 Raspberry Pi hardware, and the virtual-machine timings are not Pi benchmarks.

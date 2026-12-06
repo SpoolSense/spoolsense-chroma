@@ -32,4 +32,4 @@ The original local Grinch project and its mixed-filament counterpart each contai
 | `#FFFFFF` | `#FFFFFF` | 77,911 | 1,367.59 |
 | `#000000` | `#000000` | 523 | 7.48 |
 
-These private archives were read locally. The automated tests generate their own packages. Orbital Scout, the downloadable demo, is original procedural geometry with five core base materials, nine meshes and 1,356 triangles.
+These private archives were read locally. The automated tests generate their own packages. The default download is the original [16-color reference](color-reference.md), with numbered upright tiles and fixed targets. Orbital Scout remains a geometry regression fixture with five core base materials, nine meshes and 1,356 triangles.

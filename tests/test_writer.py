@@ -8,8 +8,10 @@ from lxml import etree as ET
 from spoolsense_chroma import writer
 from spoolsense_chroma.colors import hex_to_lab
 from spoolsense_chroma.demo import demo_3mf
+from spoolsense_chroma.limits import MAX_FILAMENTS
 from spoolsense_chroma.reader import CORE, read_3mf
 from spoolsense_chroma.solver import solve_recipes
+from spoolsense_chroma.swatches import swatch_3mf
 
 
 @pytest.fixture
@@ -31,14 +33,14 @@ def profiles(monkeypatch, tmp_path):
     monkeypatch.setenv("CHROMA_BAMBU_PROFILES", str(tmp_path))
 
 
-def _convert(data):
+def _convert(data, target="bambu"):
     scene = read_3mf(data)
     targets = [t["hex"] for t in scene["targets"]]
     filaments = [{"hex": color} for color in ("#000000", "#FFFFFF", "#FF0000")]
     recipes = solve_recipes(
         [hex_to_lab(t) for t in targets], [hex_to_lab(f["hex"]) for f in filaments]
     )
-    return writer.convert_3mf(data, filaments, recipes, targets), recipes
+    return writer.convert_3mf(data, filaments, recipes, targets, target=target), recipes
 
 
 def test_portable_demo_exports_mapped_faces_and_native_recipes(profiles):
@@ -73,7 +75,109 @@ def test_portable_demo_exports_mapped_faces_and_native_recipes(profiles):
     assert actual == pytest.approx(expected)
 
 
-def test_native_subdivision_defaults_and_stale_gcode(profiles):
+@pytest.mark.parametrize("target", ["bambu", "orca"])
+@pytest.mark.parametrize(
+    ("count", "paint"),
+    [(9, {"6C", "7C", "8C"}), (MAX_FILAMENTS, {"DC", "EC", "0FC"})],
+)
+def test_high_physical_slots_and_mixes_survive_native_reexport(
+    profiles, target, count, paint
+):
+    data = demo_3mf()
+    source = read_3mf(data)["targets"]
+    targets = [t["hex"] for t in source]
+    palette = [f"#{i:02X}0000" for i in range(count)]
+    filaments = [{"hex": color} for color in palette]
+    recipes = [
+        {"indices": [count - 1], "ratios": [1]},
+        {"indices": [0, count - 1], "ratios": [0.2, 0.8], "predicted_hex": "#123456"},
+        {
+            "indices": [count - 2, count - 1],
+            "ratios": [0.4, 0.6],
+            "predicted_hex": "#654321",
+        },
+        {"indices": [0], "ratios": [1]},
+        {"indices": [1], "ratios": [1]},
+    ]
+    predicted = [palette[-1], "#123456", "#654321", *palette[:2]]
+    expected_areas = {
+        color: original["area"]
+        for color, original in zip(predicted, source, strict=True)
+    }
+
+    for _ in range(2):
+        converted = writer.convert_3mf(data, filaments, recipes, targets, target=target)
+        with ZipFile(io.BytesIO(converted)) as archive:
+            model = ET.fromstring(archive.read(writer.MODEL))
+            assert {
+                face.get("paint_color") for face in model.iter(f"{{{CORE}}}triangle")
+            } == (paint | {"4", "8"})
+            if target == "bambu":
+                settings = json.loads(archive.read(writer.SETTINGS))
+                colors = settings["filament_colour"]
+                components = settings["filament_mixed_components"]
+                ratios = settings["filament_mixed_sublayer_ratios"]
+            else:
+                metadata = model.find(
+                    f"{{{CORE}}}metadata[@name='orca_published_config']"
+                )
+                settings = dict(
+                    line.split(" = ", 1) for line in metadata.text.splitlines()
+                )
+                colors = settings["filament_colour"].split(";")
+                components = settings["filament_mixed_components"].split(";")
+                ratios = settings["filament_mixed_sublayer_ratios"].split(";")
+            assert colors == [*palette, *predicted[1:3]]
+            assert components == [""] * count + [f"1,{count}", f"{count - 1},{count}"]
+            assert ratios == [""] * count + ["0.2,0.8", "0.4,0.6"]
+
+        scene = read_3mf(converted)
+        assert not scene["warnings"]
+        assert {t["hex"]: t["area"] for t in scene["targets"]} == pytest.approx(
+            expected_areas
+        )
+        data, targets = converted, predicted
+
+
+@pytest.mark.parametrize(
+    ("target", "mix_count", "error"),
+    [
+        ("bambu", 65, "64 mixed filament slots"),
+        ("orca", 16, None),
+        ("orca", 17, "32 total filament slots"),
+    ],
+)
+def test_export_respects_slicer_slot_limits(target, mix_count, error):
+    filaments = [{"hex": "#000000"}, {"hex": "#FFFFFF"}] * (MAX_FILAMENTS // 2)
+    targets = [f"#{index:06X}" for index in range(mix_count)]
+    recipes = [
+        {
+            "indices": [0, 1],
+            "ratios": [first_percent / 100, (100 - first_percent) / 100],
+            "predicted_hex": color,
+        }
+        for first_percent, color in enumerate(targets, start=10)
+    ]
+    data = swatch_3mf(targets) if target == "orca" else demo_3mf()
+    if error:
+        with pytest.raises(ValueError, match=error):
+            writer.convert_3mf(data, filaments, recipes, targets, target=target)
+        return
+
+    converted = writer.convert_3mf(data, filaments, recipes, targets, target=target)
+    scene = read_3mf(converted)
+    assert not scene["warnings"]
+    assert {t["hex"] for t in scene["targets"]} == set(targets)
+    with ZipFile(io.BytesIO(converted)) as archive:
+        model = ET.fromstring(archive.read(writer.MODEL))
+        assert any(
+            face.get("paint_color") == "EFC"
+            for face in model.iter(f"{{{CORE}}}triangle")
+        )
+
+
+@pytest.mark.parametrize("target", ["bambu", "orca"])
+def test_native_subdivision_defaults_and_stale_gcode(profiles, target):
     # Generate a native model with one split triangle and two differently colored leaves.
     src, _ = _convert(demo_3mf())
     buffer = io.BytesIO()
@@ -110,6 +214,7 @@ def test_native_subdivision_defaults_and_stale_gcode(profiles):
         [{"hex": c} for c in ["#FFFFFF", "#333333", "#001122"]],
         recipes,
         targets,
+        target=target,
     )
     with ZipFile(io.BytesIO(converted)) as archive:
         assert "Metadata/plate_1.gcode" not in archive.namelist()
@@ -165,3 +270,101 @@ def test_reject_wrong_material_and_stale_target_list(profiles):
             [{"indices": [0], "ratios": [1]}],
             ["#FFFFFF"],
         )
+
+
+def test_published_project_keeps_recipes_without_machine_settings(profiles):
+    portable = demo_3mf()
+    source_colors = [t["hex"] for t in read_3mf(portable)["targets"]]
+    native = writer.convert_3mf(
+        portable,
+        [{"hex": color} for color in source_colors],
+        [{"indices": [i], "ratios": [1]} for i in range(len(source_colors))],
+        source_colors,
+    )
+    for data in (portable, native):
+        converted, recipes = _convert(data, "orca")
+        with ZipFile(io.BytesIO(converted)) as archive:
+            assert set(archive.namelist()) == {
+                writer.MODEL,
+                writer.PARTS,
+                "_rels/.rels",
+                "[Content_Types].xml",
+            }
+            root = ET.fromstring(archive.read(writer.MODEL))
+            metadata = {
+                e.get("name"): e.text for e in root.findall(f"{{{CORE}}}metadata")
+            }
+            assert set(metadata) == {
+                "orca_published",
+                "orca_published_config",
+                "orca_published_keys",
+                "orca_published_material_keys",
+            }
+            assert metadata["orca_published"] == "1"
+            assert json.loads(metadata["orca_published_keys"]) == [
+                "enable_mixed_color_sublayer"
+            ]
+            payload = dict(
+                line.split(" = ", 1)
+                for line in metadata["orca_published_config"].splitlines()
+            )
+            materials = json.loads(metadata["orca_published_material_keys"])
+            flags = payload["filament_is_mixed"].split(",")
+            colors = payload["filament_colour"].split(";")
+            assert colors[:3] == ["#000000", "#FFFFFF", "#FF0000"]
+            assert flags == ["0"] * 3 + ["1"] * (len(colors) - 3)
+            assert [row["slot"] for row in materials] == list(range(len(colors)))
+            assert [row["color"] for row in materials] == colors
+            assert all(row["publish_color"] for row in materials)
+            assert all(
+                row["publish_type"] and row["type"] == "PLA" and not row["keys"]
+                for row in materials[:3]
+            )
+            mixed_keys = {
+                "filament_is_mixed",
+                "filament_mixed_components",
+                "filament_mixed_sublayer_ratios",
+                "filament_mixed_gradient",
+                "filament_mixed_gradient_per_part",
+                "filament_mixed_gradient_range",
+                "filament_mixed_gradient_curve",
+            }
+            assert all(set(row["keys"]) == mixed_keys for row in materials[3:])
+            assert payload["enable_mixed_color_sublayer"] == "1"
+            assert set(payload) == mixed_keys | {
+                "enable_mixed_color_sublayer",
+                "filament_colour",
+            }
+            for recipe in recipes:
+                if len(recipe["indices"]) > 1:
+                    slot = colors.index(recipe["predicted_hex"])
+                    assert payload["filament_mixed_components"].split(";")[
+                        slot
+                    ] == ",".join(str(i + 1) for i in recipe["indices"])
+                    assert list(
+                        map(
+                            float,
+                            payload["filament_mixed_sublayer_ratios"]
+                            .split(";")[slot]
+                            .split(","),
+                        )
+                    ) == pytest.approx(recipe["ratios"])
+        scene = read_3mf(converted)
+        assert not scene["warnings"]
+        expected = {}
+        for target, recipe in zip(read_3mf(data)["targets"], recipes, strict=True):
+            color = recipe["predicted_hex"]
+            expected[color] = expected.get(color, 0) + target["area"]
+        assert {t["hex"]: t["area"] for t in scene["targets"]} == pytest.approx(
+            expected
+        )
+        # Published files can also be re-uploaded as native-painted input.
+        republished, _ = _convert(converted, "orca")
+        assert not read_3mf(republished)["warnings"]
+
+
+def test_published_export_needs_no_profiles(monkeypatch, tmp_path):
+    monkeypatch.setenv("CHROMA_BAMBU_PROFILES", str(tmp_path / "missing"))
+    assert not writer.conversion_profile_available("bambu")
+    assert writer.conversion_profile_available("orca")
+    _convert(demo_3mf(), "orca")

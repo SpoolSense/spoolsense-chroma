@@ -8,6 +8,8 @@ version = "0.1.0"
 description = "Convert multicolor 3MF projects to mixed filaments."
 readme = "README.md"
 requires-python = ">=3.12"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
 dependencies = [
     "colour-science>=0.4.6,<0.5",
     "fastapi",
@@ -28,7 +30,7 @@ dev = [
 spoolsense-chroma = "spoolsense_chroma.cli:main"
 
 [tool.setuptools.package-data]
-spoolsense_chroma = ["static/*"]
+spoolsense_chroma = ["static/*", "*-LICENSE.txt"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

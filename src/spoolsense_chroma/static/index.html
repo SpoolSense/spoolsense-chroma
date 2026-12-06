@@ -21,7 +21,8 @@
         <p>Preview a multicolor 3MF and find recipes for your loaded filaments.</p>
       </div>
       <div class="actions">
-        <button type="button" id="load-demo" class="button secondary">Load demo</button>
+        <button type="button" id="load-demo" class="button secondary">Load color test</button>
+        <a id="download-reference" class="button secondary" href="/api/demo.3mf" download><span aria-hidden="true">↓</span> Download reference 3MF</a>
         <button type="button" id="upload" class="button primary"><span aria-hidden="true">↑</span> Open 3MF</button>
         <input type="file" id="file" accept=".3mf,application/vnd.ms-package.3dmanufacturing-3dmodel+xml" hidden>
       </div>
@@ -38,6 +39,7 @@
               <button type="button" id="reset" class="button secondary" aria-label="Reset view">↺ <span>Reset view</span></button>
             </div>
           </div>
+          <p id="reference-note" class="table-note" hidden>The numbered tiles have fixed target colors. Recipes use your loaded filaments. Compare the vertical faces after printing.</p>
           <div class="viewer-pair">
             <div class="viewer" id="viewer">
               <canvas id="model" tabindex="0" aria-label="Original 3D model. Arrow keys rotate, plus and minus zoom, Home resets the view."></canvas>
@@ -55,17 +57,25 @@
         </section>
         <section class="panel results" aria-labelledby="results-heading">
           <div class="panel-head">
-            <div><h2 id="results-heading">Color recipes</h2><p id="results-summary">Calculating with the loaded palette…</p></div>
+            <div><h2 id="results-heading">Color recipes</h2><p id="results-summary" role="status">Calculating with the loaded palette…</p></div>
             <button type="button" class="button secondary" id="download" disabled>↓ <span>Recipe JSON</span></button>
           </div>
           <div class="export-bar">
+            <label for="conversion-slicer">Slicer</label>
+            <select id="conversion-slicer" aria-describedby="conversion-target conversion-note" disabled></select>
             <button type="button" id="convert" class="button primary" disabled>↓ <span>Download converted 3MF</span></button>
-            <span id="conversion-target">Bambu P3C · 0.4 mm · 0.20 mm Standard · PLA/PLA+</span>
+            <span id="conversion-target"></span>
           </div>
-          <p class="table-note" id="conversion-note">Export replaces the printer, process and filament presets with this target. Review the project and slot mapping in Studio before printing.</p>
-          <div id="warning-list" class="warnings" hidden></div>
+          <p class="table-note" id="conversion-note" role="status">Checking slicer availability…</p>
+          <div id="warning-list" class="warnings" role="status"></div>
+          <p class="table-note" id="difference-note">Uncalibrated print estimate. ΔE₀₀ is the predicted color difference. Lower values indicate closer matches.</p>
+          <div class="export-bar">
+            <button type="button" id="download-swatches" class="button secondary" aria-describedby="swatch-help swatch-selection" disabled>↓ <span>Download test swatches</span></button>
+            <span id="swatch-selection" role="status"></span>
+          </div>
+          <p class="table-note" id="swatch-help">Select target colors below to download a numbered test print and its color key for the chosen slicer.</p>
           <div class="table-scroll">
-            <table>
+            <table aria-labelledby="results-heading" aria-describedby="difference-note">
               <thead><tr><th scope="col">Target</th><th scope="col">Predicted</th><th scope="col">Filament mix</th><th scope="col">ΔE₀₀</th></tr></thead>
               <tbody id="recipes"></tbody>
             </table>
@@ -85,7 +95,7 @@
         <div class="palette-note">
           <strong>Check your slot order</strong>
           <p>Match the slots shown here to your printer. Removing a filament shifts every slot below it up one position.</p>
-          <p id="material-warning" class="material-warning" hidden></p>
+          <p id="material-warning" class="material-warning" role="status"></p>
         </div>
       </aside>
     </div>
@@ -119,8 +129,9 @@
           <label>Name <input id="filament-name" required maxlength="120"></label>
           <label>Brand <input id="filament-brand" maxlength="120"></label>
           <label>Material <input id="filament-material" required maxlength="60"></label>
-          <label>Hex color <input id="filament-hex" required pattern="#[0-9A-Fa-f]{6}" placeholder="#0599AD" maxlength="7"></label>
+          <label>Hex color <input id="filament-hex" required pattern="#[0-9A-Fa-f]{6}" placeholder="#0599AD" maxlength="7" aria-describedby="hex-help"></label>
         </div>
+        <p id="hex-help" class="form-help">Changing the hex color clears the CIELAB fields. Enter all three values after setting the hex color to use measured CIELAB.</p>
         <fieldset><legend>Measured CIELAB (optional)</legend>
           <div class="form-grid lab-grid">
             <label>L* <input id="lab-l" type="number" min="0" max="100" step="any"></label>
@@ -128,6 +139,7 @@
             <label>b* <input id="lab-b" type="number" step="any"></label>
           </div>
         </fieldset>
+        <p id="editor-color-source" class="form-help" role="status"></p>
         <label class="checkbox" id="save-catalogue-option" hidden><input type="checkbox" id="save-catalogue"> Save to local catalogue</label>
         <p id="form-error" class="form-error" role="alert"></p>
         <div class="dialog-actions">

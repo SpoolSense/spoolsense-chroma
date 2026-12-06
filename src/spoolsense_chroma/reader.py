@@ -230,6 +230,17 @@ def _metadata(element):
     }
 
 
+def _published_colors(root):
+    if root.findtext(C + 'metadata[@name="orca_published"]') != "1":
+        return None
+    payload = root.findtext(C + 'metadata[@name="orca_published_config"]') or ""
+    for line in payload.splitlines():
+        key, sep, values = line.partition("=")
+        if sep and key.strip() == "filament_colour":
+            return [color.strip().strip('"') for color in values.split(";")]
+    return None
+
+
 def _slicer_settings(package, warnings):
     palette = []
     objects = {}
@@ -594,6 +605,10 @@ class _Preview:
     def run(self):
         path = self.package.root_model()
         model = self.model(path)
+        if not self.palette:
+            self.palette = [
+                _hex(c, self.warnings) for c in _published_colors(model.root) or []
+            ]
         for item in model.root.iterfind(C + "build/" + C + "item"):
             if item.get("printable", "1").lower() in {"false", "0"}:
                 continue

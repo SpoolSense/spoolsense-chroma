@@ -8,13 +8,21 @@ const examplePalette = [
   { slot: 4, optional: "black", name: "Black", hex: "#242628" },
   { slot: 5, name: "White", hex: "#F4F3E9" },
 ].map((filament) => ({ ...filament, material: "PLA", manufacturer: "", synthetic: true }));
+const extraFilamentSuggestions = [
+  { name: "Warm red", hex: "#C83229" },
+  { name: "Deep blue", hex: "#264A9B" },
+];
 
 let palette = [...examplePalette];
+let maxFilaments;
 let scene;
 let modelName = "";
 let modelFile;
-let converting = false;
-let conversionAvailable = true;
+let activeExport;
+let conversionTargets = {};
+const defaultSwatchCount = 12;
+const maxSwatchCount = 36;
+let selectedSwatches = new Set();
 let solution;
 let loadingModel = false;
 let modelRequest = 0;
@@ -25,7 +33,7 @@ let catalogueTimer;
 let catalogueStatusRequest = 0;
 let cataloguePoll;
 let catalogueOffset = 0;
-let catalogueSelection = false;
+let editorColor;
 
 function element(tag, className, content) {
   const node = document.createElement(tag);
@@ -80,6 +88,10 @@ function showMessage(id, message) {
   node.hidden = !message;
 }
 
+function colorSource(filament) {
+  return filament.synthetic ? "Synthetic example" : filament.source || "Custom color";
+}
+
 function renderPalette() {
   const list = byId("palette-slots");
   list.replaceChildren();
@@ -88,31 +100,64 @@ function renderPalette() {
     button.type = "button";
     button.setAttribute("aria-label", `Edit slot ${filament.slot}, ${filament.name}`);
     const text = element("span");
-    const details = [filament.manufacturer, filament.material, filament.synthetic ? "Example" : filament.lab ? "Measured CIELAB" : "Hex estimate"];
-    text.append(element("span", "slot-name", filament.name), element("span", "slot-detail", details.filter(Boolean).join(" · ")));
+    const details = [filament.manufacturer, filament.material, filament.lab ? "Measured CIELAB" : "Hex estimate", colorSource(filament)];
+    const description = element("span", "slot-detail", details.filter(Boolean).join(" · "));
+    description.id = `slot-${filament.slot}-details`;
+    button.setAttribute("aria-describedby", description.id);
+    text.append(element("span", "slot-name", filament.name), description);
     button.append(element("span", "slot-number", String(filament.slot).padStart(2, "0")), swatch(filament.hex), text, element("span", "chevron", "›"));
     button.addEventListener("click", () => openEditor(filament.slot));
     list.append(button);
   }
   const materialCount = new Set(palette.map(({ material }) => material.trim().toLowerCase())).size;
-  showMessage("material-warning", materialCount > 1 ? "Mixed material types. Use matching materials for a print." : "");
-  byId("capacity").textContent = `${palette.length} / 7`;
+  byId("material-warning").textContent = materialCount > 1 ? "Warning: mixed material types. Use matching materials for a print." : "";
   byId("palette-summary").textContent = palette.some(({ synthetic }) => synthetic) ? "Includes synthetic examples. Edit a slot to choose a catalogue color." : "Loaded filament colors";
-  byId("add-slot").disabled = palette.filter(({ optional }) => optional === "extra").length >= 2;
-  byId("restore-black").hidden = palette.some(({ optional }) => optional === "black");
+  updatePaletteCapacity();
+}
+
+function updatePaletteCapacity() {
+  byId("capacity").textContent = maxFilaments === undefined ? String(palette.length) : `${palette.length} / ${maxFilaments}`;
+  const paletteFull = maxFilaments !== undefined && palette.length >= maxFilaments;
+  byId("add-slot").disabled = paletteFull;
+  const restoreBlack = byId("restore-black");
+  restoreBlack.hidden = palette.some(({ optional }) => optional === "black");
+  restoreBlack.disabled = paletteFull;
 }
 
 function renderWarnings() {
   const warnings = [...new Set([...(scene?.warnings ?? []), ...(solution?.warnings ?? [])])];
   const node = byId("warning-list");
-  node.replaceChildren(...warnings.map((warning) => element("p", "", warning)));
-  node.hidden = warnings.length === 0;
+  if (warnings.length) {
+    const list = element("ul");
+    list.append(...warnings.map((warning) => element("li", "", warning)));
+    node.replaceChildren(element("h3", "", "Warnings"), list);
+  } else {
+    node.replaceChildren();
+  }
 }
 
-function hexCell(hex) {
+function hexCell(hex, forTarget = false, tile) {
   const content = element("span", "swatch-cell");
-  content.append(swatch(hex), element("span", "hex", hex));
-  const cell = element("td");
+  const tileLabel = tile && `${tile.number}. ${tile.name}`;
+  if (forTarget) {
+    const checkbox = element("input", "swatch-select");
+    checkbox.type = "checkbox";
+    checkbox.checked = selectedSwatches.has(hex);
+    const targetLabel = tileLabel ? `${tileLabel} (${hex})` : hex;
+    checkbox.setAttribute("aria-label", `Test swatch for ${targetLabel}`);
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) selectedSwatches.add(hex);
+      else selectedSwatches.delete(hex);
+      updateExportControls();
+    });
+    content.append(checkbox);
+  }
+  const hexLabel = element("span", "hex", hex);
+  const label = tileLabel ? element("span") : hexLabel;
+  if (tileLabel) label.append(element("span", "tile-name", tileLabel), hexLabel);
+  content.append(swatch(hex), label);
+  const cell = element(forTarget ? "th" : "td");
+  if (forTarget) cell.scope = "row";
   cell.append(content);
   return cell;
 }
@@ -121,14 +166,18 @@ function renderRecipes() {
   const rows = byId("recipes");
   rows.replaceChildren();
   byId("download").disabled = !solution?.recipes.length || loadingModel;
-  updateConvertButton();
   renderWarnings();
 
-  if (!solution) return;
-  let largerDifferences = 0;
+  if (!solution) {
+    updateExportControls();
+    return;
+  }
+  let poorMatches = 0;
+  const tiles = new Map(scene.reference_test?.tiles.map((tile) => [tile.hex, tile]));
   solution.recipes.forEach((recipe, index) => {
     const row = element("tr");
-    const targetCell = hexCell(scene.targets[index].hex);
+    const { hex } = scene.targets[index];
+    const targetCell = hexCell(hex, true, tiles.get(hex));
     const predictedCell = hexCell(recipe.predicted_hex);
     const mixCell = element("td");
     const mix = element("div", "recipe-mix");
@@ -143,18 +192,18 @@ function renderRecipes() {
     mixCell.append(mix);
     const metricCell = element("td");
     const metric = element("span", recipe.out_of_gamut ? "metric caution" : "metric", Number(recipe.delta_e).toFixed(1));
-    if (recipe.out_of_gamut) {
-      largerDifferences += 1;
-      metric.title = "Outside the palette’s color range";
-      metric.setAttribute("aria-label", `${metric.textContent}, outside the palette’s color range`);
-    }
     metricCell.append(metric);
+    if (recipe.out_of_gamut) {
+      poorMatches += 1;
+      metricCell.append(element("span", "match-label", "Poor predicted match"));
+    }
     row.append(targetCell, predictedCell, mixCell, metricCell);
     rows.append(row);
   });
   const count = solution.recipes.length;
-  const caution = largerDifferences ? ` · ${largerDifferences} outside palette range` : "";
+  const caution = poorMatches ? ` · ${poorMatches} poor predicted ${poorMatches === 1 ? "match" : "matches"}` : "";
   byId("results-summary").textContent = `${count} ${count === 1 ? "target" : "targets"} · 10% mixing steps${caution}`;
+  updateExportControls();
 }
 
 function solveSettings() {
@@ -212,7 +261,7 @@ async function loadModel(file) {
   ++solveRequest;
   loadingModel = true;
   renderRecipes();
-  setStatus(file ? "Reading 3MF…" : "Loading the built-in model…");
+  setStatus(file ? "Reading 3MF…" : "Loading the color test…");
   try {
     const result = file
       ? await request("/api/preview", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file })
@@ -220,11 +269,15 @@ async function loadModel(file) {
     if (currentRequest !== modelRequest) return;
     const geometry = buildGeometry(result.meshes);
     scene = result;
+    const reference = scene.reference_test;
+    selectedSwatches = new Set(scene.targets.slice(0, reference ? maxSwatchCount : defaultSwatchCount).map(({ hex }) => hex));
     modelFile = file;
-    modelName = file ? file.name : (result.name ?? "Orbital Scout");
+    modelName = file?.name ?? reference?.title ?? result.name ?? "Color test";
     byId("model-label").textContent = file ? modelName : `${modelName} · Built-in 3MF`;
+    byId("reference-note").hidden = !reference;
     const triangleCount = scene.meshes.reduce((total, mesh) => total + mesh.triangles.length, 0);
-    byId("model-metrics").textContent = `${triangleCount.toLocaleString()} triangles`;
+    const modelHeight = reference ? `${reference.height_mm} mm high · ` : "";
+    byId("model-metrics").textContent = `${modelHeight}${triangleCount.toLocaleString()} triangles`;
     originalRenderer?.setGeometry(geometry);
     predictionRenderer?.setGeometry(geometry);
     resetCamera();
@@ -255,6 +308,7 @@ const catalogueResults = byId("catalogue-results");
 const catalogueMore = byId("catalogue-more");
 const catalogueSync = byId("catalogue-sync");
 const catalogueSource = byId("catalogue-source");
+const hexInput = byId("filament-hex");
 const labInputs = [byId("lab-l"), byId("lab-a"), byId("lab-b")];
 const applyButton = byId("apply-filament");
 const cataloguePreference = "chroma.catalogue-source";
@@ -270,27 +324,36 @@ function updateCatalogueCredit() {
 }
 
 function fillEditor(filament) {
+  editorColor = filament;
   byId("filament-name").value = filament.name ?? "";
   byId("filament-brand").value = filament.manufacturer ?? "";
   byId("filament-material").value = filament.material ?? "PLA";
-  byId("filament-hex").value = filament.hex ?? "";
+  hexInput.value = filament.hex ?? "";
   labInputs.forEach((input, index) => { input.value = filament.lab?.[index] ?? ""; });
   byId("form-error").textContent = "";
+  updateEditorColorSource();
+}
+
+function updateEditorColorSource(message = "") {
+  const entered = labInputs.filter((input) => input.value !== "").length;
+  const prediction = entered === labInputs.length ? "Predictions will use measured CIELAB."
+    : entered ? "Complete all three CIELAB fields to use measurements."
+    : "Predictions will use a hex estimate.";
+  byId("editor-color-source").textContent = `${colorSource(editorColor)}. ${message}${prediction}`;
 }
 
 function openEditor(slot) {
   editSlot = slot;
   form.reset();
   const filament = palette.find((entry) => entry.slot === slot);
-  const suggestion = !palette.some(({ optional }) => optional === "extra") ? { name: "Warm red", hex: "#C83229" } : { name: "Deep blue", hex: "#264A9B" };
-  fillEditor(filament ?? suggestion);
+  const extraCount = palette.filter(({ optional }) => optional === "extra").length;
+  fillEditor(filament ?? extraFilamentSuggestions[extraCount] ?? {});
   byId("edit-heading").textContent = `${filament ? "Edit" : "Add"} filament · Slot ${slot}`;
   byId("remove-slot").hidden = !filament?.optional;
   byId("remove-slot").disabled = false;
   applyButton.disabled = false;
   byId("close-dialog").disabled = false;
   for (const input of [searchInput, brandInput, typeInput]) input.value = "";
-  catalogueSelection = false;
   catalogueSync.hidden = true;
   if (catalogueDatabase.value) catalogueSource.textContent = "Checking catalogue download status…";
   editor.showModal();
@@ -330,8 +393,8 @@ async function searchCatalogue(offset = 0) {
       label.append(element("span", "slot-name", entry.name), element("span", "slot-detail", details.filter(Boolean).join(" · ")));
       button.append(swatch(entry.hex), label);
       button.addEventListener("click", () => {
-        catalogueSelection = true;
-        fillEditor(entry);
+        const source = entry.origin === "manual" ? "Local catalogue" : catalogues[catalogueDatabase.value].name;
+        fillEditor({ ...entry, source });
         byId("filament-name").focus();
       });
       catalogueResults.append(button);
@@ -398,6 +461,20 @@ async function refreshCatalogueStatus(sync = false, refreshResults = false) {
   }
 }
 
+hexInput.addEventListener("input", () => {
+  if (hexInput.value.toUpperCase() === (editorColor.hex ?? "").toUpperCase()) return;
+  const hadLab = labInputs.some((input) => input.value !== "");
+  labInputs.forEach((input) => { input.value = ""; });
+  editorColor = { hex: hexInput.value };
+  updateEditorColorSource(hadLab ? "CIELAB values cleared. " : "");
+});
+for (const input of labInputs) {
+  input.addEventListener("input", () => {
+    editorColor = { hex: hexInput.value };
+    updateEditorColorSource();
+  });
+}
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const values = labInputs.map(({ value }) => value);
@@ -407,7 +484,7 @@ form.addEventListener("submit", async (event) => {
     name: byId("filament-name").value.trim(),
     manufacturer: byId("filament-brand").value.trim(),
     material: byId("filament-material").value.trim(),
-    hex: byId("filament-hex").value.toUpperCase(),
+    hex: hexInput.value.toUpperCase(),
     lab: hasLab ? values.map(Number) : null,
   };
   if (!filament.name || !filament.material || (hasLab && !values.every(Boolean))) {
@@ -429,10 +506,11 @@ form.addEventListener("submit", async (event) => {
     }
   }
   const previous = palette.find((entry) => entry.slot === slot);
-  const synthetic = previous?.synthetic && !catalogueSelection && filament.hex === previous.hex && !filament.lab;
-  const updated = { ...filament, slot, synthetic, optional: previous ? previous.optional : "extra" };
+  const { synthetic, source } = editorColor;
+  const updated = { ...filament, slot, synthetic, source, optional: previous ? previous.optional : "extra" };
   updatePalette(previous ? palette.map((entry) => entry.slot === slot ? updated : entry) : [...palette, updated]);
   editor.close();
+  byId("palette-slots").children[slot - 1]?.focus();
 });
 editor.addEventListener("cancel", (event) => { if (applyButton.disabled) event.preventDefault(); });
 editor.addEventListener("close", () => {
@@ -445,6 +523,7 @@ byId("close-dialog").addEventListener("click", () => editor.close());
 byId("remove-slot").addEventListener("click", () => {
   updatePalette(palette.filter(({ slot }) => slot !== editSlot));
   editor.close();
+  byId("palette-slots").children[Math.min(editSlot, palette.length) - 1]?.focus();
 });
 byId("restore-black").addEventListener("click", () => updatePalette([...palette.slice(0, 3), examplePalette[3], ...palette.slice(3)]));
 byId("add-slot").addEventListener("click", () => openEditor(palette.length + 1));
@@ -492,7 +571,7 @@ byId("download").addEventListener("click", () => {
   if (!solution) return;
   const payload = {
     model: modelName,
-    mix_model: "naive-lab",
+    mix_model: solution.mix_model,
     step_percent: 10,
     filaments: palette,
     warnings: [...new Set([...(scene.warnings ?? []), ...(solution.warnings ?? [])])],
@@ -514,41 +593,103 @@ function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function updateConvertButton() {
-  const button = byId("convert");
-  button.disabled = !conversionAvailable || converting || loadingModel || !solution?.recipes.length;
-  button.querySelector("span").textContent = converting ? "Converting…" : "Download converted 3MF";
+function downloadFilename(response, fallback) {
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  return encodedName ? decodeURIComponent(encodedName) : disposition.match(/filename="([^"]+)"/i)?.[1] ?? fallback;
 }
 
+function updateExportControls() {
+  const target = conversionTargets[byId("conversion-slicer").value];
+  const disabled = !target?.available || Boolean(activeExport) || loadingModel || !solution?.recipes.length;
+  const convertButton = byId("convert");
+  convertButton.disabled = disabled;
+  convertButton.querySelector("span").textContent = activeExport === "model" ? "Converting…" : "Download converted 3MF";
+  const swatchButton = byId("download-swatches");
+  swatchButton.disabled = disabled || !selectedSwatches.size;
+  swatchButton.querySelector("span").textContent = activeExport === "swatches" ? "Creating test swatches…" : "Download test swatches";
+  const count = byId("swatch-selection");
+  const selectionText = `${selectedSwatches.size} selected · ${maxSwatchCount} maximum`;
+  if (count.textContent !== selectionText) count.textContent = selectionText;
+  for (const checkbox of byId("recipes").querySelectorAll(".swatch-select")) {
+    checkbox.disabled = loadingModel || (!checkbox.checked && selectedSwatches.size >= maxSwatchCount);
+  }
+}
+
+function updateConversionTarget() {
+  const target = conversionTargets[byId("conversion-slicer").value];
+  byId("conversion-target").textContent = target?.profile ?? "";
+  byId("conversion-note").textContent = !target?.available
+    ? `${target?.name ?? "3MF"} export is unavailable on this server. You can still preview models and download recipe plans.`
+    : target.portable
+      ? "Open in OrcaSlicer 2.5.3 with your own printer and actual nozzle selected. Apply the published color settings, review layer height and filament mapping, then arrange and slice. No printer preset is included."
+      : `Export replaces the original printer, process and filament presets with those shown above. Review the project and physical slot mapping in ${target.name} before printing.`;
+  updateExportControls();
+}
+
+byId("conversion-slicer").addEventListener("change", () => {
+  try { localStorage.setItem("chroma.export-slicer", byId("conversion-slicer").value); } catch { /* Storage is optional. */ }
+  updateConversionTarget();
+});
+
 byId("convert").addEventListener("click", async () => {
-  if (!solution || converting || loadingModel) return;
-  const settings = solveSettings();
+  const slicer = byId("conversion-slicer").value;
+  const target = conversionTargets[slicer];
+  if (!target?.available || !solution || activeExport || loadingModel) return;
+  const settings = { ...solveSettings(), slicer };
   const file = modelFile;
   const requestId = modelRequest;
-  converting = true;
-  updateConvertButton();
-  setStatus("Creating Bambu Studio project…");
+  activeExport = "model";
+  updateExportControls();
+  setStatus(`Creating ${target.name} project…`);
   try {
     let source = file;
+    let sourceName = file?.name;
     if (!source) {
       const response = await fetch("/api/demo.3mf");
       if (!response.ok) throw new Error(await responseError(response));
       source = await response.blob();
+      sourceName = downloadFilename(response, "chroma-color-reference.3mf");
     }
     const body = new FormData();
-    body.append("file", source, file?.name ?? "chroma-demo.3mf");
+    body.append("file", source, sourceName);
     body.append("settings", JSON.stringify(settings));
     const response = await fetch("/api/convert", { method: "POST", body });
     if (!response.ok) throw new Error(await responseError(response));
-    const disposition = response.headers.get("Content-Disposition") ?? "";
-    const filename = disposition.match(/filename="([^"]+)"/i)?.[1] ?? "chroma-converted.3mf";
+    const filename = downloadFilename(response, `${sourceName.replace(/\.3mf$/i, "")}-ss_chroma.3mf`);
     downloadBlob(await response.blob(), filename);
     if (requestId === modelRequest) setStatus("");
   } catch (error) {
     if (requestId === modelRequest) setStatus(error.message, true);
   } finally {
-    converting = false;
-    updateConvertButton();
+    activeExport = undefined;
+    updateExportControls();
+  }
+});
+
+byId("download-swatches").addEventListener("click", async () => {
+  const slicer = byId("conversion-slicer").value;
+  if (!conversionTargets[slicer]?.available || !solution || activeExport || loadingModel || !selectedSwatches.size) return;
+  const settings = solveSettings();
+  settings.targets = settings.targets.filter((hex) => selectedSwatches.has(hex));
+  const requestId = modelRequest;
+  activeExport = "swatches";
+  updateExportControls();
+  setStatus("Creating test swatches…");
+  try {
+    const response = await fetch("/api/swatches", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...settings, slicer }),
+    });
+    if (!response.ok) throw new Error(await responseError(response));
+    downloadBlob(await response.blob(), "chroma-test-swatches.zip");
+    if (requestId === modelRequest) setStatus("");
+  } catch (error) {
+    if (requestId === modelRequest) setStatus(error.message, true);
+  } finally {
+    activeExport = undefined;
+    updateExportControls();
   }
 });
 
@@ -737,8 +878,9 @@ function scheduleRender() {
 }
 
 function resetCamera() {
-  yaw = 0.55;
-  pitch = 0.29;
+  const reference = scene?.reference_test;
+  yaw = reference ? 0.08 : 0.55;
+  pitch = reference ? 0.95 : 0.29;
   zoom = 0.96;
   scheduleRender();
 }
@@ -797,7 +939,9 @@ renderPalette();
 resetCamera();
 loadModel();
 
-request("/api/config").then(({ persistent_catalogue: canSave, max_upload_bytes: maxUpload, conversion_available: canConvert, catalogues: sources, default_catalogue: defaultSource }) => {
+request("/api/config").then(({ persistent_catalogue: canSave, max_upload_bytes: maxUpload, max_filaments: maxSlots, conversion_targets: targets, default_conversion_target: defaultTarget, catalogues: sources, default_catalogue: defaultSource }) => {
+  maxFilaments = maxSlots;
+  updatePaletteCapacity();
   catalogues = sources;
   for (const [source, { name }] of Object.entries(catalogues)) {
     const option = element("option", "", name);
@@ -815,9 +959,20 @@ request("/api/config").then(({ persistent_catalogue: canSave, max_upload_bytes: 
   }
   byId("save-catalogue-option").hidden = !canSave;
   if (Number.isFinite(maxUpload)) byId("file").dataset.maxBytes = maxUpload;
-  conversionAvailable = canConvert !== false;
-  if (!conversionAvailable) byId("conversion-note").textContent = "Conversion is unavailable on this server. You can still preview models and download recipe plans.";
-  updateConvertButton();
+  conversionTargets = targets;
+  const selector = byId("conversion-slicer");
+  for (const [slicer, { name, available }] of Object.entries(conversionTargets)) {
+    const option = element("option", "", available ? name : `${name} (unavailable)`);
+    option.value = slicer;
+    selector.append(option);
+  }
+  let savedTarget;
+  try { savedTarget = localStorage.getItem("chroma.export-slicer"); } catch { /* Storage is optional. */ }
+  const preferred = [savedTarget, defaultTarget, ...Object.keys(conversionTargets)].find((slicer) => Object.hasOwn(conversionTargets, slicer) && conversionTargets[slicer].available);
+  if (preferred) selector.value = preferred;
+  selector.disabled = !selector.options.length;
+  updateConversionTarget();
 }).catch(() => {
   catalogueSource.textContent = "Could not load filament databases. You can still enter filament details manually.";
+  updateConversionTarget();
 });

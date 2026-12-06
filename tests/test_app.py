@@ -3,6 +3,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+from spoolsense_chroma import writer
 from spoolsense_chroma.app import create_app
 from spoolsense_chroma.writer import conversion_profile_available
 
@@ -153,6 +154,59 @@ def test_conversion_rejects_stale_target_colors(tmp_path):
         )
         assert response.status_code == 400
         assert "Preview the file again" in response.json()["detail"]
+
+
+def test_conversion_targets_report_independent_availability(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        writer, "conversion_profile_available", lambda *, target: target == "orca"
+    )
+    with client(tmp_path, public=True) as http:
+        config = http.get("/api/config").json()
+        assert config["conversion_targets"]["bambu"]["available"] is False
+        assert config["conversion_targets"]["orca"]["available"] is True
+        assert config["conversion_targets"]["orca"]["name"] == "OrcaSlicer"
+        assert config["conversion_targets"]["orca"]["portable"] is True
+        assert config["conversion_targets"]["bambu"]["portable"] is False
+        assert config["default_conversion_target"] == "orca"
+
+
+@pytest.mark.parametrize(
+    ("slicer", "status", "export_target"),
+    [(None, 200, "bambu"), ("orca", 200, "orca"), ("unknown", 422, None)],
+)
+def test_conversion_dispatches_only_supported_slicers(
+    tmp_path, monkeypatch, slicer, status, export_target
+):
+    selected = []
+
+    def convert(*args, scene, target):
+        selected.append(target)
+        return args[0]
+
+    monkeypatch.setattr(writer, "convert_3mf", convert)
+    with client(tmp_path, public=True) as http:
+        scene = http.get("/api/demo").json()
+        source = http.get("/api/demo.3mf").content
+        body = {
+            "targets": [target["hex"] for target in scene["targets"]],
+            "filaments": [{"name": "Black", "hex": "#000000"}],
+        }
+        if slicer is not None:
+            body["slicer"] = slicer
+            assert http.post("/api/solve", json=body).status_code == 422
+        response = http.post(
+            "/api/convert",
+            files={"file": ("demo.3mf", source, "model/3mf")},
+            data={"settings": json.dumps(body)},
+        )
+        assert response.status_code == status
+        assert selected == ([export_target] if export_target else [])
+        if export_target:
+            assert response.content == source
+            assert (
+                response.headers["content-disposition"]
+                == 'attachment; filename="demo-ss_chroma.3mf"'
+            )
 
 
 def test_preview_limit_is_enforced_even_without_content_length(tmp_path, monkeypatch):

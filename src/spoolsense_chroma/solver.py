@@ -6,6 +6,7 @@ import colour
 import numpy as np
 
 from .colors import Lab, lab_to_hex, validate_lab
+from .limits import MAX_FILAMENTS
 from .mixing import MixingModel, NaiveLabMixingModel
 
 
@@ -19,12 +20,13 @@ def solve_recipes(
 ) -> list[dict]:
     """Return one best recipe per target, with zero-based slots and fractional ratios.
 
-    The grid is experimental. Its step size has no verified slicer meaning, and
-    the default Lab average has no print calibration. A best ΔE2000 above 15
-    flags a poor match for this palette, model and grid.
+    Each mixed component has at least 10%, matching the supported slicer editors.
+    Grid steps are search resolution, not physical layer-height resolution.
+    The default Lab average has no print calibration. A best ΔE2000 above 15
+    flags a poor predicted match for this palette, model and grid.
     """
-    if not 1 <= len(filaments) <= 7:
-        raise ValueError("supply between 1 and 7 physical filaments")
+    if not 1 <= len(filaments) <= MAX_FILAMENTS:
+        raise ValueError(f"supply between 1 and {MAX_FILAMENTS} physical filaments")
     if type(step_percent) is not int or step_percent not in (5, 10, 20, 25, 50):
         raise ValueError("step_percent must be one of 5, 10, 20, 25 or 50")
     if type(max_components) is not int or not 1 <= max_components <= 3:
@@ -51,6 +53,8 @@ def solve_recipes(
                 ratios = [
                     (end - start) / units for start, end in pairwise((0, *cuts, units))
                 ]
+                if any(ratio < 0.1 for ratio in ratios):
+                    continue
                 prediction = model.predict(selected, ratios)
                 validate_lab(prediction)
                 recipes.append((indices, ratios))

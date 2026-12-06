@@ -7,7 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 from threading import BoundedSemaphore, Lock
-from typing import Annotated
+from typing import Annotated, Literal
+from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
@@ -17,8 +18,10 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .colors import Lab, hex_to_lab, hex_to_srgb, srgb_to_hex, validate_lab
-from .demo import demo_3mf
+from .limits import MAX_FILAMENTS
+from .mixing import YuleNielsenMixingModel
 from .reader import read_3mf
+from .reference import REFERENCE_FILENAME, annotate_reference, reference_3mf
 from .solver import solve_recipes
 from .storage import ColorStore, FilamentColor
 from .sync import (
@@ -31,6 +34,10 @@ from .sync import (
 
 MAX_UPLOAD = 25 * 1024 * 1024
 STATIC = Path(__file__).parent / "static"
+
+
+def preview_model(data: bytes) -> dict:
+    return annotate_reference(data, read_3mf(data))
 
 
 def _concurrency_setting(name: str, default: int, maximum: int) -> int:
@@ -74,7 +81,7 @@ class FilamentInput(BaseModel):
 class SolveInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     targets: list[str] = Field(min_length=1, max_length=256)
-    filaments: list[FilamentInput] = Field(min_length=1, max_length=7)
+    filaments: list[FilamentInput] = Field(min_length=1, max_length=MAX_FILAMENTS)
     step_percent: int = Field(default=10, strict=True)
     max_components: int = Field(default=3, ge=1, le=3, strict=True)
 
@@ -91,9 +98,24 @@ class SolveInput(BaseModel):
         return value
 
 
+class ConvertInput(SolveInput):
+    slicer: Literal["bambu", "orca"] = "bambu"
+
+
+class SwatchInput(ConvertInput):
+    targets: list[str] = Field(min_length=1, max_length=36)
+
+    @field_validator("targets")
+    @classmethod
+    def distinct_targets(cls, values: list[str]) -> list[str]:
+        if len(set(values)) != len(values):
+            raise ValueError("Choose distinct target colors")
+        return values
+
+
 def _solve(body: SolveInput) -> dict:
     warnings = [
-        "Experimental Lab-average model: predicted colors are not calibrated printed colors.",
+        "Experimental layer-mixing model: sidewall color estimates are not calibrated for your filaments or printer.",
         "Check physical slot mapping in the slicer before printing.",
     ]
     if any(f.lab is None for f in body.filaments):
@@ -108,11 +130,13 @@ def _solve(body: SolveInput) -> dict:
         Lab(*f.lab) if f.lab is not None else hex_to_lab(f.hex) for f in body.filaments
     ]
     return {
+        "mix_model": "yule-nielsen-n3",
         "recipes": solve_recipes(
             [hex_to_lab(target) for target in body.targets],
             labs,
             step_percent=body.step_percent,
             max_components=body.max_components,
+            model=YuleNielsenMixingModel(),
         ),
         "warnings": warnings,
     }
@@ -172,9 +196,9 @@ def create_app(
             )
             data = bytearray()
             async for chunk in request.stream():
-                data.extend(chunk)
-                if len(data) > limit:
+                if len(data) + len(chunk) > limit:
                     return Response("Upload exceeds the size limit", status_code=413)
+                data.extend(chunk)
             request._body = bytes(data)
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -191,28 +215,45 @@ def create_app(
     def config():
         from .writer import conversion_profile_available
 
+        conversion_targets = {
+            "bambu": {
+                "name": "Bambu Studio",
+                "profile": "Bambu P3C · 0.4 mm · 0.20 mm Standard · PLA/PLA+",
+                "portable": False,
+                "available": conversion_profile_available(target="bambu"),
+            },
+            "orca": {
+                "name": "OrcaSlicer",
+                "profile": "Portable published 3MF · OrcaSlicer 2.5.3 · PLA/PLA+",
+                "portable": True,
+                "available": conversion_profile_available(target="orca"),
+            },
+        }
         return {
             "public": public,
             "max_upload_bytes": MAX_UPLOAD,
+            "max_filaments": MAX_FILAMENTS,
             "persistent_catalogue": not public,
             "catalogues": CATALOGUES,
             "default_catalogue": DEFAULT_SOURCE,
             "compute_jobs": job_count,
             "upload_concurrency": upload_count,
-            "conversion_available": conversion_profile_available(),
-            "conversion_target": "Bambu P3C · 0.4 mm · 0.20 mm Standard · PLA/PLA+",
+            "conversion_available": conversion_targets["bambu"]["available"],
+            "conversion_target": conversion_targets["bambu"]["profile"],
+            "conversion_targets": conversion_targets,
+            "default_conversion_target": "orca",
         }
 
     @app.get("/api/demo")
     async def demo():
-        return await compute(lambda: read_3mf(demo_3mf()))
+        return await compute(lambda: preview_model(reference_3mf()))
 
     @app.get("/api/demo.3mf")
     def download_demo():
         return Response(
-            demo_3mf(),
+            reference_3mf(),
             media_type="model/3mf",
-            headers={"Content-Disposition": 'attachment; filename="chroma-demo.3mf"'},
+            headers={"Content-Disposition": f'attachment; filename="{REFERENCE_FILENAME}"'},
         )
 
     @app.post("/api/preview")
@@ -220,11 +261,28 @@ def create_app(
         data = await request.body()
         if not data:
             raise HTTPException(400, "Choose a 3MF file to preview")
-        return await compute(read_3mf, data)
+        return await compute(preview_model, data)
 
     @app.post("/api/solve")
     async def solve(body: SolveInput):
         return await compute(_solve, body)
+
+    @app.post("/api/swatches")
+    async def swatches(body: SwatchInput):
+        from .swatches import swatch_bundle
+
+        def build():
+            result = _solve(body)
+            return swatch_bundle(
+                [f.model_dump() for f in body.filaments], result["recipes"],
+                body.targets, target=body.slicer, warnings=result["warnings"],
+                mix_model=result["mix_model"],
+            )
+
+        return Response(
+            await compute(build), media_type="application/zip",
+            headers={"Content-Disposition": 'attachment; filename="chroma-test-swatches.zip"'},
+        )
 
     @app.post("/api/convert")
     async def convert(
@@ -234,7 +292,7 @@ def create_app(
             if len(settings) > 128 * 1024:
                 raise HTTPException(413, "Conversion settings exceed the size limit")
             try:
-                body = SolveInput.model_validate_json(settings)
+                body = ConvertInput.model_validate_json(settings)
             except ValidationError as exc:
                 raise HTTPException(422, "Invalid conversion settings") from exc
             data = await file.read(MAX_UPLOAD + 1)
@@ -244,7 +302,7 @@ def create_app(
             def build():
                 from .writer import convert_3mf
 
-                scene = read_3mf(data)
+                scene = preview_model(data)
                 targets = [target["hex"] for target in scene["targets"]]
                 if body.targets != targets:
                     raise ValueError(
@@ -257,15 +315,23 @@ def create_app(
                     result["recipes"],
                     targets,
                     scene=scene,
+                    target=body.slicer,
                 )
 
             converted = await compute(build)
+            name = (file.filename or "model.3mf").replace("\\", "/").rsplit("/", 1)[-1]
+            stem = name[:-4] if name.lower().endswith(".3mf") else name
+            filename = f"{stem or 'model'}-ss_chroma.3mf"
+            encoded = quote(filename, safe="")
+            disposition = (
+                f'attachment; filename="{filename}"'
+                if encoded == filename
+                else f"attachment; filename*=UTF-8''{encoded}"
+            )
             return Response(
                 converted,
                 media_type="model/3mf",
-                headers={
-                    "Content-Disposition": 'attachment; filename="chroma-converted.3mf"'
-                },
+                headers={"Content-Disposition": disposition},
             )
         finally:
             await file.close()
