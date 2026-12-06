@@ -7,7 +7,12 @@ WORKDIR /app
 COPY pyproject.toml uv.lock README.md LICENSE ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY src/ src/
-RUN uv sync --locked --no-dev --no-editable
+ARG CHROMA_INSTALL_SCANNER=0
+RUN if [ "$CHROMA_INSTALL_SCANNER" = "1" ]; then \
+        uv sync --locked --no-dev --no-editable --extra scanner; \
+    else \
+        uv sync --locked --no-dev --no-editable; \
+    fi
 
 FROM python:3.12-slim-bookworm
 ENV PATH="/app/.venv/bin:$PATH" \
