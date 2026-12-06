@@ -59,6 +59,42 @@ def _label(value: object) -> str | None:
     return None
 
 
+def normalize_inventory_url(url: str) -> str:
+    if not url:
+        return ""
+    try:
+        parsed = httpx.URL(url)
+        if (
+            parsed.scheme not in ("http", "https")
+            or not parsed.host
+            or parsed.userinfo
+            or "?" in url
+            or "#" in url
+            or any(c.isspace() or ord(c) < 32 for c in url)
+            or parsed.path.rstrip("/").endswith("/api/v1/api/v1")
+        ):
+            raise ValueError
+    except (ValueError, httpx.InvalidURL):
+        raise InventoryConfigurationError(
+            "Supply an HTTP(S) Spoolman service URL without credentials, query or fragment."
+        ) from None
+    return str(parsed).rstrip("/").removesuffix("/api/v1")
+
+
+def inventory_field_mapping() -> dict:
+    fields = {
+        (scope, purpose): key
+        for scope in _SCOPES
+        for purpose in _OPTICS
+        if (
+            key := os.environ.get(
+                f"CHROMA_SPOOLMAN_{scope.upper()}_{purpose.upper()}_FIELD"
+            )
+        )
+    }
+    return fields
+
+
 class SpoolmanClient:
     def __init__(
         self,
@@ -75,22 +111,7 @@ class SpoolmanClient:
         if not self.configured:
             return
 
-        try:
-            parsed = httpx.URL(url)
-            if (
-                parsed.scheme not in ("http", "https")
-                or not parsed.host
-                or parsed.userinfo
-                or "?" in url
-                or "#" in url
-                or any(c.isspace() or ord(c) < 32 for c in url)
-            ):
-                raise ValueError
-        except (ValueError, httpx.InvalidURL):
-            raise InventoryConfigurationError(
-                "Supply an HTTP(S) Spoolman service URL without credentials, query or fragment."
-            ) from None
-        base = str(parsed).rstrip("/").removesuffix("/api/v1")
+        base = normalize_inventory_url(url)
         self._namespace = "spoolman:" + hashlib.sha256(base.encode()).hexdigest()[:16]
         if any(
             scope not in _SCOPES
@@ -115,16 +136,7 @@ class SpoolmanClient:
 
     @classmethod
     def from_env(cls, *, transport: httpx.BaseTransport | None = None):
-        fields = {
-            (scope, purpose): key
-            for scope in _SCOPES
-            for purpose in _OPTICS
-            if (
-                key := os.environ.get(
-                    f"CHROMA_SPOOLMAN_{scope.upper()}_{purpose.upper()}_FIELD"
-                )
-            )
-        }
+        fields = inventory_field_mapping()
         return cls(
             os.environ.get("CHROMA_SPOOLMAN_URL"),
             token=os.environ.get("CHROMA_SPOOLMAN_TOKEN"),

@@ -119,10 +119,11 @@ metadata and does not change the mixing prediction.
 
 ## Select spools from Spoolman
 
-In local mode, configure `CHROMA_SPOOLMAN_URL` on the Chroma server. Open a
-palette slot and choose **Choose from Spoolman** to search your physical spools.
-You can use a spool's color or measure that spool with a TD1S. Spoolman access is
-read-only. Approved readings are saved to Chroma’s local ledger.
+In local mode, open **Spoolman**, enter your server URL and any required bearer
+token, then choose **Save settings**. Open a palette slot and choose **Choose from
+Spoolman** to search your physical spools. You can use a spool's color or measure
+that spool with a TD1S. Spoolman access is read-only. Approved readings are saved
+to Chroma's local ledger.
 [Spoolman setup and measurement workflow](docs/inventory.md)
 
 ## TD1S scanner

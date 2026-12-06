@@ -49,6 +49,17 @@ not all block a beta.
 
 ## Candidate checks
 
+Checks after webpage connection settings on December 6, 2026:
+
+- `.venv/bin/pytest -q`: 347 passed with the same three dependency warnings;
+  `.venv/bin/ruff check .`, JavaScript syntax checks and `git diff --check` passed.
+- The inventory browser suite passed with mocked settings, including draft
+  connection tests, saving, token removal, disconnect and late responses.
+- A separate Chrome test used a real local Spoolman service: tested and saved
+  the connection through the webpage, listed inventory and selected a spool.
+  Settings survived both page reload and a Chroma restart. The test changed
+  only local Chroma connection settings; Spoolman requests were read-only.
+
 Checks after the inventory/recipe CLI update on December 6, 2026:
 
 - `.venv/bin/ruff check .` and `.venv/bin/pytest -q`: passed, 329 tests with the

@@ -162,11 +162,20 @@
   </dialog>
   <dialog id="inventory-settings-dialog" aria-labelledby="inventory-settings-heading">
     <div class="dialog-head"><h2 id="inventory-settings-heading">Spoolman settings</h2><button type="button" id="inventory-settings-close" class="button secondary" aria-label="Close Spoolman settings">×</button></div>
-    <div class="dialog-body">
-      <p class="form-help">Chroma reads inventory from the Spoolman connection configured on this server.</p>
+    <form id="inventory-settings-form" class="dialog-body" autocomplete="off">
+      <label for="inventory-url">Spoolman URL</label>
+      <input id="inventory-url" type="url" maxlength="2048" placeholder="https://inventory.example.invalid" aria-describedby="inventory-url-help" spellcheck="false" disabled>
+      <p id="inventory-url-help" class="form-help">Use a URL reachable from the Chroma server. Leave blank to disconnect.</p>
+      <label for="inventory-token">Bearer token (optional)</label>
+      <input id="inventory-token" type="password" maxlength="4096" autocomplete="new-password" aria-describedby="inventory-token-help" disabled>
+      <p id="inventory-token-help" class="form-help"></p>
+      <label id="inventory-clear-token-option" class="checkbox" hidden><input id="inventory-clear-token" type="checkbox" disabled> Clear configured token</label>
       <p id="inventory-connection" class="form-help" role="status"></p>
-      <div class="dialog-actions"><button type="button" id="inventory-test" class="button secondary">Test connection</button></div>
-    </div>
+      <div class="dialog-actions">
+        <button type="button" id="inventory-test" class="button secondary" disabled>Test connection</button>
+        <button type="submit" id="inventory-save" class="button primary" disabled>Save settings</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="inventory-picker" aria-labelledby="inventory-picker-heading">
     <div class="dialog-head"><h2 id="inventory-picker-heading">Choose from Spoolman</h2><button type="button" id="inventory-picker-close" class="button secondary" aria-label="Close Spoolman picker">×</button></div>

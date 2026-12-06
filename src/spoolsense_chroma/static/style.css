@@ -147,6 +147,9 @@ fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 12px 0; pa
 .catalogue-option:hover, .catalogue-option:focus-visible { background: var(--tint); }
 .catalogue-option:focus-visible { outline-offset: -2px; }
 #catalogue-more { margin-top: 8px; }
+#inventory-settings-form label[for] { display: block; }
+#inventory-settings-form .form-help + label { margin-top: 12px; }
+#inventory-connection { overflow-wrap: anywhere; }
 .inventory-results { max-height: min(360px, 45vh); }
 .inventory-results .catalogue-option { align-items: start; padding-block: 8px; }
 .inventory-warning { display: block; margin-top: 4px; color: #9b452f; font-size: .76rem; }

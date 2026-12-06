@@ -57,29 +57,120 @@ async function publicWorkflow(page) {
 }
 
 async function connectionWorkflow(page) {
-  let configured = false;
+  const serverUrl = "https://inventory.example.invalid";
+  const fixtureToken = "fixture-bearer-token";
+  const tests = [];
+  const saves = [];
+  const saveArrived = deferred();
+  const saveDelivery = deferred();
+  let saved = { url: "", auth_configured: false, source: "default" };
   let available = false;
-  await page.route("**/api/inventory/status", (route) => route.fulfill({ json: {
-    configured, available, auth_configured: configured,
-    message: available ? "Inventory access is read-only." : configured ? "Could not reach Spoolman." : "Configure CHROMA_SPOOLMAN_URL on the Chroma host.",
-  } }));
+  await page.route("**/api/inventory/settings/test", (route) => {
+    const draft = route.request().postDataJSON();
+    tests.push(draft);
+    return route.fulfill({ json: {
+      configured: Boolean(draft.url), available,
+      auth_configured: !draft.clear_token && Boolean(draft.token || (draft.url === saved.url && saved.auth_configured)),
+      message: available ? "Connected to Spoolman. Inventory access is read-only." : "Could not reach Spoolman.",
+    } });
+  });
+  await page.route("**/api/inventory/settings", async (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: saved });
+    const draft = route.request().postDataJSON();
+    saves.push(draft);
+    if (saves.length === 1) {
+      saveArrived.resolve();
+      await saveDelivery.promise;
+      return route.fulfill({ status: 503, json: { detail: "Could not write Spoolman settings." } });
+    }
+    saved = {
+      url: draft.url, source: "saved",
+      auth_configured: Boolean(draft.url && !draft.clear_token && (draft.token || (draft.url === saved.url && saved.auth_configured))),
+    };
+    return route.fulfill({ json: {
+      ...saved, message: saved.url ? "Spoolman settings saved. Changes are active now." : "Spoolman disconnected. Settings saved.",
+    } });
+  });
+  let configured = false;
   await page.route("**/api/inventory/spools?*", (route) => route.fulfill({
     status: configured ? 502 : 503,
     json: { detail: configured ? "Could not reach Spoolman." : "Spoolman is not configured." },
   }));
   await page.goto(url);
-  await page.getByRole("button", { name: "Spoolman", exact: true }).click();
+  const settings = page.getByRole("button", { name: "Spoolman", exact: true });
+  const close = page.getByRole("button", { name: "Close Spoolman settings" });
+  const service = page.getByLabel("Spoolman URL");
+  const token = page.getByLabel("Bearer token (optional)", { exact: true });
+  const clear = page.getByLabel("Clear configured token");
+  const test = page.getByRole("button", { name: "Test connection" });
+  const save = page.getByRole("button", { name: "Save settings" });
+  const status = page.locator("#inventory-connection");
+  await settings.click();
   await waitForText(page, "#inventory-connection", "Spoolman is unconfigured.");
-  assert.match(await page.locator("#inventory-connection").textContent(), /CHROMA_SPOOLMAN_URL/);
-  assert.equal(await page.locator("#inventory-settings-dialog input").count(), 0);
-  configured = true;
-  await page.getByRole("button", { name: "Test connection" }).click();
+  assert.deepEqual(tests, []);
+  assert.equal(await service.inputValue(), "");
+  assert.equal(await token.getAttribute("type"), "password");
+  assert.equal(await clear.isVisible(), false);
+  await service.fill(serverUrl);
+  await token.fill(fixtureToken);
+  await test.click();
   await waitForText(page, "#inventory-connection", "Spoolman is offline.");
-  assert.match(await page.locator("#inventory-connection").textContent(), /Could not reach Spoolman/);
+  assert.match(await status.textContent(), /Could not reach Spoolman/);
+  assert.deepEqual(tests, [{ url: serverUrl, token: fixtureToken, clear_token: false }]);
+  assert.deepEqual(saves, []);
+
   available = true;
-  await page.getByRole("button", { name: "Test connection" }).click();
+  await test.click();
+  await waitForText(page, "#inventory-connection", "Connected to Spoolman.");
   await waitForText(page, "#inventory-connection", "Server authentication configured.");
-  await page.getByRole("button", { name: "Close Spoolman settings" }).click();
+  await close.click();
+  await settings.click();
+  await waitForText(page, "#inventory-connection", "Spoolman is unconfigured.");
+  assert.equal(await service.inputValue(), "");
+  assert.equal(await token.inputValue(), "");
+
+  available = false;
+  await service.fill(serverUrl);
+  await token.fill(fixtureToken);
+  await save.click();
+  await saveArrived.promise;
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("#inventory-settings-dialog").isVisible(), true);
+  for (const control of [close, service, token, test, save]) assert.equal(await control.isDisabled(), true);
+  saveDelivery.resolve();
+  await waitForText(page, "#inventory-connection", "Could not write Spoolman settings.");
+  assert.equal(await service.inputValue(), serverUrl);
+  assert.equal(await token.inputValue(), fixtureToken);
+  await save.click();
+  await waitForText(page, "#inventory-connection", "Changes are active now.");
+  assert.deepEqual(saves, Array.from({ length: 2 }, () => ({ url: serverUrl, token: fixtureToken, clear_token: false })));
+  assert.equal(await token.inputValue(), "");
+  assert.equal(await token.getAttribute("placeholder"), "Token configured");
+  assert.equal(await clear.isVisible(), true);
+  assert.doesNotMatch(await page.locator("#inventory-settings-dialog").textContent(), new RegExp(fixtureToken));
+  assert.doesNotMatch(JSON.stringify(await page.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } }))), new RegExp(fixtureToken));
+
+  await page.reload();
+  await settings.click();
+  await waitForText(page, "#inventory-connection", "Using saved Spoolman settings.");
+  assert.equal(await service.inputValue(), serverUrl);
+  assert.equal(await token.inputValue(), "");
+  await test.click();
+  await waitForText(page, "#inventory-connection", "Server authentication configured.");
+  assert.deepEqual(tests.at(-1), { url: serverUrl, token: null, clear_token: false });
+  await token.fill(fixtureToken);
+  await clear.check();
+  assert.equal(await token.isDisabled(), true);
+  await save.click();
+  await waitForText(page, "#inventory-connection", "Changes are active now.");
+  assert.deepEqual(saves.at(-1), { url: serverUrl, token: null, clear_token: true });
+  assert.equal(await token.inputValue(), "");
+  assert.equal(await clear.isVisible(), false);
+  await service.fill("");
+  await save.click();
+  await waitForText(page, "#inventory-connection", "Spoolman disconnected.");
+  assert.deepEqual(saves.at(-1), { url: "", token: null, clear_token: false });
+  await close.click();
 
   await openSlot(page, 1);
   for (const state of [false, true]) {
@@ -89,6 +180,70 @@ async function connectionWorkflow(page) {
     await page.getByRole("button", { name: "Close Spoolman picker" }).click();
     assert.equal(await page.getByLabel("Hex color").inputValue(), "#009BAF");
   }
+}
+
+async function staleSettingsWorkflow(page) {
+  const firstLoadArrived = deferred();
+  const firstLoadDelivery = deferred();
+  const testArrived = deferred();
+  const testDelivery = deferred();
+  const serverUrl = "https://inventory.example.invalid";
+  const draftUrl = "https://draft.example.invalid";
+  const updatedUrl = "https://new-draft.example.invalid";
+  let loads = 0;
+  await page.route("**/api/inventory/settings", async (route) => {
+    if (++loads === 1) {
+      firstLoadArrived.resolve();
+      await firstLoadDelivery.promise;
+      return route.fulfill({ json: { url: "", auth_configured: false, source: "default", message: "Old settings response." } });
+    }
+    return route.fulfill({ json: { url: serverUrl, auth_configured: true, source: "environment" } });
+  });
+  await page.route("**/api/inventory/settings/test", async (route) => {
+    const { url } = route.request().postDataJSON();
+    if (url === draftUrl) {
+      testArrived.resolve();
+      await testDelivery.promise;
+    }
+    return route.fulfill({ json: {
+      configured: true, available: true, auth_configured: false, message: url === draftUrl ? "Old test response." : "Current test response.",
+    } });
+  });
+  await page.goto(url);
+  const settings = page.getByRole("button", { name: "Spoolman", exact: true });
+  const service = page.getByLabel("Spoolman URL");
+  const test = page.getByRole("button", { name: "Test connection" });
+  const status = page.locator("#inventory-connection");
+  await settings.click();
+  await firstLoadArrived.promise;
+  assert.equal(await service.isDisabled(), true);
+  await page.keyboard.press("Escape");
+  await settings.click();
+  await waitForText(page, "#inventory-connection", "Using Spoolman settings from the server environment.");
+  assert.equal(await service.inputValue(), serverUrl);
+  await service.fill(draftUrl);
+  const [oldLoad] = await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith("/api/inventory/settings")),
+    Promise.resolve().then(firstLoadDelivery.resolve),
+  ]);
+  await oldLoad.finished();
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  assert.equal(await service.inputValue(), draftUrl);
+  assert.equal(await status.textContent(), "");
+  await test.click();
+  await testArrived.promise;
+  assert.equal(await test.isDisabled(), true);
+  await service.fill(updatedUrl);
+  await test.click();
+  await waitForText(page, "#inventory-connection", "Current test response.");
+  const [oldTest] = await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith("/api/inventory/settings/test")),
+    Promise.resolve().then(testDelivery.resolve),
+  ]);
+  await oldTest.finished();
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  assert.equal(await service.inputValue(), updatedUrl);
+  assert.equal(await status.textContent(), "Current test response.");
 }
 
 async function selectionWorkflow(page) {
@@ -281,7 +436,7 @@ async function scannerWorkflow(page) {
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMA_BROWSER_EXECUTABLE });
   try {
-    for (const workflow of [publicWorkflow, connectionWorkflow, selectionWorkflow, staleWorkflow, scannerWorkflow]) {
+    for (const workflow of [publicWorkflow, connectionWorkflow, staleSettingsWorkflow, selectionWorkflow, staleWorkflow, scannerWorkflow]) {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));

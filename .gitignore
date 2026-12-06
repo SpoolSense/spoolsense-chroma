@@ -17,3 +17,5 @@ htmlcov/
 .DS_Store
 /data/
 /profiles/
+*.inventory-settings.json
+*.inventory-settings.json.*.tmp

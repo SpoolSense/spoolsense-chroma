@@ -1,42 +1,127 @@
 """Private, read-only inventory lookup with local optical measurement precedence."""
 
 from pathlib import Path
+from threading import RLock
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
-from .inventory import InventoryError, SpoolmanClient
+from .inventory import InventoryError, SpoolmanClient, inventory_field_mapping
+from .inventory_settings import (
+    ConnectionSettings,
+    InventorySettingsStore,
+    SettingsInput,
+)
 from .measurements import MeasurementStore
 from .storage import ColorStore
 
 
 class InventoryAccess:
     def __init__(
-        self, db_path: Path, *, public=False, client: SpoolmanClient | None = None
+        self,
+        db_path: Path,
+        *,
+        public=False,
+        client: SpoolmanClient | None = None,
+        client_factory=None,
     ):
         self.db_path = db_path
         self.public = public
         self.client = None
         self.configuration_error = None
+        self.lock = RLock()
+        self.store = InventorySettingsStore(db_path)
+        self.settings = ConnectionSettings()
+        self.source = "default"
+        self.client_factory = client_factory or SpoolmanClient
         if not public:
             try:
+                self.settings, self.source = self.store.load()
                 self.client = (
-                    client if client is not None else SpoolmanClient.from_env()
+                    client if client is not None else self.make_client(self.settings)
                 )
             except InventoryError as exc:
                 self.configuration_error = str(exc)
 
-    def close(self):
-        if self.client is not None:
-            self.client.close()
+    def make_client(self, settings):
+        return self.client_factory(
+            settings.url, token=settings.token, fields=inventory_field_mapping()
+        )
 
-    def enabled(self):
+    def close(self):
+        with self.lock:
+            if self.client is not None:
+                self.client.close()
+
+    def private(self):
         if self.public:
             raise HTTPException(403, "Inventory access is disabled on public sites")
+
+    def enabled(self):
+        self.private()
         if self.configuration_error:
             raise HTTPException(503, self.configuration_error)
         if self.client is None:
             raise HTTPException(503, "Spoolman is not configured")
         return self.client
+
+    def invoke(self, name, *args, **kwargs):
+        with self.lock:
+            return self.call(getattr(self.enabled(), name), *args, **kwargs)
+
+    def settings_snapshot(self):
+        self.private()
+        with self.lock:
+            return {
+                "url": self.settings.url if not self.configuration_error else "",
+                "auth_configured": bool(self.settings.token)
+                if not self.configuration_error
+                else False,
+                "source": self.source,
+                "message": self.configuration_error or "",
+            }
+
+    def update_settings(self, body, *, save):
+        self.private()
+        with self.lock:
+            settings = self.call(self.settings.draft, body)
+            candidate = self.call(self.make_client, settings)
+            try:
+                if not save:
+                    try:
+                        result = self.call(candidate.status)
+                    except HTTPException as exc:
+                        return {
+                            "configured": candidate.configured,
+                            "available": False,
+                            "auth_configured": candidate.auth_configured,
+                            "message": exc.detail,
+                        }
+                    return {
+                        **result,
+                        "message": "Connected to Spoolman. These settings have not been saved."
+                        if result["available"]
+                        else "Enter the URL of your Spoolman server.",
+                    }
+                self.call(self.store.save, settings)
+                previous = self.client
+                self.client = candidate
+                candidate = None
+                self.settings = settings
+                self.source = "saved"
+                self.configuration_error = None
+                if previous is not None:
+                    previous.close()
+                return {
+                    **self.settings_snapshot(),
+                    "message": "Spoolman settings saved. Changes are active now."
+                    if settings.url
+                    else "Spoolman disconnected. Settings saved.",
+                }
+            finally:
+                if candidate is not None:
+                    candidate.close()
 
     @staticmethod
     def call(method, *args, **kwargs):
@@ -96,33 +181,59 @@ class InventoryAccess:
             return [self._decorate(spool, ledger) for spool in spools]
 
     def get_spool(self, spool_id):
-        spool = self.call(self.enabled().get_spool, spool_id)
+        spool = self.invoke("get_spool", spool_id)
         return self.decorate([spool])[0]
 
     def router(self):
         router = APIRouter(prefix="/api/inventory")
 
+        @router.get("/settings")
+        def settings():
+            return self.settings_snapshot()
+
+        async def settings_body(request):
+            self.private()
+            try:
+                return SettingsInput.model_validate(await request.json())
+            except (ValueError, ValidationError, RecursionError):
+                # Never echo credentials or validation inputs to the response.
+                raise HTTPException(
+                    400,
+                    "Invalid connection settings. Supply a URL and an optional token.",
+                ) from None
+
+        @router.post("/settings/test")
+        async def test_settings(request: Request):
+            body = await settings_body(request)
+            return await run_in_threadpool(self.update_settings, body, save=False)
+
+        @router.post("/settings")
+        async def save_settings(request: Request):
+            body = await settings_body(request)
+            return await run_in_threadpool(self.update_settings, body, save=True)
+
         @router.get("/status")
         def status():
             if self.public:
                 raise HTTPException(403, "Inventory access is disabled on public sites")
-            try:
-                result = self.call(self.enabled().status)
-            except HTTPException as exc:
+            with self.lock:
+                try:
+                    result = self.invoke("status")
+                except HTTPException as exc:
+                    return {
+                        "configured": self.client.configured if self.client else True,
+                        "available": False,
+                        "auth_configured": self.client.auth_configured
+                        if self.client
+                        else False,
+                        "message": exc.detail,
+                    }
                 return {
-                    "configured": self.client.configured if self.client else True,
-                    "available": False,
-                    "auth_configured": self.client.auth_configured
-                    if self.client
-                    else False,
-                    "message": exc.detail,
+                    **result,
+                    "message": "Connected to Spoolman. Inventory access is read-only."
+                    if result["available"]
+                    else "Open Spoolman settings, enter your server URL and save.",
                 }
-            return {
-                **result,
-                "message": "Connected to Spoolman. Inventory access is read-only."
-                if result["available"]
-                else "Configure CHROMA_SPOOLMAN_URL on the Chroma host, then restart. Optional proxy authentication uses CHROMA_SPOOLMAN_TOKEN.",
-            }
 
         @router.get("/spools")
         def search(
@@ -132,8 +243,8 @@ class InventoryAccess:
             limit: int = Query(default=25, ge=1, le=100),
             offset: int = Query(default=0, ge=0, le=100000),
         ):
-            result = self.call(
-                self.enabled().search,
+            result = self.invoke(
+                "search",
                 q=q,
                 brand=brand,
                 material=material,

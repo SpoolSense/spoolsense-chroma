@@ -7,23 +7,36 @@ disabled in public mode.
 
 ## Connect Spoolman
 
-Set `CHROMA_SPOOLMAN_URL` to the Spoolman service URL on the machine running
-Chroma and restart Chroma. Use a URL reachable from that machine or container.
-The URL may end in `/api/v1`.
+1. Open **Spoolman** in the workbench. Enter the **Spoolman URL** reachable from
+   the Chroma server or container, for example `https://inventory.example.invalid`.
+   The URL may end in `/api/v1`.
+2. If your reverse proxy requires bearer authentication, enter the credential
+   in **Bearer token (optional)**. The dialog shows whether a token is configured
+   and leaves the password field blank. A blank field keeps the configured token
+   for the same URL. To remove it, select **Clear configured token**. Changing the
+   URL clears the previous token unless you enter a replacement token.
+3. Choose **Test connection** to check the draft. Chroma checks Spoolman's health
+   and whether it can list spools. The test leaves the active settings in place.
+4. Choose **Save settings** to apply the draft immediately. You can save while
+   Spoolman is offline. To disconnect, clear the URL and save. The disconnection
+   persists across restarts.
 
-```sh
-CHROMA_SPOOLMAN_URL=https://inventory.example.invalid uv run spoolsense-chroma
-```
+### Settings storage
 
-If a reverse proxy requires a bearer token, set `CHROMA_SPOOLMAN_TOKEN` in the
-Chroma service environment. Chroma sends it from the server and keeps it out of
-the browser. To use the supplied Docker Compose stack, pass these settings to the
-`web` service's environment with a local Compose override.
+The connection is shared across the Chroma instance. Use local mode with
+trusted operators. The default CLI and Compose deployments use one server
+process, which applies saved changes without a restart.
 
-Open **Spoolman** in the workbench and choose **Test connection**. The check
-reads Spoolman's health and one inventory page, so it also checks whether the
-server can list spools. Use the reported message to check the configured URL,
-network connection or proxy credentials.
+Chroma saves the URL and optional token beside `CHROMA_DB` in a JSON file named
+after the database file, for example `data/colors.sqlite3.inventory-settings.json`.
+On POSIX systems only the file owner has read and write permissions (`0600`).
+Git ignores the settings file. In the supplied Compose stack it stays in the
+same data volume as the database.
+
+Set `CHROMA_SPOOLMAN_URL` and optional `CHROMA_SPOOLMAN_TOKEN` in the service
+environment to provide defaults. Saved settings take precedence, including a
+saved disconnection. For Compose, pass environment defaults and any optical
+field mappings to the `web` service using a local override.
 
 ## Select and measure a spool
 
@@ -55,7 +68,7 @@ supplies its own color and transmission distance (TD). Without a local reading,
 Chroma can use mapped Spoolman TD with the selected hex. The current model
 carries TD in millimeters as metadata.
 
-Optional settings map existing Spoolman custom fields for reads.
+Optional server environment settings map existing Spoolman custom fields for reads.
 
 | Environment variable | Matching Spoolman field |
 | --- | --- |

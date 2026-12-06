@@ -569,37 +569,147 @@ catalogueDatabase.addEventListener("change", () => {
 });
 
 const inventorySettings = byId("inventory-settings-dialog");
+const inventorySettingsForm = byId("inventory-settings-form");
+const inventorySettingsClose = byId("inventory-settings-close");
+const inventoryUrl = byId("inventory-url");
+const inventoryToken = byId("inventory-token");
+const inventoryClearToken = byId("inventory-clear-token");
 const inventoryTest = byId("inventory-test");
+const inventorySave = byId("inventory-save");
+const inventorySettingsPath = "/api/inventory/settings";
+let inventorySettingsSession;
+
+function showInventoryConnection(message, error = false) {
+  const status = byId("inventory-connection");
+  status.textContent = message;
+  status.classList.toggle("form-error", error);
+}
+
+function updateInventorySettingsControls(session) {
+  const saving = session.pending?.save === true;
+  const locked = !session.ready || saving;
+  inventoryUrl.disabled = locked;
+  inventoryToken.disabled = locked || inventoryClearToken.checked;
+  inventoryClearToken.disabled = locked;
+  inventoryTest.disabled = inventorySave.disabled = locked || Boolean(session.pending);
+  inventorySettingsClose.disabled = saving;
+}
+
+function fillInventorySettings({ url, auth_configured: authConfigured }) {
+  inventoryUrl.value = url;
+  inventoryToken.value = "";
+  inventoryToken.placeholder = authConfigured ? "Token configured" : "";
+  inventoryClearToken.checked = false;
+  byId("inventory-clear-token-option").hidden = !authConfigured;
+  byId("inventory-token-help").textContent = authConfigured
+    ? "Leave blank to keep the token for the same server. Enter a replacement to use a token with a different server."
+    : "Enter a token if your Spoolman server requires bearer authentication.";
+}
+
+async function openInventorySettings() {
+  if (inventorySettings.open) return;
+  const session = { ready: false, pending: null };
+  inventorySettingsSession = session;
+  fillInventorySettings({ url: "", auth_configured: false });
+  updateInventorySettingsControls(session);
+  showInventoryConnection("Loading Spoolman settings…");
+  inventorySettings.showModal();
+  const current = () => inventorySettings.open && session === inventorySettingsSession;
+  try {
+    const settings = await request(inventorySettingsPath, { cache: "no-store" });
+    if (!current()) return;
+    fillInventorySettings(settings);
+    session.ready = true;
+    const summary = !settings.url ? "Spoolman is unconfigured." : settings.source === "environment"
+      ? "Using Spoolman settings from the server environment." : "Using saved Spoolman settings.";
+    showInventoryConnection(settings.message || summary);
+  } catch (error) {
+    if (current()) showInventoryConnection(`Could not load Spoolman settings. ${error.message}`, true);
+  } finally {
+    if (current()) {
+      updateInventorySettingsControls(session);
+      if (session.ready && document.activeElement === inventorySettingsClose) inventoryUrl.focus();
+    }
+  }
+}
+
+async function submitInventorySettings(save) {
+  const session = inventorySettingsSession;
+  if (!inventorySettings.open || !session?.ready || session.pending || !inventorySettingsForm.reportValidity()) return;
+  const clearToken = inventoryClearToken.checked;
+  const draft = {
+    url: inventoryUrl.value.trim(),
+    token: clearToken ? null : inventoryToken.value || null,
+    clear_token: clearToken,
+  };
+  const pending = { save };
+  session.pending = pending;
+  const current = () => inventorySettings.open && session === inventorySettingsSession && session.pending === pending;
+  const action = save ? inventorySave : inventoryTest;
+  const hadFocus = document.activeElement === action;
+  updateInventorySettingsControls(session);
+  showInventoryConnection(save ? "Saving Spoolman settings…" : "Checking Spoolman connection…");
+  try {
+    const result = await request(save ? inventorySettingsPath : `${inventorySettingsPath}/test`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify(draft),
+    });
+    if (!current()) return;
+    if (save) {
+      fillInventorySettings(result);
+      showInventoryConnection(result.message || (result.url ? "Spoolman settings saved." : "Spoolman disconnected."));
+    } else {
+      const { configured, available, auth_configured: authConfigured, message } = result;
+      const summary = configured ? "Spoolman is offline." : "Spoolman is unconfigured.";
+      const auth = authConfigured ? "Server authentication configured." : "";
+      const details = available ? [message || "Connected to Spoolman.", auth] : [summary, message, auth];
+      showInventoryConnection(details.filter(Boolean).join(" "), !available);
+    }
+  } catch (error) {
+    if (!current()) return;
+    const operation = save ? "save Spoolman settings" : "check Spoolman connection";
+    showInventoryConnection(`Could not ${operation}. ${error.message}`, true);
+  } finally {
+    if (current()) {
+      session.pending = null;
+      updateInventorySettingsControls(session);
+      if (hadFocus && document.activeElement === document.body) action.focus();
+    }
+  }
+}
+
+byId("inventory-settings").addEventListener("click", openInventorySettings);
+inventorySettingsClose.addEventListener("click", () => {
+  if (!inventorySettingsSession?.pending?.save) inventorySettings.close();
+});
+inventorySettings.addEventListener("cancel", (event) => {
+  if (inventorySettingsSession?.pending?.save) event.preventDefault();
+});
+inventorySettings.addEventListener("close", () => {
+  if (inventorySettings.open) return;
+  inventorySettingsSession = undefined;
+  inventorySettingsForm.reset();
+});
+inventorySettingsForm.addEventListener("input", () => {
+  const session = inventorySettingsSession;
+  if (!session?.ready || session.pending?.save) return;
+  session.pending = null;
+  updateInventorySettingsControls(session);
+  showInventoryConnection("");
+});
+inventorySettingsForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  submitInventorySettings(true);
+});
+inventoryTest.addEventListener("click", () => submitInventorySettings(false));
+
 const inventoryPicker = byId("inventory-picker");
 const inventoryInputs = [byId("inventory-search"), byId("inventory-brand"), byId("inventory-material")];
 const inventoryResults = byId("inventory-results");
 const inventoryMore = byId("inventory-more");
-let inventoryConnectionRequest = 0;
 let inventorySession;
-
-async function testInventoryConnection() {
-  const generation = ++inventoryConnectionRequest;
-  const current = () => generation === inventoryConnectionRequest && inventorySettings.open;
-  const status = byId("inventory-connection");
-  inventoryTest.disabled = true;
-  status.classList.remove("form-error");
-  status.textContent = "Checking Spoolman connection…";
-  try {
-    const { configured, available, auth_configured: authConfigured, message } = await request("/api/inventory/status", { cache: "no-store" });
-    if (!current()) return;
-    const summary = configured ? "Spoolman is offline." : "Spoolman is unconfigured.";
-    const auth = authConfigured ? "Server authentication configured." : "";
-    const details = available ? [message || "Connected to Spoolman.", auth] : [summary, message, auth];
-    status.textContent = details.filter(Boolean).join(" ");
-    status.classList.toggle("form-error", !available);
-  } catch (error) {
-    if (!current()) return;
-    status.textContent = `Could not check Spoolman connection. ${error.message}`;
-    status.classList.add("form-error");
-  } finally {
-    if (current()) inventoryTest.disabled = false;
-  }
-}
 
 function inventoryDetails(spool) {
   const details = document.createDocumentFragment();
@@ -713,12 +823,6 @@ function resetInventoryResults(session) {
   byId("inventory-selection").textContent = "";
 }
 
-byId("inventory-settings").addEventListener("click", () => {
-  inventorySettings.showModal();
-  testInventoryConnection();
-});
-byId("inventory-settings-close").addEventListener("click", () => inventorySettings.close());
-inventoryTest.addEventListener("click", testInventoryConnection);
 byId("choose-inventory").addEventListener("click", () => {
   const session = { revision: editorRevision, slot: editSlot, offset: 0, searchRequest: 0, selectionRequest: 0 };
   inventorySession = session;
