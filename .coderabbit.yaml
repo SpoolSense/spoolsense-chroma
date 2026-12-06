@@ -1,0 +1,35 @@
+language: "en-US"
+
+reviews:
+  profile: "assertive"
+  request_changes_workflow: true
+  high_level_summary: true
+  poem: false
+  review_status: true
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - ".*"
+
+  path_filters:
+    - "!uv.lock"
+    - "!dist/**"
+
+  instructions: |
+    Python 3.12 package (src/spoolsense_chroma) that converts multicolor 3MF projects
+    to plain or mixed filaments. FastAPI web workbench plus a CLI. Managed with uv;
+    CI runs `uv sync --locked --extra scanner`, `ruff check .` and `pytest`.
+
+    ## Project-specific rules
+
+    - Uploaded models are processed and discarded after the response: flag any code
+      that stores uploads, keeps them after the request, or creates download links to them
+    - Vendored third-party code keeps its license file next to it
+      (e.g. biqu-td1s-LICENSE.txt, prusa-fdm-mixer-LICENSE.txt, rahb-filament-mixer-LICENSE.txt);
+      flag vendored code added without one
+    - The TD1S scanner support is an optional extra (`scanner`): core code must work without it installed
+    - Spoolman access is optional: code must work with no Spoolman configured
+    - New behavior needs tests under tests/
+    - No hardcoded credentials, hosts or personal paths
+    - PRs must target the dev branch, not main
