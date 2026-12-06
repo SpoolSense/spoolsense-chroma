@@ -20,6 +20,9 @@ dependencies = [
     "uvicorn",
 ]
 
+[project.optional-dependencies]
+scanner = ["biqu-td1s==1.0.0", "pyserial==3.5"]
+
 [dependency-groups]
 dev = [
     "pytest",

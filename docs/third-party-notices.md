@@ -11,6 +11,11 @@ See [prediction research](color-prediction.md) for the pinned source and the
 difference between the optical baseline and the optional Prusa correction.
 No Mixbox code or trained polynomial pigment model is bundled.
 
+The optional scanner extra pins MIT-licensed [biqu-td1s 1.0.0](https://github.com/j-mak/biqu-td1s)
+and BSD-licensed pyserial 3.5. The upstream TD1S MIT notice is included in
+`src/spoolsense_chroma/biqu-td1s-LICENSE.txt`; installed dependencies retain their
+own notices. See [scanner setup](scanner.md) for protocol and verification limits.
+
 Open Filament Database's MIT notice is preserved in
 `docs/open-filament-database-LICENSE.txt` and the served static assets. The app
 also credits filamentcolors.xyz in the catalogue picker and README. Catalogue

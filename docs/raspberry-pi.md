@@ -44,6 +44,13 @@ applies the color settings to their own printer configuration. No Orca profile
 volume or environment variable is required. See [Orca export](orca-export.md)
 for the import workflow and validation limits.
 
+## TD1S scanner
+
+Use the [native scanner setup](scanner.md) for initial USB testing. The default
+image and Compose configuration do not install scanner dependencies or map USB
+devices. Linux permissions, device mapping and hotplug require separate hardware
+checks; the scanner guide describes these limits.
+
 ## Verification and resource limits
 
 The ARM64 image was built and run in a local Linux virtual machine with a 1 GiB

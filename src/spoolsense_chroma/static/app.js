@@ -51,7 +51,11 @@ function swatch(hex, tag = "span") {
 
 async function request(path, options) {
   const response = await fetch(path, options);
-  if (!response.ok) throw new Error(await responseError(response));
+  if (!response.ok) {
+    const error = new Error(await responseError(response));
+    error.status = response.status;
+    throw error;
+  }
   return response.json();
 }
 
@@ -313,6 +317,7 @@ const labInputs = [byId("lab-l"), byId("lab-a"), byId("lab-b")];
 const applyButton = byId("apply-filament");
 const cataloguePreference = "chroma.catalogue-source";
 let catalogues = {};
+let editorRevision = 0;
 
 function updateCatalogueCredit() {
   const source = catalogues[catalogueDatabase.value];
@@ -343,6 +348,8 @@ function updateEditorColorSource(message = "") {
 }
 
 function openEditor(slot) {
+  if (scannerDialog.open) closeScanner();
+  ++editorRevision;
   editSlot = slot;
   form.reset();
   const filament = palette.find((entry) => entry.slot === slot);
@@ -495,7 +502,7 @@ form.addEventListener("submit", async (event) => {
   }
   const slot = editSlot;
   if (byId("save-catalogue").checked) {
-    const busyButtons = [applyButton, byId("close-dialog"), byId("remove-slot")];
+    const busyButtons = [applyButton, byId("close-dialog"), byId("remove-slot"), byId("measure-filament")];
     busyButtons.forEach((button) => { button.disabled = true; });
     try {
       const query = new URLSearchParams({ source: catalogueDatabase.value });
@@ -508,14 +515,15 @@ form.addEventListener("submit", async (event) => {
     }
   }
   const previous = palette.find((entry) => entry.slot === slot);
-  const { synthetic, source } = editorColor;
-  const updated = { ...filament, slot, synthetic, source, optional: previous ? previous.optional : "extra" };
+  const { synthetic, source, scannerSpoolLabel } = editorColor;
+  const updated = { ...filament, slot, synthetic, source, scannerSpoolLabel, optional: previous ? previous.optional : "extra" };
   updatePalette(previous ? palette.map((entry) => entry.slot === slot ? updated : entry) : [...palette, updated]);
   editor.close();
   byId("palette-slots").children[slot - 1]?.focus();
 });
 editor.addEventListener("cancel", (event) => { if (applyButton.disabled) event.preventDefault(); });
 editor.addEventListener("close", () => {
+  if (!editor.open && scannerDialog.open) closeScanner();
   ++catalogueRequest;
   ++catalogueStatusRequest;
   clearTimeout(catalogueTimer);
@@ -548,6 +556,278 @@ catalogueDatabase.addEventListener("change", () => {
   searchCatalogue();
   refreshCatalogueStatus();
 });
+
+const hardwareDialog = byId("hardware-dialog");
+const scannerDialog = byId("scanner-dialog");
+const scannerForm = byId("scanner-form");
+const scannerSpool = byId("scanner-spool");
+const scannerDevice = byId("scanner-device");
+const scannerRefresh = byId("scanner-refresh");
+const scannerStart = byId("scanner-start");
+const scannerSave = byId("scanner-save");
+let scannerDiscovery = 0;
+let scannerDeviceId = "";
+let scannerSession;
+
+async function discoverScanners(prefix) {
+  const generation = ++scannerDiscovery;
+  const dialog = byId(`${prefix}-dialog`);
+  const select = byId(`${prefix}-device`);
+  const refresh = byId(`${prefix}-refresh`);
+  const status = byId(`${prefix}-status`);
+  const current = () => generation === scannerDiscovery && dialog.open;
+  const placeholder = element("option", "", "Select a scanner");
+  placeholder.value = "";
+  select.replaceChildren(placeholder);
+  select.disabled = true;
+  refresh.disabled = true;
+  refresh.dataset.loading = "true";
+  status.textContent = "Looking for scanners…";
+  if (prefix === "scanner") scannerStart.disabled = true;
+  try {
+    const { available, devices, simulated, message } = await request("/api/scanner", { cache: "no-store" });
+    if (!current()) return;
+    if (available) {
+      for (const device of devices) {
+        const option = element("option", "", device.label);
+        option.value = device.id;
+        select.append(option);
+      }
+    }
+    if (devices.some(({ id }) => id === scannerDeviceId)) select.value = scannerDeviceId;
+    else if (select.options.length === 2) select.selectedIndex = 1;
+    select.disabled = select.options.length < 2;
+    scannerDeviceId = select.value;
+    const connection = select.disabled ? (message || "No TD1S scanner detected.") : "TD1S scanner detected.";
+    status.textContent = simulated ? `${connection} Simulation uses sample readings.` : connection;
+  } catch (error) {
+    if (current()) status.textContent = error.message;
+  } finally {
+    if (current()) {
+      delete refresh.dataset.loading;
+      refresh.disabled = false;
+      if (prefix === "scanner") renderScanner(scannerSession);
+    }
+  }
+}
+
+function scannerSessionIsCurrent(session) {
+  return session && scannerSession === session && scannerDialog.open && editor.open && session.revision === editorRevision && session.slot === editSlot;
+}
+
+function scannerColor(hex) {
+  return /^#[0-9a-f]{6}$/i.test(hex) ? [swatch(hex), element("span", "hex", hex)] : [element("span", "", "No hex color")];
+}
+
+function renderScanner(session) {
+  const capture = session.capture?.snapshot;
+  const running = capture?.state === "running";
+  const result = capture?.state === "complete" ? capture.result : null;
+  const canSave = result?.stability === "stable";
+  const busy = Boolean(session.pending);
+  scannerSpool.disabled = busy || running || Boolean(result);
+  scannerDevice.disabled = scannerSpool.disabled || scannerDevice.options.length < 2;
+  scannerRefresh.disabled = scannerSpool.disabled || Boolean(scannerRefresh.dataset.loading);
+  byId("scanner-close").disabled = session.pending === "saving";
+  byId("scanner-cancel").hidden = !running;
+  byId("scanner-cancel").disabled = busy;
+  scannerStart.hidden = running;
+  scannerStart.disabled = busy || !scannerDevice.value || !scannerSpool.value.trim();
+  scannerStart.textContent = session.capture ? "Rescan" : "Start capture";
+  scannerStart.classList.toggle("secondary", canSave);
+  scannerStart.classList.toggle("primary", !canSave);
+  scannerSave.hidden = !canSave;
+  scannerSave.disabled = busy;
+
+  byId("scanner-progress").hidden = !running;
+  if (running) {
+    byId("scanner-samples").max = capture.target_count;
+    byId("scanner-samples").value = capture.sample_count;
+    byId("scanner-sample-count").textContent = `${capture.sample_count} / ${capture.target_count}`;
+  }
+  byId("scanner-review").hidden = !result;
+  if (result) {
+    byId("scanner-captured-color").replaceChildren(...scannerColor(result.hex));
+    byId("scanner-td").textContent = Number.isFinite(result.td_mm) ? `${result.td_mm} mm` : "Unavailable";
+    byId("scanner-lab").textContent = result.lab?.map((value) => value.toFixed(2)).join(", ") ?? "Unavailable";
+    byId("scanner-source").textContent = capture.simulated ? "Simulated TD1S reading" : "TD1S raw filament";
+    byId("scanner-scope").textContent = capture.scope_id;
+    byId("scanner-review-samples").textContent = result.sample_count;
+    byId("scanner-review-help").textContent = canSave
+      ? "Saving records this reading and loads the color into the editor. Select Use filament there to update the palette."
+      : "This reading was unstable. Reposition the filament and rescan.";
+  }
+  const pendingMessages = { starting: "Starting capture…", cancelling: "Cancelling capture…", saving: "Saving measurement…" };
+  const status = byId("scanner-capture-status");
+  const message = session.error || pendingMessages[session.pending] || capture?.message || "";
+  if (status.textContent !== message) status.textContent = message;
+  status.classList.toggle("form-error", Boolean(session.error) || ["timeout", "error"].includes(capture?.state));
+}
+
+function captureRequest(capture, action = "", keepalive = false) {
+  return request(`/api/scanner/captures/${encodeURIComponent(capture.snapshot.id)}${action}`, {
+    method: action ? "POST" : "GET",
+    headers: { "X-Chroma-Scanner-Token": capture.token },
+    cache: "no-store",
+    keepalive,
+  });
+}
+
+function clearScannerPoll(session) {
+  clearTimeout(session.pollTimer);
+  ++session.pollGeneration;
+}
+
+function pollScanner(session, delay = 300) {
+  const capture = session.capture;
+  if (capture?.snapshot.state !== "running") return;
+  const generation = session.pollGeneration;
+  const current = () => scannerSessionIsCurrent(session) && session.pollGeneration === generation;
+  session.pollTimer = setTimeout(async () => {
+    if (!current()) return;
+    let nextDelay = 300;
+    try {
+      const snapshot = await captureRequest(capture);
+      if (!current()) return;
+      capture.snapshot = snapshot;
+      session.error = "";
+    } catch (error) {
+      if (!current()) return;
+      session.error = `Could not check capture status. ${error.message}`;
+      if ([403, 404].includes(error.status)) capture.snapshot = { ...capture.snapshot, state: "error" };
+      nextDelay = 1000;
+    }
+    renderScanner(session);
+    pollScanner(session, nextDelay);
+  }, delay);
+}
+
+function cancelDetachedScanner(capture) {
+  if (capture?.snapshot.state === "running") {
+    captureRequest(capture, "/cancel", true).catch(() => { /* The server expires abandoned captures. */ });
+  }
+}
+
+function abandonScannerSession() {
+  const session = scannerSession;
+  if (!session) return;
+  scannerSession = undefined;
+  clearScannerPoll(session);
+  cancelDetachedScanner(session.capture);
+}
+
+function closeScanner() {
+  abandonScannerSession();
+  scannerDialog.close();
+}
+
+byId("hardware-settings").addEventListener("click", () => {
+  hardwareDialog.showModal();
+  discoverScanners("hardware");
+});
+byId("hardware-close").addEventListener("click", () => hardwareDialog.close());
+for (const prefix of ["hardware", "scanner"]) {
+  byId(`${prefix}-refresh`).addEventListener("click", () => discoverScanners(prefix));
+  byId(`${prefix}-device`).addEventListener("change", (event) => {
+    scannerDeviceId = event.target.value;
+    if (prefix === "scanner") renderScanner(scannerSession);
+  });
+}
+
+byId("measure-filament").addEventListener("click", () => {
+  const filament = {
+    name: byId("filament-name").value,
+    manufacturer: byId("filament-brand").value,
+    material: byId("filament-material").value,
+  };
+  scannerSession = { slot: editSlot, revision: editorRevision, filament, pollGeneration: 0 };
+  scannerSpool.value = editorColor.scannerSpoolLabel ?? "";
+  byId("scanner-context").textContent = [`Slot ${editSlot}`, filament.name || "Unnamed filament", filament.manufacturer, filament.material].filter(Boolean).join(" · ");
+  byId("scanner-current-color").replaceChildren(...scannerColor(hexInput.value));
+  renderScanner(scannerSession);
+  scannerDialog.showModal();
+  discoverScanners("scanner");
+});
+scannerSpool.addEventListener("input", () => renderScanner(scannerSession));
+
+scannerForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const session = scannerSession;
+  if (!session || scannerStart.disabled || scannerStart.hidden) return;
+  session.spoolLabel = scannerSpool.value.trim();
+  session.pending = "starting";
+  session.capture = undefined;
+  session.error = "";
+  renderScanner(session);
+  try {
+    const snapshot = await postJSON("/api/scanner/captures", { device_id: scannerDevice.value, scope_id: `local:${session.spoolLabel}` });
+    const capture = { token: snapshot.token, snapshot };
+    if (!scannerSessionIsCurrent(session)) {
+      cancelDetachedScanner(capture);
+      return;
+    }
+    session.capture = capture;
+    pollScanner(session);
+  } catch (error) {
+    session.error = error.message;
+  } finally {
+    session.pending = "";
+    if (scannerSessionIsCurrent(session)) renderScanner(session);
+  }
+});
+
+byId("scanner-cancel").addEventListener("click", async () => {
+  const session = scannerSession;
+  if (!scannerSessionIsCurrent(session) || session.pending || session.capture?.snapshot.state !== "running") return;
+  const capture = session.capture;
+  session.pending = "cancelling";
+  session.error = "";
+  clearScannerPoll(session);
+  renderScanner(session);
+  try {
+    capture.snapshot = await captureRequest(capture, "/cancel");
+  } catch (error) {
+    session.error = error.message;
+  } finally {
+    session.pending = "";
+    if (scannerSessionIsCurrent(session)) {
+      renderScanner(session);
+      pollScanner(session);
+    }
+  }
+});
+
+scannerSave.addEventListener("click", async () => {
+  const session = scannerSession;
+  if (!scannerSessionIsCurrent(session) || scannerSave.disabled || scannerSave.hidden) return;
+  const capture = session.capture;
+  session.pending = "saving";
+  session.error = "";
+  renderScanner(session);
+  try {
+    const { palette_values: values } = await captureRequest(capture, "/save");
+    if (!scannerSessionIsCurrent(session)) return;
+    const source = capture.snapshot.simulated ? "Simulated TD1S measurement" : "TD1S measurement";
+    fillEditor({ ...session.filament, ...values, source, scannerSpoolLabel: session.spoolLabel });
+    byId("save-catalogue").checked = false;
+    updateEditorColorSource("Measurement saved. Use filament to update the palette. ");
+    closeScanner();
+    applyButton.focus();
+  } catch (error) {
+    session.error = error.message;
+  } finally {
+    session.pending = "";
+    if (scannerSessionIsCurrent(session)) renderScanner(session);
+  }
+});
+
+byId("scanner-close").addEventListener("click", closeScanner);
+scannerDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  if (scannerSession?.pending !== "saving") closeScanner();
+});
+scannerDialog.addEventListener("close", () => { if (!scannerDialog.open) abandonScannerSession(); });
+window.addEventListener("pagehide", () => { if (scannerDialog.open) closeScanner(); });
 
 byId("load-demo").addEventListener("click", () => loadModel());
 byId("upload").addEventListener("click", () => byId("file").click());
@@ -619,13 +899,16 @@ function updateExportControls() {
 }
 
 function updateConversionTarget() {
-  const target = conversionTargets[byId("conversion-slicer").value];
+  const slicer = byId("conversion-slicer").value;
+  const target = conversionTargets[slicer];
   byId("conversion-target").textContent = target?.profile ?? "";
   byId("conversion-note").textContent = !target?.available
     ? `${target?.name ?? "3MF"} export is unavailable on this server. You can still preview models and download recipe plans.`
     : target.portable
       ? "Open in OrcaSlicer 2.5.3 with your own printer and actual nozzle selected. Apply the published color settings, review layer height and filament mapping, then arrange and slice. No printer preset is included."
       : `Export replaces the original printer, process and filament presets with those shown above. Review the project and physical slot mapping in ${target.name} before printing.`;
+  byId("conversion-warning").hidden = !target?.available;
+  byId("conversion-warning-bambu").hidden = slicer !== "bambu";
   updateExportControls();
 }
 
@@ -941,7 +1224,7 @@ renderPalette();
 resetCamera();
 loadModel();
 
-request("/api/config").then(({ persistent_catalogue: canSave, max_upload_bytes: maxUpload, max_filaments: maxSlots, conversion_targets: targets, default_conversion_target: defaultTarget, catalogues: sources, default_catalogue: defaultSource }) => {
+request("/api/config").then(({ persistent_catalogue: canSave, max_upload_bytes: maxUpload, max_filaments: maxSlots, conversion_targets: targets, default_conversion_target: defaultTarget, catalogues: sources, default_catalogue: defaultSource, scanner_available: canScan }) => {
   maxFilaments = maxSlots;
   updatePaletteCapacity();
   catalogues = sources;
@@ -960,6 +1243,8 @@ request("/api/config").then(({ persistent_catalogue: canSave, max_upload_bytes: 
     refreshCatalogueStatus();
   }
   byId("save-catalogue-option").hidden = !canSave;
+  byId("hardware-settings").hidden = !canScan;
+  byId("measure-filament").hidden = !canScan;
   if (Number.isFinite(maxUpload)) byId("file").dataset.maxBytes = maxUpload;
   conversionTargets = targets;
   const selector = byId("conversion-slicer");

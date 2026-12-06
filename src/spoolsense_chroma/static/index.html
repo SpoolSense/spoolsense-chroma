@@ -21,6 +21,7 @@
         <p>Preview a multicolor 3MF and find recipes for your loaded filaments.</p>
       </div>
       <div class="actions">
+        <button type="button" id="hardware-settings" class="button secondary" aria-haspopup="dialog" hidden>Hardware</button>
         <button type="button" id="load-demo" class="button secondary">Load color test</button>
         <a id="download-reference" class="button secondary" href="/api/demo.3mf" download><span aria-hidden="true">↓</span> Download reference 3MF</a>
         <button type="button" id="upload" class="button primary"><span aria-hidden="true">↑</span> Open 3MF</button>
@@ -67,6 +68,7 @@
             <span id="conversion-target"></span>
           </div>
           <p class="table-note" id="conversion-note" role="status">Checking slicer availability…</p>
+          <p class="table-note" id="conversion-warning" hidden>Slicer color previews may differ from the printed result. <span id="conversion-warning-bambu" hidden>In Bambu Studio, check the filament mapping in the Send print job dialog.</span></p>
           <div id="warning-list" class="warnings" role="status"></div>
           <p class="table-note" id="difference-note">Uncalibrated print estimate. ΔE₀₀ is the predicted color difference. Lower values indicate closer matches.</p>
           <div class="export-bar">
@@ -99,7 +101,10 @@
         </div>
       </aside>
     </div>
-    <footer><span>Models are processed by this server and discarded after processing.</span></footer>
+    <footer>
+      <span>Models are processed by this server and discarded after processing.</span>
+      <span>Catalogue data from <a href="https://filamentcolors.xyz/" target="_blank" rel="noopener noreferrer">filamentcolors.xyz</a> and <a href="https://openfilamentdatabase.org/" target="_blank" rel="noopener noreferrer">Open Filament Database</a>.</span>
+    </footer>
   </main>
   <dialog id="edit-dialog" aria-labelledby="edit-heading">
     <div class="dialog-head"><h2 id="edit-heading">Edit filament</h2><button type="button" id="close-dialog" class="button secondary" aria-label="Close filament editor">×</button></div>
@@ -132,7 +137,7 @@
           <label>Hex color <input id="filament-hex" required pattern="#[0-9A-Fa-f]{6}" placeholder="#0599AD" maxlength="7" aria-describedby="hex-help"></label>
         </div>
         <p id="hex-help" class="form-help">Changing the hex color clears the CIELAB fields. Enter all three values after setting the hex color to use measured CIELAB.</p>
-        <fieldset><legend>Measured CIELAB (optional)</legend>
+        <fieldset><legend>CIELAB (optional)</legend>
           <div class="form-grid lab-grid">
             <label>L* <input id="lab-l" type="number" min="0" max="100" step="any"></label>
             <label>a* <input id="lab-a" type="number" step="any"></label>
@@ -144,7 +149,59 @@
         <p id="form-error" class="form-error" role="alert"></p>
         <div class="dialog-actions">
           <button type="button" id="remove-slot" class="button text-button destructive" hidden>Remove filament</button>
+          <button type="button" id="measure-filament" class="button secondary" aria-haspopup="dialog" hidden>Measure filament</button>
           <button type="submit" class="button primary" id="apply-filament">Use filament</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+  <dialog id="hardware-dialog" aria-labelledby="hardware-heading">
+    <div class="dialog-head"><h2 id="hardware-heading">Hardware</h2><button type="button" id="hardware-close" class="button secondary" aria-label="Close hardware settings">×</button></div>
+    <div class="dialog-body">
+      <label for="hardware-device">TD1S scanner</label>
+      <select id="hardware-device" class="scanner-device" aria-describedby="hardware-status" disabled></select>
+      <p id="hardware-status" class="form-help" role="status"></p>
+      <div class="dialog-actions"><button type="button" id="hardware-refresh" class="button secondary">Refresh devices</button></div>
+    </div>
+  </dialog>
+  <dialog id="scanner-dialog" aria-labelledby="scanner-heading">
+    <div class="dialog-head"><h2 id="scanner-heading">Measure filament</h2><button type="button" id="scanner-close" class="button secondary" aria-label="Close measurement">×</button></div>
+    <div class="dialog-body">
+      <p id="scanner-context" class="scanner-context"></p>
+      <form id="scanner-form">
+        <label for="scanner-spool">Local spool label</label>
+        <input id="scanner-spool" maxlength="200" required autofocus aria-describedby="scanner-spool-help">
+        <p id="scanner-spool-help" class="form-help">Enter a unique label for this physical spool. Reuse the same label to group its readings.</p>
+        <label for="scanner-device">TD1S scanner</label>
+        <div class="scanner-device-row">
+          <select id="scanner-device" class="scanner-device" aria-describedby="scanner-status" disabled></select>
+          <button type="button" id="scanner-refresh" class="button secondary">Refresh devices</button>
+        </div>
+        <p id="scanner-status" class="form-help" role="status"></p>
+        <div id="scanner-progress" class="scanner-progress" hidden>
+          <label for="scanner-samples">Samples collected</label>
+          <progress id="scanner-samples"></progress>
+          <span id="scanner-sample-count"></span>
+        </div>
+        <div id="scanner-review" class="scanner-review" hidden>
+          <div class="scanner-colors">
+            <div><h3>Current color</h3><div id="scanner-current-color" class="scanner-color"></div></div>
+            <div><h3>Captured color</h3><div id="scanner-captured-color" class="scanner-color"></div></div>
+          </div>
+          <dl class="scanner-reading">
+            <dt>Transmission distance</dt><dd id="scanner-td"></dd>
+            <dt>CIELAB (derived from hex)</dt><dd id="scanner-lab"></dd>
+            <dt>Source</dt><dd id="scanner-source"></dd>
+            <dt>Spool identity</dt><dd id="scanner-scope"></dd>
+            <dt>Sample count</dt><dd id="scanner-review-samples"></dd>
+          </dl>
+          <p id="scanner-review-help" class="form-help"></p>
+        </div>
+        <p id="scanner-capture-status" class="form-help" role="status"></p>
+        <div class="dialog-actions">
+          <button type="button" id="scanner-cancel" class="button secondary" hidden>Cancel capture</button>
+          <button type="submit" id="scanner-start" class="button primary" disabled>Start capture</button>
+          <button type="button" id="scanner-save" class="button primary" hidden>Save measurement and use color</button>
         </div>
       </form>
     </div>

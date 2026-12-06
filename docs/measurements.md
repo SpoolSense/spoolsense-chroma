@@ -2,8 +2,9 @@
 
 Chroma stores approved measurements separately from synchronized catalogues and
 legacy manual swatches. This is the local foundation for issue #32. Capture from
-TD1S, RFID identification, Spoolman synchronization and printer-palette loading
-are separate integrations; these commands do not connect to hardware or inventory.
+TD1S now has a separate [capture and approval workflow](scanner.md). RFID
+identification, Spoolman synchronization and printer-palette loading remain
+future integrations; these ledger commands do not connect to hardware or inventory.
 
 The ledger lives in the base `CHROMA_DB` file (default `data/colors.sqlite3`),
 regardless of the selected catalogue. Use the same `--db` with every command.

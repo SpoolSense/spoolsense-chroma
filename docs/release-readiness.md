@@ -46,7 +46,23 @@ not all block a beta.
 
 ## Candidate checks
 
-Checks after the measurement/search update on December 6, 2026:
+Checks after the scanner update on December 6, 2026:
+
+- `.venv/bin/ruff check .` and `.venv/bin/pytest -q`: passed, 267 tests with the
+  same three dependency warnings below, including serial replay and a macOS
+  pseudo-terminal through pyserial.
+- `tests/browser/scanner.cjs` and `tests/browser/workbench.cjs`: passed in
+  headless Chrome against the actual simulator API, including delayed responses,
+  cancellation, explicit approval, footer credits and the Bambu mapping warning.
+- The simulator API workflow captures, reviews, saves and converts a 3MF; tests
+  cover ownership, busy responses, unstable readings, public-mode isolation and
+  separation of simulated spool identities from real measurements.
+- A base-only Python 3.13 installation captured simulated readings without the
+  optional USB packages; real discovery provided the missing-extra instruction.
+- Physical USB discovery on this Mac returned zero matching devices. No physical
+  TD1S, Raspberry Pi, firmware idle behavior or DIY TD-1 compatibility was tested.
+
+Earlier checks after the measurement/search update on December 6, 2026:
 
 - `.venv/bin/ruff check .` and `.venv/bin/pytest -q`: passed, 234 tests with the
   same three dependency warnings below.
@@ -118,12 +134,12 @@ cover automated format tests instead.
 | Priority | Issue | Current position |
 | --- | --- | --- |
 | 1 | #32 measurement storage | Local schema, migration, selection, import/export and solver adapters implemented. Middleware field agreement remains open; see [measurement contract status](measurements.md#middleware-contract-status). |
-| 2 | #30 TD1S driver | Ready for protocol/library evaluation and mock-driven implementation; actual compatibility needs a device. |
-| 3 | #31 scanner API/settings | Depends on driver lifecycle and capture ownership. |
+| 2 | #30 TD1S driver | Optional pinned serial adapter, bounded service, replay tests, simulator and CLI implemented. Physical acceptance remains open; see [scanner checklist](scanner.md#hardware-acceptance-checklist). |
+| 3 | #31 scanner API/settings | Local discovery/settings, owned capture/cancel/status and approval UI implemented and tested with simulation. |
 | 4 | #34 Spoolman integration | Needs the agreed measurement contract, field discovery and explicit save semantics. |
-| 5 | #33 measurement/RFID workflow | Combines capture, identity and approved persistence after those interfaces exist. |
+| 5 | #33 measurement/RFID workflow | Local labeled-spool capture/review/save works. RFID, inventory selection and integration-backed save remain open. |
 | 6 | #35 printer palette sync | Read-only assignment API contract and handling of empty/unknown physical slots needed. |
-| 7 | #37 deployment workflow | Document and test once scanner/inventory paths exist; native and Docker USB need separate checks. |
+| 7 | #37 deployment workflow | Native install and simulator documented. Real host/container USB and complete RFID/inventory workflow remain unverified. |
 | 8 | #36 TD-aware prediction | Requires printed measurements and held-out comparisons, not just software implementation. |
 
 The code now covers #19 test swatch export and #22 mapping/material warnings.
@@ -132,4 +148,6 @@ was superseded by the user's 16-slot capacity request; printer-derived capacity
 is still part of future printer integration. #29 has licensing/docs prepared,
 but repository publication has not been performed.
 
-No GitHub issues are closed automatically by this readiness assessment.
+Following the user's request to close completed, tested issues, #5, #6, #7, #8,
+#9, #13 and #19 were closed against the existing implementation and passing CI.
+Hardware-dependent issues remain open until their physical checks are recorded.

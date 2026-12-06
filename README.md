@@ -103,9 +103,23 @@ uv run spoolsense-chroma measurements export --output backup.json
 uv run spoolsense-chroma measurements resolve --spool local:sample-a
 ```
 
-This is a local data foundation. Scanner capture, RFID and inventory connections
-are not implemented yet. TD is preserved as metadata and does not change the
+This local data foundation is also used by the optional TD1S capture workflow.
+RFID and inventory connections are not implemented yet. TD is preserved as metadata and does not change the
 mixing prediction. See [measurement schema and workflow](docs/measurements.md).
+
+## TD1S scanner
+
+Install the optional USB dependencies with `uv sync --locked --extra scanner`
+and start `uv run --extra scanner spoolsense-chroma`. Use **Hardware** to discover
+and select a device, then **Measure filament** from a palette editor. Review the
+capture and explicitly save it before applying its color. Scanned hex-derived
+Lab stays labeled as an estimate; TD is metadata, not a new mixing model.
+
+No device yet? Run `spoolsense-chroma scanner capture --simulate`, or start the
+server with `CHROMA_SCANNER_SIMULATED=1` for the browser workflow. Simulated
+readings are labeled and kept separate from real spool measurements. Physical
+TD1S compatibility remains unverified. Public mode disables host scanner access.
+See [setup and hardware test checklist](docs/scanner.md).
 
 ## Conversion targets
 

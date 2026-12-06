@@ -166,7 +166,7 @@ def _solve(body: SolveInput) -> dict:
 
 
 def create_app(
-    db_path: str | Path | None = None, *, public: bool | None = None
+    db_path: str | Path | None = None, *, public: bool | None = None, scanner_service=None
 ) -> FastAPI:
     """Public mode keeps catalogue edits in the browser rather than shared storage."""
     public = os.environ.get("CHROMA_PUBLIC", "0") == "1" if public is None else public
@@ -174,15 +174,24 @@ def create_app(
     sync_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="catalogue")
     sync_lock = Lock()
     sync_futures = {}
+    from .scanner import ScannerService
+    from .scanner_api import scanner_router
+
+    scanner = None if public else (scanner_service or ScannerService())
 
     @asynccontextmanager
     async def lifespan(app):
-        yield
-        await run_in_threadpool(sync_pool.shutdown, wait=True)
+        try:
+            yield
+        finally:
+            if scanner is not None:
+                await run_in_threadpool(scanner.close)
+            await run_in_threadpool(sync_pool.shutdown, wait=True)
 
     app = FastAPI(
         title="SpoolSense Chroma", docs_url=None, redoc_url=None, lifespan=lifespan
     )
+    app.include_router(scanner_router(db_path, public=public, service=scanner))
     job_count = _concurrency_setting("CHROMA_COMPUTE_JOBS", 2, 8)
     upload_count = _concurrency_setting("CHROMA_UPLOAD_CONCURRENCY", 4, 16)
     jobs = BoundedSemaphore(job_count)
@@ -254,6 +263,7 @@ def create_app(
         }
         return {
             "public": public,
+            "scanner_available": not public,
             "max_upload_bytes": MAX_UPLOAD,
             "max_filaments": MAX_FILAMENTS,
             "persistent_catalogue": not public,
