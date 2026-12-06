@@ -33,7 +33,7 @@ dev = [
 spoolsense-chroma = "spoolsense_chroma.cli:main"
 
 [tool.setuptools.package-data]
-spoolsense_chroma = ["static/*", "*-LICENSE.txt"]
+spoolsense_chroma = ["static/*", "*-LICENSE.txt", "rahb-polymixer.json"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

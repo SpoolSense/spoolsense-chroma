@@ -14,13 +14,20 @@ from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFi
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import Field, ValidationError, field_validator
+from pydantic import Field, ValidationError, field_validator, model_validator
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .advisor import AdvisorInput, advise
 from .colors import Lab
 from .limits import MAX_FILAMENTS
 from .planner import FilamentInput, SolveInput, _solve
+from .print_calibration import (
+    PrintCalibrationBuildInput,
+    PrintCalibrationProfile,
+    evaluate_profile,
+    profile_from_key,
+)
 from .reader import read_3mf
 from .reference import REFERENCE_FILENAME, annotate_reference, reference_3mf
 from .storage import ColorStore, FilamentColor
@@ -33,6 +40,7 @@ from .sync import (
 )
 
 MAX_UPLOAD = 25 * 1024 * 1024
+MAX_SETTINGS = 256 * 1024
 STATIC = Path(__file__).parent / "static"
 
 
@@ -53,6 +61,12 @@ def _concurrency_setting(name: str, default: int, maximum: int) -> int:
 class ConvertInput(SolveInput):
     slicer: Literal["bambu", "orca"] = "bambu"
 
+    @model_validator(mode="after")
+    def calibration_slicer(self):
+        if self.print_context is not None and self.slicer != self.print_context.slicer:
+            raise ValueError("Export slicer differs from the active print context")
+        return self
+
 
 class SwatchInput(ConvertInput):
     targets: list[str] = Field(min_length=1, max_length=36)
@@ -63,6 +77,13 @@ class SwatchInput(ConvertInput):
         if len(set(values)) != len(values):
             raise ValueError("Choose distinct target colors")
         return values
+
+
+def _calibration_report(profile: PrintCalibrationProfile) -> dict:
+    return {
+        "profile": profile.model_dump(mode="json"),
+        "evaluation": evaluate_profile(profile),
+    }
 
 
 def create_app(
@@ -140,11 +161,11 @@ def create_app(
                     "Cross-origin requests are not allowed", status_code=403
                 )
             limit = (
-                MAX_UPLOAD + 256 * 1024
+                MAX_UPLOAD + MAX_SETTINGS
                 if request.url.path == "/api/convert"
                 else MAX_UPLOAD
                 if request.url.path == "/api/preview"
-                else 256 * 1024
+                else MAX_SETTINGS
             )
             data = bytearray()
             async for chunk in request.stream():
@@ -221,6 +242,33 @@ def create_app(
     async def solve(body: SolveInput):
         return await compute(_solve, body)
 
+    @app.post("/api/advisor")
+    async def palette_advisor(body: AdvisorInput):
+        return await compute(lambda: advise(body, db_path, public=public))
+
+    @app.post("/api/calibration/inspect")
+    async def inspect_calibration(profile: PrintCalibrationProfile):
+        return await compute(_calibration_report, profile)
+
+    @app.post("/api/calibration/build")
+    async def build_calibration(body: PrintCalibrationBuildInput):
+        def build():
+            try:
+                profile = profile_from_key(
+                    body.key,
+                    name=body.name,
+                    context=body.context,
+                    instrument=body.instrument,
+                    observations=body.observations,
+                )
+            except ValidationError as exc:
+                raise RequestValidationError(exc.errors()) from exc
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            return _calibration_report(profile)
+
+        return await compute(build)
+
     @app.post("/api/swatches")
     async def swatches(body: SwatchInput):
         from .swatches import swatch_bundle
@@ -228,9 +276,18 @@ def create_app(
         def build():
             result = _solve(body)
             return swatch_bundle(
-                [f.model_dump() for f in body.filaments], result["recipes"],
-                body.targets, target=body.slicer, warnings=result["warnings"],
+                [f.model_dump() for f in body.filaments],
+                result["recipes"],
+                body.targets,
+                target=body.slicer,
+                warnings=result["warnings"],
                 mix_model=result["mix_model"],
+                calibration=(
+                    body.calibration.model_dump(mode="json") if body.calibration else None
+                ),
+                print_context=(
+                    body.print_context.model_dump(mode="json") if body.print_context else None
+                ),
             )
 
         return Response(
@@ -243,7 +300,7 @@ def create_app(
         file: Annotated[UploadFile, File()], settings: Annotated[str, Form()]
     ):
         try:
-            if len(settings) > 128 * 1024:
+            if len(settings) > MAX_SETTINGS:
                 raise HTTPException(413, "Conversion settings exceed the size limit")
             try:
                 body = ConvertInput.model_validate_json(settings)

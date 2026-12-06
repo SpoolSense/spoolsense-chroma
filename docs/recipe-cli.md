@@ -58,3 +58,25 @@ one index with a ratio of `1`. Mixed recipes use two or three slots, with at
 least 10% per slot and at most `max_components` slots. The search grid applies
 to automatic recipes. Chroma recomputes the prediction and ΔE2000 for your
 selected recipe and sets `overridden` to `true`.
+
+## Prefer fewer physical slots
+
+Add these fields to choose recipes that share physical filaments across targets.
+
+```json
+{
+  "prefer_fewer_filaments": true,
+  "max_extra_delta_e": 2
+}
+```
+
+The preference is off by default. When enabled, Chroma chooses the smallest
+set of physical slots that keeps each automatic target within its own best
+ΔE2000 plus `max_extra_delta_e`. That allowance defaults to `2` and accepts
+values from `0` through `5`. Manual recipes keep their selected slots and shares.
+
+When several slot sets are equally small, Chroma chooses the one that comes
+first in slot order. Each automatic target then uses its closest recipe within
+that set. JSON output reports one-based `used_slots`, their `count` and the
+`baseline_count` from independent best matches under `filament_usage`. Actual
+tool changes and purge amounts depend on the sliced project.

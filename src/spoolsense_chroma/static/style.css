@@ -100,6 +100,10 @@ tbody th { font-weight: inherit; }
 .recipe-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 4px; }
 .recipe-actions .button { min-height: 28px; padding: 3px 7px; font-size: .73rem; }
 .recipe-actions span { color: var(--muted); font-size: .73rem; }
+.recipe-actions .measured-recipe { color: var(--accent); font-weight: 650; }
+.recipe-preference { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding: 8px 18px 0; font-size: .8rem; }
+.recipe-preference #filament-tolerance-option { display: flex; align-items: center; gap: 6px; }
+.recipe-preference #filament-tolerance { display: inline-block; width: 76px; margin: 0; }
 .metric.caution { color: var(--warning); background: #fbf0db; }
 .match-label { display: block; margin-top: 5px; color: var(--warning); font-size: .72rem; font-weight: 650; }
 .warnings { padding: 8px 18px 12px; color: var(--warning); font-size: .79rem; overflow-wrap: anywhere; }
@@ -117,6 +121,34 @@ dialog::backdrop { background: #162e29a0; }
 input:not([type=checkbox]):not([type=file]), #catalogue-database, .scanner-device, .recipe-editor-mix select { display: block; width: 100%; padding: 7px 9px; min-height: 35px; margin-top: 4px; border: 1px solid #cddad2; border-radius: 6px; color: var(--ink); background: #fbfcfa; }
 .recipe-editor-mix { display: grid; grid-template-columns: minmax(0, 1fr) 105px; gap: 10px; margin-block: 12px; }
 .recipe-editor-mix :disabled { opacity: .6; }
+#print-calibration-dialog { width: min(720px, calc(100% - 24px)); }
+.calibration-section { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.calibration-section h3 { font-size: .98rem; }
+.calibration-section h4 { margin: 12px 0 0; font-size: .86rem; }
+.calibration-files, .calibration-current { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.calibration-current { justify-content: space-between; margin-bottom: 12px; font-size: .85rem; }
+.calibration-files label { flex: 1 1 220px; min-width: 0; }
+.calibration-files input { display: block; width: 100%; margin-top: 5px; }
+.calibration-files .form-help { flex-basis: 100%; margin: 0; }
+.calibration-facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 4px 10px; margin: 8px 0; font-size: .8rem; }
+.calibration-facts dt { color: var(--muted); }
+.calibration-facts dd { margin: 0; overflow-wrap: anywhere; }
+.calibration-fields { border: 0; margin: 8px 0 0; padding: 0; min-width: 0; }
+.calibration-fields > label { display: block; margin-top: 8px; }
+.calibration-fields select, .calibration-fields textarea { display: block; width: 100%; margin-top: 4px; padding: 7px 9px; min-height: 35px; border: 1px solid #cddad2; border-radius: 6px; color: var(--ink); background: #fbfcfa; font: inherit; }
+.calibration-tile { margin: 6px 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; }
+.calibration-tile summary { cursor: pointer; font-size: .82rem; font-weight: 650; }
+.calibration-tile fieldset { min-width: 0; }
+.advisor-results { display: grid; }
+.advisor-option { padding: 12px 0; border-top: 1px solid var(--line); }
+.advisor-option-head { display: flex; gap: 8px; align-items: center; }
+.advisor-option-head h3 { font-size: .9rem; overflow-wrap: anywhere; }
+.advisor-option-head .swatch { flex: 0 0 26px; }
+.advisor-metrics { display: grid; grid-template-columns: minmax(0, 1fr) minmax(4rem, auto); gap: 4px 12px; margin: 8px 0; font-size: .8rem; }
+.advisor-metrics dt, .advisor-warnings { color: var(--muted); }
+.advisor-metrics dd { margin: 0; font-variant-numeric: tabular-nums; text-align: end; }
+.advisor-warnings { margin: 8px 0 12px; padding-inline-start: 19px; font-size: .76rem; }
+.advisor-warnings li + li { margin-top: 4px; }
 #filament-form { border-top: 1px solid var(--line); padding-top: 12px; }
 #filament-form h3, .catalogue-header h3 { margin: 0; font-size: .94rem; }
 .filament-header { margin-bottom: 8px; }

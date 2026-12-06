@@ -23,6 +23,7 @@
       <div class="actions">
         <button type="button" id="inventory-settings" class="button secondary" aria-haspopup="dialog" hidden>Spoolman</button>
         <button type="button" id="hardware-settings" class="button secondary" aria-haspopup="dialog" hidden>Hardware</button>
+        <button type="button" id="print-calibration" class="button secondary" aria-haspopup="dialog">Print calibration</button>
         <button type="button" id="load-demo" class="button secondary">Load color test</button>
         <a id="download-reference" class="button secondary" href="/api/demo.3mf" download><span aria-hidden="true">↓</span> Download reference 3MF</a>
         <button type="button" id="upload" class="button primary"><span aria-hidden="true">↑</span> Open 3MF</button>
@@ -70,13 +71,21 @@
           </div>
           <p class="table-note" id="conversion-note" role="status">Checking slicer availability…</p>
           <p class="table-note" id="conversion-warning" hidden>Slicer color previews may differ from the printed result. <span id="conversion-warning-bambu" hidden>In Bambu Studio, check the filament mapping in the Send print job dialog.</span></p>
+          <div class="recipe-preference">
+            <label class="checkbox"><input type="checkbox" id="prefer-fewer-filaments"> Prefer fewer filament slots</label>
+            <label id="filament-tolerance-option" hidden>Maximum extra ΔE₀₀ per automatic color <input type="number" id="filament-tolerance" min="0" max="5" step="any" value="2" aria-describedby="filament-tolerance-help filament-tolerance-error"></label>
+          </div>
+          <p id="filament-tolerance-help" class="table-note" hidden>Choose a tolerance from 0 to 5. Manual recipes keep their assigned slots. Actual filament changes and purge depend on slicing.</p>
+          <p id="filament-tolerance-error" class="table-note form-error" role="alert" hidden></p>
+          <p id="filament-usage" class="table-note" role="status" hidden></p>
           <div id="warning-list" class="warnings" role="status"></div>
           <p class="table-note" id="difference-note">Uncalibrated print estimate. ΔE₀₀ is the predicted color difference. Lower values indicate closer matches.</p>
+          <p class="table-note" id="print-calibration-active" role="status" hidden></p>
           <div class="export-bar">
             <button type="button" id="download-swatches" class="button secondary" aria-describedby="swatch-help swatch-selection" disabled>↓ <span>Download test swatches</span></button>
             <span id="swatch-selection" role="status"></span>
           </div>
-          <p class="table-note" id="swatch-help">Select target colors below to download a numbered test print and its color key for the chosen slicer.</p>
+          <p class="table-note" id="swatch-help">Select target colors below to download a numbered test print and its color key for the chosen slicer. <span id="swatch-pinning-help" hidden>The export keeps the displayed recipes and marks those assignments as overrides in the color key.</span></p>
           <div class="table-scroll">
             <table aria-labelledby="results-heading" aria-describedby="difference-note">
               <thead><tr><th scope="col">Target</th><th scope="col">Predicted</th><th scope="col">Filament mix</th><th scope="col">ΔE₀₀</th></tr></thead>
@@ -93,12 +102,14 @@
         <div id="palette-slots" class="slots"></div>
         <div class="palette-actions">
           <button type="button" class="button secondary" id="add-slot">+ <span>Add filament</span></button>
+          <button type="button" class="button secondary" id="palette-advisor" aria-haspopup="dialog" aria-describedby="palette-advisor-availability" disabled>Find an extra color</button>
           <button type="button" class="button text-button" id="restore-black" hidden>Restore black</button>
         </div>
         <div class="palette-note">
           <strong>Check your slot order</strong>
           <p>Match the slots shown here to your printer. Removing a filament shifts every slot below it up one position.</p>
           <p id="material-warning" class="material-warning" role="status"></p>
+          <p id="palette-advisor-availability" hidden></p>
         </div>
       </aside>
     </div>
@@ -107,6 +118,16 @@
       <span>Catalogue data from <a href="https://filamentcolors.xyz/" target="_blank" rel="noopener noreferrer">filamentcolors.xyz</a> and <a href="https://openfilamentdatabase.org/" target="_blank" rel="noopener noreferrer">Open Filament Database</a>.</span>
     </footer>
   </main>
+  <dialog id="palette-advisor-dialog" aria-labelledby="palette-advisor-heading">
+    <div class="dialog-head"><h2 id="palette-advisor-heading">Find an extra color</h2><button type="button" id="palette-advisor-close" class="button secondary" aria-label="Close palette advisor">×</button></div>
+    <div class="dialog-body">
+      <p id="palette-advisor-source" class="form-help"></p>
+      <p id="palette-advisor-status" class="form-help" role="status"></p>
+      <dl id="palette-advisor-baseline" class="advisor-metrics" hidden></dl>
+      <ul id="palette-advisor-warnings" class="advisor-warnings" hidden></ul>
+      <div id="palette-advisor-results" class="advisor-results"></div>
+    </div>
+  </dialog>
   <dialog id="recipe-dialog" aria-labelledby="recipe-heading" aria-describedby="recipe-target">
     <div class="dialog-head"><h2 id="recipe-heading">Edit recipe</h2><button type="button" id="recipe-close" class="button secondary" aria-label="Close recipe editor">×</button></div>
     <form id="recipe-form" class="dialog-body" novalidate>
@@ -127,6 +148,59 @@
         <button type="submit" id="recipe-apply" class="button primary">Apply recipe</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="print-calibration-dialog" aria-labelledby="print-calibration-heading">
+    <div class="dialog-head"><h2 id="print-calibration-heading">Print calibration</h2><button type="button" id="print-calibration-close" class="button secondary" aria-label="Close print calibration">×</button></div>
+    <div class="dialog-body">
+      <div id="print-calibration-current" class="calibration-current" hidden>
+        <p id="print-calibration-current-name" role="status"></p>
+        <button type="button" id="print-calibration-clear" class="button secondary">Clear active profile</button>
+      </div>
+      <div class="calibration-files">
+        <label>Load calibration profile <input type="file" id="print-calibration-profile-file" accept=".json,application/json"></label>
+        <label>Import swatch color key <input type="file" id="print-calibration-key-file" accept=".json,application/json" aria-describedby="print-calibration-key-help"></label>
+        <p id="print-calibration-key-help" class="form-help">Extract color-key.json from a Download test swatches ZIP.</p>
+      </div>
+      <p id="print-calibration-file-status" class="form-help" role="status"></p>
+      <section id="print-calibration-review" class="calibration-section" aria-labelledby="print-calibration-review-name" hidden>
+        <h3 id="print-calibration-review-name" tabindex="-1"></h3>
+        <dl id="print-calibration-context" class="calibration-facts"></dl>
+        <p id="print-calibration-export-context" class="form-help"></p>
+        <h4>Held-out print runs</h4>
+        <dl id="print-calibration-evaluation" class="calibration-facts"></dl>
+        <p id="print-calibration-palette-check" class="form-help" role="status"></p>
+        <label class="checkbox"><input type="checkbox" id="print-calibration-confirm"> I am using the same physical spools and print settings</label>
+        <div class="dialog-actions">
+          <button type="button" id="print-calibration-download" class="button secondary">Download profile</button>
+          <button type="button" id="print-calibration-activate" class="button primary" disabled>Activate profile</button>
+        </div>
+        <p id="print-calibration-activate-status" class="form-help" role="status"></p>
+      </section>
+      <form id="print-calibration-form" class="calibration-section" novalidate hidden>
+        <h3>Build a calibration profile</h3>
+        <fieldset id="print-calibration-fields" class="calibration-fields">
+          <div class="form-grid">
+            <label>Profile name <input id="print-calibration-name" maxlength="160" required></label>
+            <label>Measurement instrument <input id="print-calibration-instrument" maxlength="160" required></label>
+            <label>Printer <input id="print-calibration-printer" maxlength="160" required></label>
+            <label>Print process <input id="print-calibration-process" maxlength="160" required></label>
+            <label>Nozzle diameter (mm) <input id="print-calibration-nozzle" type="number" min="0" step="any" required></label>
+            <label>Layer height (mm) <input id="print-calibration-layer" type="number" min="0" step="any" required></label>
+            <label>Slicer <select id="print-calibration-slicer"><option value="orca">OrcaSlicer</option><option value="bambu">Bambu Studio</option></select></label>
+          </div>
+          <label>Physical spool IDs, one per line in slot order <textarea id="print-calibration-spools" rows="4" spellcheck="false" required aria-describedby="print-calibration-palette-help"></textarea></label>
+          <p id="print-calibration-palette-help" class="form-help"></p>
+          <div class="form-grid">
+            <label>Default lookup print run <input id="print-calibration-lookup-run" maxlength="160"></label>
+            <label>Default holdout print run <input id="print-calibration-holdout-run" maxlength="160"></label>
+          </div>
+          <p class="form-help">Enter CIELAB D65/2° readings from the upright tile faces. Lookup readings supply measured recipe colors. Use a separately printed holdout run to evaluate those recipes.</p>
+          <div id="print-calibration-tiles"></div>
+          <div class="dialog-actions"><button type="submit" class="button primary">Build profile</button></div>
+        </fieldset>
+        <p id="print-calibration-build-status" class="form-help" role="status"></p>
+      </form>
+    </div>
   </dialog>
   <dialog id="edit-dialog" aria-labelledby="edit-heading">
     <div class="dialog-head"><h2 id="edit-heading">Edit filament</h2><button type="button" id="close-dialog" class="button secondary" aria-label="Close filament editor">×</button></div>

@@ -49,6 +49,25 @@ not all block a beta.
 
 ## Candidate checks
 
+Checks after printed calibration, advisor and shared-filament planning on
+December 6, 2026:
+
+- `.venv/bin/python -m pytest -q`: 519 passed with the same three dependency
+  warnings. `.venv/bin/ruff check .`, JavaScript syntax and `git diff --check`
+  passed. No existing test assertions were weakened for these features.
+- Eight Chrome suites passed: advisor, filament usage, printed calibration,
+  recipe overrides, workbench, inventory, scanner reference and scanner capture.
+  Advisor/catalogue and inventory browser responses were mocked; recipe,
+  calibration, swatch/3MF export and simulated capture workflows used local APIs.
+- `UV_CACHE_DIR=/private/tmp/chroma-uv-cache uv build --offline` built wheel and
+  source archive. The wheel includes the Rahb coefficients and both model license
+  notices. Optional Rahb predictions matched a pinned C++ oracle on 1,200 seeded
+  recipes; published-data comparisons are recorded in color-prediction.md.
+- Calibration measurements in automated tests are synthetic. No physical TD1S,
+  printer or Pi validation was performed. #27 still needs actual sliced
+  tool-change/purge estimates; occupied physical slots are reported separately.
+
+
 Checks after recipe overrides and scanner reference checks on December 6, 2026:
 
 - The full Python suite passed 414 tests with the same dependency warnings.
@@ -163,15 +182,13 @@ Ship the matching source and license notices with distributions.
 
 ## Follow-up features
 
-Measured calibration profiles (#28) should precede accuracy claims or a
-palette-advisor recommendation (#26). Neither the generic layer model nor
-the optional Prusa correction is calibrated to an arbitrary user's printer.
-Per-color recipe overrides (#21), swap/purge estimates (#27) and broader
-printer/profile support can follow the beta. Typo-tolerant catalogue search
-(#9) is implemented. A
-historical issue requesting bundled private Grinch fixtures should be rewritten;
-redistribution rights have not been established. Original synthetic fixtures
-cover automated format tests instead.
+Printed recipe lookup profiles and independent holdout reports are implemented
+in #28, alongside a bounded catalogue advisor (#26). Neither establishes
+accuracy for unmeasured recipes or arbitrary printers. Per-color overrides
+(#21) are implemented. The fewer-filaments preference addresses occupied slot
+count; actual swap/purge estimates (#27) still require slicing. Physical
+calibration and TD-aware prediction need measured prints. Third-party Grinch
+redistribution rights remain unknown; original fixtures cover format regression.
 
 ## New integration issues: implementation order
 
@@ -187,7 +204,7 @@ cover automated format tests instead.
 | 8 | #36 TD-aware prediction | Requires printed measurements and held-out comparisons, not just software implementation. |
 
 The code now covers #19 test swatch export and #22 mapping/material warnings.
-#21 still needs per-row recipe overrides. #25's original two-extra-slot limit
+#21 per-row recipe overrides are implemented and tested. #25's original two-extra-slot limit
 was superseded by the user's 16-slot capacity request; printer-derived capacity
 is still part of future printer integration. #29 has licensing/docs prepared,
 but repository publication has not been performed.

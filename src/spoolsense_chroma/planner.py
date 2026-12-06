@@ -5,13 +5,27 @@ from __future__ import annotations
 from math import isclose
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    StrictBool,
+    field_validator,
+    model_validator,
+)
 
 from .colors import Lab, hex_to_lab, hex_to_srgb, srgb_to_hex, validate_lab
 from .limits import MAX_FILAMENTS
 from .measurements import validate_derived_lab
 from .mixing import YuleNielsenMixingModel
-from .solver import evaluate_recipe, solve_recipes
+from .print_calibration import (
+    MeasuredRecipeLookup,
+    PrintCalibrationProfile,
+    PrintContext,
+    build_lookup,
+)
+from .solver import evaluate_recipe, solve_recipe_plan
 
 
 class FilamentInput(BaseModel):
@@ -93,7 +107,14 @@ class SolveInput(BaseModel):
     filaments: list[FilamentInput] = Field(min_length=1, max_length=MAX_FILAMENTS)
     step_percent: int = Field(default=10, strict=True)
     max_components: int = Field(default=3, ge=1, le=3, strict=True)
+    prefer_fewer_filaments: StrictBool = False
+    max_extra_delta_e: float = Field(
+        default=2.0, ge=0, le=5, strict=True, allow_inf_nan=False
+    )
     overrides: dict[str, RecipeOverride] = Field(default_factory=dict, max_length=256)
+    calibration: PrintCalibrationProfile | None = None
+    print_context: PrintContext | None = None
+    _calibration_lookup: MeasuredRecipeLookup | None = PrivateAttr(default=None)
 
     @field_validator("targets")
     @classmethod
@@ -129,11 +150,33 @@ class SolveInput(BaseModel):
         self.overrides = overrides
         return self
 
+    @model_validator(mode="after")
+    def valid_calibration(self):
+        if (self.calibration is None) != (self.print_context is None):
+            raise ValueError(
+                "Supply both the calibration profile and active print context"
+            )
+        if self.calibration is not None:
+            self._calibration_lookup = build_lookup(
+                self.calibration,
+                [filament.model_dump(mode="json") for filament in self.filaments],
+                self.print_context,
+            )
+        return self
+
 
 def _solve(body: SolveInput) -> dict:
+    lookup = body._calibration_lookup
+    mix_model = "yule-nielsen-n3"
+    if lookup is None:
+        color_warning = "Experimental layer-mixing model: sidewall color estimates are not calibrated for your filaments or printer."
+    else:
+        mix_model += "+measured-lookup"
+        color_warning = "Measured sidewall lookup applies only to exact recipes in this print context. Other recipes use uncalibrated layer estimates."
     warnings = [
-        "Experimental layer-mixing model: sidewall color estimates are not calibrated for your filaments or printer.",
+        color_warning,
         "Check physical slot mapping in the slicer before printing.",
+        "Filament usage counts physical slots. Tool changes and purge amounts require a sliced project.",
     ]
     if any(f.lab_provenance != "measured" for f in body.filaments):
         warnings.append(
@@ -148,19 +191,21 @@ def _solve(body: SolveInput) -> dict:
         for f in body.filaments
     ]
     model = YuleNielsenMixingModel()
-    automatic = iter(
-        solve_recipes(
-            [
-                hex_to_lab(target)
-                for target in body.targets
-                if target not in body.overrides
-            ],
-            labs,
-            step_percent=body.step_percent,
-            max_components=body.max_components,
-            model=model,
-        )
+    automatic_recipes, baseline_slots = solve_recipe_plan(
+        [hex_to_lab(target) for target in body.targets if target not in body.overrides],
+        labs,
+        step_percent=body.step_percent,
+        max_components=body.max_components,
+        model=model,
+        measured_lookup=lookup,
+        additional_recipes=lookup.recipes if lookup is not None else (),
+        prefer_fewer_filaments=body.prefer_fewer_filaments,
+        max_extra_delta_e=body.max_extra_delta_e,
+        pinned_slots=frozenset(
+            slot for override in body.overrides.values() for slot in override.indices
+        ),
     )
+    automatic = iter(automatic_recipes)
     recipes = []
     for target in body.targets:
         override = body.overrides.get(target)
@@ -168,7 +213,35 @@ def _solve(body: SolveInput) -> dict:
             recipe = next(automatic)
         else:
             recipe = evaluate_recipe(
-                hex_to_lab(target), labs, override.indices, override.ratios, model=model
+                hex_to_lab(target),
+                labs,
+                override.indices,
+                override.ratios,
+                model=model,
+                measured_lookup=lookup,
             )
         recipes.append({**recipe, "overridden": override is not None})
-    return {"mix_model": "yule-nielsen-n3", "recipes": recipes, "warnings": warnings}
+    used_slots = sorted(
+        {index + 1 for recipe in recipes for index in recipe["indices"]}
+    )
+    result = {
+        "mix_model": mix_model,
+        "recipes": recipes,
+        "warnings": warnings,
+        "filament_usage": {
+            "used_slots": used_slots,
+            "count": len(used_slots),
+            "baseline_count": len(baseline_slots),
+            "max_extra_delta_e": body.max_extra_delta_e,
+            "preference_enabled": body.prefer_fewer_filaments,
+        },
+    }
+    if lookup is not None:
+        result["calibration_summary"] = {
+            "name": body.calibration.name,
+            "context": body.print_context.model_dump(mode="json"),
+            "lookup_recipes": len(lookup.recipes),
+            "calibrated_targets": sum(recipe["calibrated"] for recipe in recipes),
+            "target_count": len(recipes),
+        }
+    return result

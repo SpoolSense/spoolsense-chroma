@@ -1,6 +1,6 @@
 # CMYKW Color-Mix Converter: Project Brief
 
-Handoff document for starting this project in a new Claude session. Read it fully before writing code.
+Historical project brief. See release-readiness.md for current implementation and validation status.
 
 ## Goal
 
@@ -34,7 +34,7 @@ It competes with colourmagic.app, which only offers two Bambu filament sets (PLA
    - Report ΔE per color. Flag out-of-gamut colors (colourmagic uses roughly ΔE > 15 as "prints duller than on screen").
    - Prediction models, in order of preference to evaluate:
      - Prusa's open-source ColorMix model (PrusaSlicer 2.9.6 / EasyPrint, May 2026), calibrated against measured FDM prints. Related: prusa3d.github.io/prusa-fdm-mixer (accepts Lab measurements, has a printable swatch). **Check the license before reusing code.**
-     - Rahb's filament-mixer (polynomial pigment model trained on Mixbox). This is what Bambu Studio and OrcaSlicer-FullSpectrum use, so it matches what the slicer preview shows.
+     - Rahb's filament-mixer (polynomial pigment model trained on Mixbox). The optional implementation matches the pinned Bambu/Orca polynomial fallback. Orca can prefer measured lookup entries, so this does not establish universal preview parity. See color-prediction.md.
    - Make the model pluggable. Later add a calibration mode: user prints a swatch grid, enters measured Lab per tile, and the tool fits a correction or uses a measured lookup table for that filament set.
    - Ratio granularity must match what each slicer can express. Find this out from real files.
 

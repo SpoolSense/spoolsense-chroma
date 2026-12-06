@@ -9,7 +9,11 @@ Its copyright and complete permission notice are preserved in
 `src/spoolsense_chroma/prusa-fdm-mixer-LICENSE.txt`, included in the Python package.
 See [prediction research](color-prediction.md) for the pinned source and the
 difference between the optical baseline and the optional Prusa correction.
-No Mixbox code or trained polynomial pigment model is bundled.
+
+The optional `rahb_mixing.py` model uses Justin Hayes's polynomial
+coefficients from FilamentMixer, bundled in `rahb-polymixer.json`. Its MIT
+notice is included in the package. [Packaged notice](../src/spoolsense_chroma/rahb-filament-mixer-LICENSE.txt),
+[pinned model source](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.3/src/libslic3r/FilamentMixerModel.hpp).
 
 The optional scanner extra pins MIT-licensed [biqu-td1s 1.0.0](https://github.com/j-mak/biqu-td1s)
 and BSD-licensed pyserial 3.5. The upstream TD1S MIT notice is included in
@@ -33,5 +37,5 @@ No MakerWorld, Grinch or other third-party model geometry is bundled. The
 `examples/color-test` reference and legacy rocket fixture are original project assets.
 
 For source/wheel/container redistribution, retain this notice, the GPL license,
-the Prusa MIT notice, the OFD notice and the dependency notices. Provide
+the Prusa and FilamentMixer MIT notices, the OFD notice and the dependency notices. Provide
 corresponding application source when distributing a binary/container under GPL.

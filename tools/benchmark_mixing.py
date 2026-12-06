@@ -15,6 +15,7 @@ from spoolsense_chroma.mixing import (
     PrusaLayerMixingModel,
     YuleNielsenMixingModel,
 )
+from spoolsense_chroma.rahb_mixing import RahbMixingModel
 
 
 class Recipe(NamedTuple):
@@ -90,7 +91,12 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    models = (NaiveLabMixingModel(), YuleNielsenMixingModel(), PrusaLayerMixingModel())
+    models = (
+        NaiveLabMixingModel(),
+        YuleNielsenMixingModel(),
+        PrusaLayerMixingModel(),
+        RahbMixingModel(),
+    )
     bambu = _load_bambu(args.bambu_recipes)
     bambu_all = [recipe for recipes in bambu.values() for recipe in recipes]
     prediction_groups = {
@@ -98,7 +104,7 @@ def main() -> None:
         "Bambu all": bambu_all,
         **bambu,
     }
-    columns = "Lab average | Yule–Nielsen | Prusa corrections"
+    columns = "Lab average | Yule–Nielsen | Prusa corrections | Rahb polynomial"
     print("Median ΔE00 at measured proportions")
     print(f"Dataset | Recipes | {columns}")
     for name, rows in prediction_groups.items():

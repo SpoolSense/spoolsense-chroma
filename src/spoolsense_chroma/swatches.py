@@ -209,8 +209,16 @@ def swatch_bundle(
     target: str,
     warnings: list[str],
     mix_model: str,
+    calibration: dict | None = None,
+    print_context: dict | None = None,
 ) -> bytes:
     """Return an exported slicer project and numbered text/JSON recipe keys."""
+    if calibration is not None:
+        warnings = [*warnings, (
+            "The declared calibration context does not configure the exported printer, "
+            "nozzle or process. Match those settings in the slicer before relying on "
+            "measured predictions; Bambu exports start with P3C/0.4 mm/0.20 mm presets."
+        )]
     source = swatch_3mf(targets)
     converted = convert_3mf(source, filaments, recipes, targets, target=target)
     columns = min(6, len(targets))
@@ -230,6 +238,8 @@ def swatch_bundle(
         ],
         "warnings": warnings,
     }
+    if calibration is not None:
+        key.update(calibration=calibration, print_context=print_context)
     lines = [
         "Chroma recipe test tiles",
         "",

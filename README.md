@@ -69,6 +69,27 @@ filament brands. Gray is number 12, and black and white use exact sRGB endpoints
 See [reference design and use](docs/color-reference.md) for the research rationale
 and numbered color key.
 
+## Calibrate printed recipes
+
+Open **Print calibration** to import a swatch color key and enter instrument
+measurements of the printed tiles. Profiles use exact measured recipes with the
+same spools and declared print settings; unmeasured recipes retain the general
+prediction. Separate print runs provide validation data. Save the profile JSON
+for reuse. [Printed calibration workflow](docs/print-calibration.md)
+
+## Choose an extra color
+
+**Find an extra color** ranks a bounded shortlist from the selected cached
+catalogue using model surface areas. It shows numerical before/after color
+errors and adds a candidate only when you select it. Both sides use the general
+prediction model, so this is an estimate rather than a guarantee for your print.
+[Advisor behavior and limits](docs/palette-advisor.md)
+
+**Prefer fewer filaments** chooses recipes sharing the smallest possible set of
+physical slots within your permitted extra ΔE2000 per target. Manual recipes
+stay fixed. This counts occupied slots; actual tool changes and purge require
+slicing. [Settings and selection rules](docs/recipe-cli.md#prefer-fewer-physical-slots)
+
 ## Download filament colors
 
 Open any palette slot, select a database, and choose **Download catalogue**, then
