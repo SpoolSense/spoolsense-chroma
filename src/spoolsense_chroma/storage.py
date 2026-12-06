@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Self
 
+from .catalogue_search import search_rank
 from .colors import Lab, hex_to_srgb, srgb_to_hex, validate_lab
 
 
@@ -127,6 +128,7 @@ class ColorStore:
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
         self.connection.create_function("casefold", 1, str.casefold, deterministic=True)
+        self.connection.create_function("search_rank", 6, search_rank, deterministic=True)
         try:
             self._migrate()
         except BaseException:
@@ -134,32 +136,50 @@ class ColorStore:
             raise
 
     def _migrate(self) -> None:
-        if self.connection.execute("PRAGMA user_version").fetchone()[0] >= 1:
+        if self.connection.execute("PRAGMA user_version").fetchone()[0] >= 2:
             return
         # Recheck under the writer lock when two processes open a legacy database.
         with self.connection:
             self.connection.execute("BEGIN IMMEDIATE")
-            if self.connection.execute("PRAGMA user_version").fetchone()[0] >= 1:
-                return
-            for statement in _SCHEMA:
-                self.connection.execute(statement)
-            for column in (
-                "active INTEGER NOT NULL DEFAULT 1",
-                "parent_type TEXT",
-                "transmission_distance REAL",
-            ):
+            version = self.connection.execute("PRAGMA user_version").fetchone()[0]
+            if version < 1:
+                self._migrate_catalogue()
+            if version < 2:
                 self.connection.execute(
-                    f"ALTER TABLE synced_swatches ADD COLUMN {column}"
+                    """CREATE TABLE measurements (
+                        payload TEXT NOT NULL CHECK (json_valid(payload)),
+                        id TEXT AS (json_extract(payload, '$.id')) UNIQUE NOT NULL,
+                        scope TEXT AS (json_extract(payload, '$.scope')) NOT NULL,
+                        scope_id TEXT AS (json_extract(payload, '$.scope_id')) NOT NULL,
+                        sample_type TEXT AS (json_extract(payload, '$.sample_type')) NOT NULL,
+                        measured_at TEXT AS (json_extract(payload, '$.measured_at')) NOT NULL,
+                        stability TEXT AS (json_extract(payload, '$.stability')) NOT NULL
+                    )"""
                 )
-            self.connection.execute(
-                """UPDATE synced_swatches SET
-                   parent_type = json_extract(raw_json, '$.filament_type.parent_type.name'),
-                   transmission_distance = CASE WHEN json_type(raw_json, '$.td')
-                     IN ('integer','real') THEN json_extract(raw_json, '$.td') END"""
-            )
-            self.connection.execute("DROP VIEW IF EXISTS filament_colors")
-            self.connection.execute("CREATE VIEW filament_colors AS " + _EFFECTIVE)
-            self.connection.execute("PRAGMA user_version = 1")
+                self.connection.execute(
+                    """CREATE INDEX measurements_by_scope ON measurements
+                       (scope, scope_id, sample_type, measured_at DESC, id DESC)
+                       WHERE stability != 'unstable'"""
+                )
+                self.connection.execute("PRAGMA user_version = 2")
+
+    def _migrate_catalogue(self) -> None:
+        for statement in _SCHEMA:
+            self.connection.execute(statement)
+        for column in (
+            "active INTEGER NOT NULL DEFAULT 1",
+            "parent_type TEXT",
+            "transmission_distance REAL",
+        ):
+            self.connection.execute(f"ALTER TABLE synced_swatches ADD COLUMN {column}")
+        self.connection.execute(
+            """UPDATE synced_swatches SET
+               parent_type = json_extract(raw_json, '$.filament_type.parent_type.name'),
+               transmission_distance = CASE WHEN json_type(raw_json, '$.td')
+                 IN ('integer','real') THEN json_extract(raw_json, '$.td') END"""
+        )
+        self.connection.execute("DROP VIEW IF EXISTS filament_colors")
+        self.connection.execute("CREATE VIEW filament_colors AS " + _EFFECTIVE)
 
     def __enter__(self) -> Self:
         return self
@@ -301,13 +321,6 @@ class ColorStore:
         source = "filament_colors" if include_manual else f"({_SOURCE})"
         clauses = []
         values = []
-        searchable = (
-            "casefold(manufacturer || ' ' || name || ' ' || filament_type || ' ' || "
-            "coalesce(parent_type, '') || ' ' || hex_color)"
-        )
-        for term in q.casefold().split():
-            clauses.append(f"instr({searchable}, ?) > 0")
-            values.append(term)
         if brand.strip():
             clauses.append("casefold(manufacturer) = ?")
             values.append(brand.strip().casefold())
@@ -317,18 +330,39 @@ class ColorStore:
             )
             values.extend([filament_type.strip().casefold()] * 2)
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
-        # Both queries see the same snapshot during a concurrent catalogue refresh.
-        with self.connection:
-            self.connection.execute("BEGIN")
-            total = self.connection.execute(
-                f"SELECT count(*) FROM {source}{where}", values
-            ).fetchone()[0]
-            rows = self.connection.execute(
-                f"SELECT * FROM {source}{where} ORDER BY manufacturer COLLATE NOCASE, "
-                "name COLLATE NOCASE, id LIMIT ? OFFSET ?",
-                (*values, limit, offset),
-            ).fetchall()
-        return [self._entry(row) for row in rows], total
+        order = "manufacturer COLLATE NOCASE, name COLLATE NOCASE, id"
+        if not (query := q.strip().casefold()):
+            # Both queries see the same snapshot during a concurrent refresh.
+            with self.connection:
+                self.connection.execute("BEGIN")
+                total = self.connection.execute(
+                    f"SELECT count(*) FROM {source}{where}", values
+                ).fetchone()[0]
+                rows = self.connection.execute(
+                    f"SELECT * FROM {source}{where} ORDER BY {order} LIMIT ? OFFSET ?",
+                    (*values, limit, offset),
+                ).fetchall()
+            return [self._entry(row) for row in rows], total
+
+        # Score candidates once and return the total even when the page is empty.
+        rows = self.connection.execute(
+            f"""
+            WITH ranked AS MATERIALIZED (
+                SELECT *, search_rank(?, name, manufacturer, filament_type,
+                                      parent_type, hex_color) AS rank
+                FROM {source}{where}
+            )
+            SELECT page.*, totals.total
+            FROM (SELECT count(*) AS total FROM ranked WHERE rank IS NOT NULL) totals
+            LEFT JOIN (
+                SELECT * FROM ranked WHERE rank IS NOT NULL
+                ORDER BY rank, {order} LIMIT ? OFFSET ?
+            ) page ON TRUE
+            ORDER BY rank, {order}
+            """,
+            (query, *values, limit, offset),
+        ).fetchall()
+        return [self._entry(row) for row in rows if row["id"] is not None], rows[0]["total"]
 
     @staticmethod
     def _entry(row: sqlite3.Row) -> CatalogueEntry:

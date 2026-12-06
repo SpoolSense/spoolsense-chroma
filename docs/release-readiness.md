@@ -46,7 +46,18 @@ not all block a beta.
 
 ## Candidate checks
 
-Checks repeated after the reference/capacity changes on December 6, 2026:
+Checks after the measurement/search update on December 6, 2026:
+
+- `.venv/bin/ruff check .` and `.venv/bin/pytest -q`: passed, 234 tests with the
+  same three dependency warnings below.
+- `tests/browser/workbench.cjs`: passed against the measurement-aware API;
+  `node --check src/spoolsense_chroma/static/app.js` and `git diff --check` passed.
+- New tests cover SQLite upgrade and concurrent import, atomic replay/conflict
+  handling, scope precedence, derived/measured Lab, CLI exchange, public catalogue
+  isolation and typo search ordering/pagination.
+- The preceding reference/export commit `1390f6a` passed GitHub CI on `dev`.
+
+Earlier checks after the reference/capacity changes on December 6, 2026:
 
 - `.venv/bin/ruff check .`: passed.
 - `.venv/bin/pytest -q`: 194 passed with the same three dependency warnings below.
@@ -74,8 +85,8 @@ Earlier checks on December 6, before these reference/capacity changes:
   passed. The first image build exposed the missing `.dockerignore` license
   exception; that was fixed before the successful build.
 
-These are local checks. No new remote CI run, slicer GUI validation, physical
-print or physical-Pi benchmark was performed for this candidate. There is no
+The earlier reference/export commit passed remote CI. No new slicer GUI
+validation, physical print or physical-Pi benchmark was performed for these changes. There is no
 repository `AGENTS.md` or `CLAUDE.md`; the supplied standing instructions applied.
 
 ## Public deployment and publication
@@ -95,10 +106,30 @@ Ship the matching source and license notices with distributions.
 Measured calibration profiles (#28) should precede accuracy claims or a
 palette-advisor recommendation (#26). Neither the generic layer model nor
 the optional Prusa correction is calibrated to an arbitrary user's printer.
-Per-color recipe overrides (#21), swap/purge estimates (#27), fuzzy catalogue
-search (#9) and broader printer/profile support can follow the beta. A
+Per-color recipe overrides (#21), swap/purge estimates (#27) and broader
+printer/profile support can follow the beta. Typo-tolerant catalogue search
+(#9) is implemented. A
 historical issue requesting bundled private Grinch fixtures should be rewritten;
 redistribution rights have not been established. Original synthetic fixtures
 cover automated format tests instead.
+
+## New integration issues: implementation order
+
+| Priority | Issue | Current position |
+| --- | --- | --- |
+| 1 | #32 measurement storage | Local schema, migration, selection, import/export and solver adapters implemented. Middleware field agreement remains open; see [measurement contract status](measurements.md#middleware-contract-status). |
+| 2 | #30 TD1S driver | Ready for protocol/library evaluation and mock-driven implementation; actual compatibility needs a device. |
+| 3 | #31 scanner API/settings | Depends on driver lifecycle and capture ownership. |
+| 4 | #34 Spoolman integration | Needs the agreed measurement contract, field discovery and explicit save semantics. |
+| 5 | #33 measurement/RFID workflow | Combines capture, identity and approved persistence after those interfaces exist. |
+| 6 | #35 printer palette sync | Read-only assignment API contract and handling of empty/unknown physical slots needed. |
+| 7 | #37 deployment workflow | Document and test once scanner/inventory paths exist; native and Docker USB need separate checks. |
+| 8 | #36 TD-aware prediction | Requires printed measurements and held-out comparisons, not just software implementation. |
+
+The code now covers #19 test swatch export and #22 mapping/material warnings.
+#21 still needs per-row recipe overrides. #25's original two-extra-slot limit
+was superseded by the user's 16-slot capacity request; printer-derived capacity
+is still part of future printer integration. #29 has licensing/docs prepared,
+but repository publication has not been performed.
 
 No GitHub issues are closed automatically by this readiness assessment.

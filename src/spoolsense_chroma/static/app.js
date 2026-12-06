@@ -100,7 +100,7 @@ function renderPalette() {
     button.type = "button";
     button.setAttribute("aria-label", `Edit slot ${filament.slot}, ${filament.name}`);
     const text = element("span");
-    const details = [filament.manufacturer, filament.material, filament.lab ? "Measured CIELAB" : "Hex estimate", colorSource(filament)];
+    const details = [filament.manufacturer, filament.material, filament.lab && filament.lab_provenance !== "derived" ? "Measured CIELAB" : "Hex estimate", colorSource(filament)];
     const description = element("span", "slot-detail", details.filter(Boolean).join(" · "));
     description.id = `slot-${filament.slot}-details`;
     button.setAttribute("aria-describedby", description.id);
@@ -209,8 +209,8 @@ function renderRecipes() {
 function solveSettings() {
   return {
     targets: scene.targets.map(({ hex }) => hex),
-    filaments: palette.map(({ name, manufacturer, hex, material, lab }) => ({
-      name, manufacturer: manufacturer || "Unspecified", hex, material, lab,
+    filaments: palette.map(({ name, manufacturer, hex, material, lab, lab_provenance, td_mm }) => ({
+      name, manufacturer: manufacturer || "Unspecified", hex, material, lab, lab_provenance, td_mm,
     })),
     step_percent: 10,
     max_components: 3,
@@ -336,7 +336,7 @@ function fillEditor(filament) {
 
 function updateEditorColorSource(message = "") {
   const entered = labInputs.filter((input) => input.value !== "").length;
-  const prediction = entered === labInputs.length ? "Predictions will use measured CIELAB."
+  const prediction = entered === labInputs.length ? (editorColor.lab_provenance === "derived" ? "Predictions will use Lab derived from hex." : "Predictions will use measured CIELAB.")
     : entered ? "Complete all three CIELAB fields to use measurements."
     : "Predictions will use a hex estimate.";
   byId("editor-color-source").textContent = `${colorSource(editorColor)}. ${message}${prediction}`;
@@ -387,7 +387,7 @@ async function searchCatalogue(offset = 0) {
       const label = element("span");
       const details = [
         entry.manufacturer, entry.type || entry.material, entry.hex,
-        entry.lab ? "Measured CIELAB" : entry.origin === "manual" ? "Custom hex" : "Catalogue hex",
+        entry.lab && entry.lab_provenance !== "derived" ? "Measured CIELAB" : entry.origin === "manual" ? "Custom hex" : "Catalogue hex",
         entry.origin === "manual" ? "Local entry" : "",
       ];
       label.append(element("span", "slot-name", entry.name), element("span", "slot-detail", details.filter(Boolean).join(" · ")));
@@ -486,6 +486,8 @@ form.addEventListener("submit", async (event) => {
     material: byId("filament-material").value.trim(),
     hex: hexInput.value.toUpperCase(),
     lab: hasLab ? values.map(Number) : null,
+    lab_provenance: hasLab ? (editorColor.lab_provenance || "measured") : null,
+    td_mm: editorColor.td_mm ?? null,
   };
   if (!filament.name || !filament.material || (hasLab && !values.every(Boolean))) {
     errorNode.textContent = "Enter a name and material, and complete all three measured Lab fields if used.";

@@ -13,12 +13,20 @@ from urllib.parse import quote
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .colors import Lab, hex_to_lab, hex_to_srgb, srgb_to_hex, validate_lab
 from .limits import MAX_FILAMENTS
+from .measurements import validate_derived_lab
 from .mixing import YuleNielsenMixingModel
 from .reader import read_3mf
 from .reference import REFERENCE_FILENAME, annotate_reference, reference_3mf
@@ -57,6 +65,20 @@ class FilamentInput(BaseModel):
     material: str = Field(default="PLA", min_length=1, max_length=80)
     hex: str
     lab: tuple[float, float, float] | None = None
+    lab_provenance: Literal["measured", "derived"] | None = None
+    td_mm: float | None = Field(default=None, ge=0, strict=True)
+
+    @model_validator(mode="after")
+    def color_provenance(self):
+        if self.lab is None:
+            if self.lab_provenance is not None:
+                raise ValueError("Lab provenance requires Lab coordinates")
+        elif self.lab_provenance is None:
+            # Existing API callers supplied measured Lab before provenance was explicit.
+            self.lab_provenance = "measured"
+        elif self.lab_provenance == "derived":
+            validate_derived_lab(self.hex, self.lab)
+        return self
 
     @field_validator("hex")
     @classmethod
@@ -118,7 +140,7 @@ def _solve(body: SolveInput) -> dict:
         "Experimental layer-mixing model: sidewall color estimates are not calibrated for your filaments or printer.",
         "Check physical slot mapping in the slicer before printing.",
     ]
-    if any(f.lab is None for f in body.filaments):
+    if any(f.lab_provenance != "measured" for f in body.filaments):
         warnings.append(
             "Some filament colors use screen hex values rather than measured Lab."
         )
@@ -127,7 +149,8 @@ def _solve(body: SolveInput) -> dict:
             "Mixed materials selected. Use compatible filaments of the same material."
         )
     labs = [
-        Lab(*f.lab) if f.lab is not None else hex_to_lab(f.hex) for f in body.filaments
+        Lab(*f.lab) if f.lab_provenance == "measured" else hex_to_lab(f.hex)
+        for f in body.filaments
     ]
     return {
         "mix_model": "yule-nielsen-n3",
@@ -413,6 +436,8 @@ def create_app(
                     "type": e.color.filament_type,
                     "hex": e.color.hex_color,
                     "lab": e.color.lab,
+                    "lab_provenance": "measured" if e.color.lab is not None else None,
+                    "td_mm": e.transmission_distance,
                     "origin": e.origin,
                 }
                 for e in entries
@@ -435,9 +460,10 @@ def create_app(
                     body.manufacturer,
                     body.name,
                     body.material,
-                    Lab(*body.lab) if body.lab is not None else None,
+                    Lab(*body.lab) if body.lab_provenance == "measured" else None,
                     body.hex,
-                )
+                ),
+                transmission_distance=body.td_mm,
             )
         return {"id": f"manual:{identifier}"}
 

@@ -35,6 +35,13 @@ download status and refresh all use that source. Public users can switch between
 operator-populated caches but cannot refresh them or read private manual values.
 Switching sources does not change a filament already chosen for the palette.
 
+Search splits the query at whitespace and requires every term to match. Literal
+substrings match the brand, name, material, or hex code. When the term and the
+color-name word both have at least four letters, search also accepts one insertion,
+deletion, substitution, or adjacent transposition, such as `cayn` for `Cyan` or
+`magneta` for `Magenta`. Literal matches come first. Brand and material filters
+use case-insensitive exact values.
+
 `CHROMA_DB` or `--db` sets the base path. FilamentColors retains that original file;
 OFD uses a sibling with `.ofd` before the suffix. Manual entries and overrides
 belong to their selected source. Back up both files. Existing CLI/API operations

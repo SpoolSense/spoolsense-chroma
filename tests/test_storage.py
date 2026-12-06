@@ -128,6 +128,71 @@ def test_public_search_reads_original_source_even_with_private_override():
         assert store.search(q="public") == ([], 0)
 
 
+@pytest.mark.parametrize("query", ["magneta", "magnta", "magentta", "magentx"])
+def test_search_accepts_one_typo_in_a_color_name_word(query):
+    with ColorStore() as store:
+        store.upsert_synced(
+            "magenta",
+            FilamentColor("Example", "Deep-Magenta", "Silk", None, "#B70891"),
+            {"filament_type": {"parent_type": {"name": "PLA"}}},
+        )
+        matches, total = store.search(
+            q=f"eXam DEEP {query.upper()} PLA", brand=" EXAMPLE ", filament_type="pla"
+        )
+        assert total == 1
+        assert matches[0].id == "source:magenta"
+        assert store.search(q=query, brand="eaxmple") == ([], 0)
+        assert store.search(q=query, filament_type="slik") == ([], 0)
+        assert store.search(q=f"light {query}") == ([], 0)
+
+
+def test_search_preserves_literal_matches_and_limits_typo_matching_to_color_names():
+    with ColorStore() as store:
+        store.upsert_synced(
+            "cyan",
+            FilamentColor("Example", "Cyan", "Silk", None, "#ABCDEF"),
+            {"filament_type": {"parent_type": {"name": "Nylon"}}},
+        )
+        store.upsert_synced("code", color("ABCDEX"), {})
+        for query in ("cayn", "cya", "exam silk nylon abcdef", "#abcdef"):
+            matches, total = store.search(q=query)
+            assert total == 1
+            assert matches[0].id == "source:cyan"
+        for query in ("cay", "slik", "nylno", "eaxmple", "#abcdee", "abcdee", "orange"):
+            assert store.search(q=query) == ([], 0)
+
+
+def test_search_ranks_literal_matches_before_typos_on_every_page():
+    with ColorStore() as store:
+        for source_id, brand, name in [
+            ("4", "A Brand", "Deap Magneta"),
+            ("3", "B Brand", "Deep Magneta"),
+            ("2", "B Brand", "Deep Magneta"),
+            ("1", "Z Brand", "Deep Magenta"),
+        ]:
+            store.upsert_synced(
+                source_id, FilamentColor(brand, name, "PLA", None, "#777777"), {}
+            )
+        for offset, source_id in enumerate(["1", "2", "3", "4"]):
+            matches, total = store.search(q="deep magenta", limit=1, offset=offset)
+            assert total == 4
+            assert [entry.source_id for entry in matches] == [source_id]
+        assert store.search(q="deep magenta", limit=1, offset=4) == ([], 4)
+
+
+def test_search_applies_typos_only_to_the_visible_catalogue():
+    with ColorStore() as store:
+        store.upsert_synced("sample", color("Cyan"), {})
+        store.save_manual(color("Magenta"), source_id="sample")
+        store.save_manual(color("Dark Magenta"))
+        assert store.search(q="magneta")[1] == 2
+        assert store.search(q="magneta", include_manual=False) == ([], 0)
+        assert store.search(q="cayn") == ([], 0)
+        results, total = store.search(q="cayn", include_manual=False)
+        assert total == 1
+        assert results[0].origin == "synced"
+
+
 def test_migration_preserves_old_rows_and_overrides(tmp_path):
     path = tmp_path / "legacy.db"
     conn = sqlite3.connect(path)

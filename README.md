@@ -82,13 +82,30 @@ belong to the selected database. Existing filamentcolors data stays in its
 original file. Omitting `--source` on the CLI or `source` on existing HTTP
 endpoints retains filamentcolors compatibility.
 
-Brand and type filters are case-insensitive exact matches; the main search
-matches words across brand, color and type. The PLA filter includes product
+Brand and type filters are case-insensitive exact matches. The main search
+matches words across brand, color and type, and tolerates a single typo in
+color-name words of four or more letters. Literal matches appear first. The PLA filter includes product
 variants whose parent material is PLA. The December 3 snapshot had 2,258 swatches,
 including 1,250 with measured Lab; counts change as the source grows. OFD imports
 single-color variants with valid hex values and excludes explicitly multicolor
 variants. See [database comparison](docs/catalogue-sources.md) for the choice of
 default, coverage and limitations.
+
+## Local filament measurements
+
+Store approved optical readings independently of catalogue colors. The local
+measurement ledger records spool/batch/shared-filament scope, measured versus
+hex-derived Lab, optional TD in millimeters, source, timestamp and stability.
+
+```sh
+uv run spoolsense-chroma measurements import readings.json
+uv run spoolsense-chroma measurements export --output backup.json
+uv run spoolsense-chroma measurements resolve --spool local:sample-a
+```
+
+This is a local data foundation. Scanner capture, RFID and inventory connections
+are not implemented yet. TD is preserved as metadata and does not change the
+mixing prediction. See [measurement schema and workflow](docs/measurements.md).
 
 ## Conversion targets
 
