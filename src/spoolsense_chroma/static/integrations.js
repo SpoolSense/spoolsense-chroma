@@ -92,6 +92,14 @@ const integrationGate = {
     byId("printer-add").disabled = byId("printer-save").disabled = byId("integrations-close").disabled = locked;
   }
 
+  function paletteIdentity(snapshot) {
+    return JSON.stringify({ printer: snapshot.printer, status: snapshot.status, slots: (snapshot.slots || []).map((slot) => ({
+      id: slot.id, position: slot.position, state: slot.state, spool_id: slot.spool_id,
+      spool_scope_id: slot.spool_scope_id, material: slot.material, name: slot.filament_name || slot.name,
+      palette_values: slot.palette_values, color_source: slot.color_source,
+    })) });
+  }
+
   function showConnections(connections) {
     rows.replaceChildren();
     snapshots.replaceChildren();
@@ -132,13 +140,30 @@ const integrationGate = {
               label.prepend(confirm);
               result.append(label);
             }
-            apply.addEventListener("click", () => {
-              if (apply.disabled) return;
-              updatePalette(paletteSlots.map((slot) => ({ ...slot.palette_values, name: slot.filament_name || slot.name, material: slot.material || "Unknown", manufacturer: "", source: slot.color_source, synthetic: false,
-                printer_slot: { connection_id: connection.id, slot_id: slot.id, position: slot.position, observed_at: slot.observed_at, fetched_at: snapshot.fetched_at, provider: connection.provider, spool_id: slot.spool_id, spool_scope_id: slot.spool_scope_id, state: slot.state },
-              })));
-              setStatus(`Palette loaded from ${connection.name}. Confirm the physical slot order before converting.`);
-              dialog.close();
+            apply.addEventListener("click", async () => {
+              if (apply.disabled || !integrationGate.begin()) return;
+              apply.disabled = true;
+              try {
+                const latest = await request(`/api/printers/${encodeURIComponent(connection.id)}/snapshot`, { cache: "no-store" });
+                if (current !== generation || !dialog.open) return;
+                if (paletteIdentity(latest) !== paletteIdentity(snapshot)) {
+                  result.replaceChildren(element("p", "form-help", "Printer slots changed or expired. Read printer slots again and review them before replacing the palette."));
+                  return;
+                }
+                const latestSlots = latest.slots.slice(0, occupiedEnd);
+                const invalid = latestSlots.find((slot) => Array.from(slot.material || "Unknown").length > 80);
+                if (invalid) {
+                  result.replaceChildren(element("p", "form-help", `Slot ${invalid.position} has a material label longer than 80 characters. Correct it in the inventory provider or configure the palette manually. Your palette is unchanged.`));
+                  return;
+                }
+                updatePalette(latestSlots.map((slot) => ({ ...slot.palette_values, name: slot.filament_name || slot.name, material: slot.material || "Unknown", manufacturer: "", source: slot.color_source, synthetic: false,
+                  printer_slot: { connection_id: connection.id, slot_id: slot.id, position: slot.position, observed_at: slot.observed_at, fetched_at: latest.fetched_at, provider: connection.provider, spool_id: slot.spool_id, spool_scope_id: slot.spool_scope_id, state: slot.state },
+                })));
+                setStatus(`Palette loaded from ${connection.name}. Confirm the physical slot order before converting.`);
+                dialog.close();
+              } catch (error) {
+                if (current === generation && dialog.open) result.append(element("p", "form-help", error.message));
+              } finally { apply.disabled = false; integrationGate.end(); }
             });
             result.append(apply);
           } else if (slots.length) {

@@ -103,7 +103,7 @@ async function printers(page) {
     const complete = reads.length > 1;
     const slots = ["#FF1200", "#0A84AA", "#FFFFFF"].map((hex, index) => {
       const unknown = index === 1 && !complete;
-      const empty = index === 2 && reads.length > 2;
+      const empty = index === 2 && reads.length > 3;
       return { id: entities[index], position: index + 1, name: ["Left", "Center", "Right"][index],
         state: unknown ? "unknown" : empty ? "empty" : "loaded", observed_at: "2026-12-01T08:15:00Z",
         verified_loaded: false, palette_values: unknown || empty ? null : { hex, lab: null, lab_provenance: null, td_mm: null },
@@ -153,7 +153,7 @@ async function printers(page) {
   await refresh.click();
   await apply.click();
   await page.locator("#integrations-dialog").waitFor({ state: "hidden" });
-  assert.deepEqual(reads, ["GET", "GET"]);
+  assert.deepEqual(reads, ["GET", "GET", "GET"]);
   assert.deepEqual(await page.locator("#palette-slots .slot").evaluateAll((slots) => slots.map((slot) => slot.getAttribute("aria-label"))),
     ["Edit slot 1, Left", "Edit slot 2, Center", "Edit slot 3, Right"]);
   await open(page);
@@ -218,6 +218,46 @@ async function lastKnownPalette(page) {
   await page.locator("#scanner-capture-status").getByText(denied).waitFor();
   assert.deepEqual(calls, [{ device_id: device.id, inline: true }]);
   assert.equal(await page.locator("#scanner-review").isVisible(), false);
+}
+
+async function paletteImportValidation(page) {
+  const printer = { id: connectionId, name: "Fixture printer", provider: "middleware",
+    url: "https://printer.example.invalid", entities: [] };
+  let reads = 0;
+  let scenario;
+  await page.route("**/api/printers/settings", (route) => route.fulfill({ json: { connections: [printer] } }));
+  await page.route("**/api/inventory/measurements?*", (route) => route.fulfill({ json: { measurements: [], has_more: false } }));
+  await page.route(`**/api/printers/${connectionId}/snapshot`, (route) => {
+    reads++;
+    const expired = scenario.expire && reads > 1;
+    return route.fulfill({ json: { printer, status: expired ? "partial" : "ready", message: "Fixture slots",
+      fetched_at: new Date().toISOString(), slots: [1, 2].map((position) => ({
+        id: `slot-${position}`, position, name: `Reference ${position}`, state: expired ? "stale" : "loaded",
+        palette_values: expired ? null : { hex: "#123456" }, material: position === 1 ? "P".repeat(scenario.length) : "PLA",
+        observed_at: new Date().toISOString(), color_source: "Fixture color",
+      })) } });
+  });
+  for (scenario of [{ expire: true, length: 3 }, { expire: false, length: 81 }, { expire: false, length: 80 }]) {
+    reads = 0;
+    await page.goto(url);
+    await page.locator("#palette-slots .slot").first().waitFor();
+    const previous = await page.locator("#palette-slots .slot").allTextContents();
+    await open(page);
+    await button(page, "Read printer slots").click();
+    await button(page, "Replace palette with these slots").click();
+    if (scenario.expire || scenario.length > 80) {
+      await page.locator("#printer-snapshots").getByText(scenario.expire ? /changed or expired/ : /Slot 1.*longer than 80/).waitFor();
+      assert.deepEqual(await page.locator("#palette-slots .slot").allTextContents(), previous);
+      assert.ok(await page.locator("#integrations-dialog").isVisible());
+    } else {
+      await page.locator("#integrations-dialog").waitFor({ state: "hidden" });
+      assert.deepEqual(await page.locator("#palette-slots .slot").evaluateAll((slots) => slots.map((slot) => slot.getAttribute("aria-label"))),
+        ["Edit slot 1, Reference 1", "Edit slot 2, Reference 2"]);
+      await button(page, "Edit slot 1, Reference 1").click();
+      assert.equal(await page.getByLabel("Material", { exact: true }).inputValue(), "P".repeat(80));
+    }
+    assert.equal(reads, 2);
+  }
 }
 
 async function inlineCapture(page) {
@@ -375,7 +415,7 @@ async function settingsWrites(page) {
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMA_BROWSER_EXECUTABLE });
   try {
-    for (const workflow of [measurements, printers, lastKnownPalette, inlineCapture, settingsWrites]) {
+    for (const workflow of [measurements, printers, lastKnownPalette, paletteImportValidation, inlineCapture, settingsWrites]) {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
