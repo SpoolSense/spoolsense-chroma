@@ -1,5 +1,6 @@
 """Private printer connections and explicit read-only inventory sync."""
 
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
 
@@ -14,9 +15,10 @@ from .printer_inventory import (
     home_assistant_snapshot,
     printer_summary,
 )
-from .printer_middleware import middleware_snapshot
+from .printer_middleware import middleware_snapshot, observation_is_fresh
 from .printer_settings import (
     MAX_SETTINGS_BYTES,
+    PrinterConnection,
     PrinterSettings,
     PrinterSettingsError,
     PrinterSettingsInput,
@@ -106,11 +108,9 @@ class PrinterAccess:
 
     def snapshot(self, connection_id: str) -> PrinterSnapshot:
         """Fetch a new snapshot for a configured connection."""
-        return self._snapshot(connection_id, include_palette=True)
+        return self._snapshot(self._connection(connection_id), include_palette=True)
 
-    def _snapshot(
-        self, connection_id: str, *, include_palette: bool
-    ) -> PrinterSnapshot:
+    def _connection(self, connection_id: str) -> PrinterConnection:
         self.private()
         with self.lock:
             if self.configuration_error:
@@ -125,6 +125,11 @@ class PrinterAccess:
             )
         if connection is None:
             raise HTTPException(404, "Printer connection was not found")
+        return connection
+
+    def _snapshot(
+        self, connection: PrinterConnection, *, include_palette: bool
+    ) -> PrinterSnapshot:
         if connection.provider == "middleware":
             result = middleware_snapshot(
                 connection,
@@ -143,7 +148,8 @@ class PrinterAccess:
 
     def verified_spool(self, connection_id: str, slot_id: str) -> dict:
         """Resolve a fresh, explicitly verified slot for a capture workflow."""
-        snapshot = self._snapshot(connection_id, include_palette=False)
+        connection = self._connection(connection_id)
+        snapshot = self._snapshot(connection, include_palette=False)
         if snapshot.status in ("blocked", "unavailable"):
             raise HTTPException(409, snapshot.message)
         slot = next((item for item in snapshot.slots if item.id == slot_id), None)
@@ -164,6 +170,16 @@ class PrinterAccess:
                 409, "The mapped printer slot has no verified Spoolman scope"
             )
         spool = self.inventory.get_spool(slot.spool_id, expected_namespace=namespace)
+        with self.lock:
+            if connection not in self.settings.connections:
+                raise HTTPException(
+                    409, "Printer connection changed while resolving the assigned spool"
+                )
+            if not observation_is_fresh(slot.observed_at, datetime.now(UTC)):
+                raise HTTPException(
+                    409,
+                    "Printer slot observation expired while resolving the assigned spool",
+                )
         return {
             **spool,
             "printer_name": snapshot.printer.get("name"),

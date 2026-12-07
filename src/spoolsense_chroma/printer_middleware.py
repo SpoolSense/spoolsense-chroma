@@ -102,7 +102,7 @@ class MiddlewareSnapshot(ContractModel):
         return self
 
 
-def _fresh(observed_at: datetime | None, now: datetime) -> bool:
+def observation_is_fresh(observed_at: datetime | None, now: datetime) -> bool:
     return (
         observed_at is not None
         and -_FUTURE_TOLERANCE <= now - observed_at <= _OBSERVATION_AGE
@@ -117,7 +117,7 @@ def _normalize_slots(
     include_palette: bool,
 ) -> list[PrinterSlot]:
     namespace = snapshot.spoolman_namespace
-    current = snapshot.status != "unavailable" and _fresh(
+    current = snapshot.status != "unavailable" and observation_is_fresh(
         _timestamp(snapshot.observed_at), now
     )
     deadline = monotonic() + _REQUEST_TIMEOUT
@@ -126,7 +126,7 @@ def _normalize_slots(
     result = []
     for slot in snapshot.slots:
         observed_at = _timestamp(slot.observed_at)
-        fresh = current and _fresh(observed_at, now)
+        fresh = current and observation_is_fresh(observed_at, now)
         state = slot.state
         if not fresh and (
             state in ("empty", "loaded")
@@ -244,7 +244,7 @@ def middleware_snapshot(
     if snapshot.status == "unavailable":
         status = "unavailable"
         message = "Middleware could not verify current Moonraker state."
-    elif not _fresh(_timestamp(snapshot.observed_at), now):
+    elif not observation_is_fresh(_timestamp(snapshot.observed_at), now):
         status = "partial"
         message = "Middleware printer inventory is stale. Sync again before use."
     elif snapshot.status == "partial" or any(

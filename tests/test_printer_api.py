@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from spoolsense_chroma import printer_api
 from spoolsense_chroma.printer_api import PrinterAccess
 from spoolsense_chroma.printer_inventory import PrinterSlot, PrinterSnapshot
 from spoolsense_chroma.printer_settings import MAX_SETTINGS_BYTES, PrinterSettingsStore
@@ -336,7 +337,16 @@ def test_large_and_compressed_tray_responses_never_supply_palette_values(tmp_pat
 def test_verified_slot_lookup_requires_expected_spoolman_namespace(
     tmp_path, monkeypatch
 ):
-    _client, access = create_client(tmp_path / "db")
+    client, access = create_client(tmp_path / "db")
+    with client:
+        [connection] = save(
+            client,
+            {
+                "name": "Fixture printer",
+                "provider": "middleware",
+                "url": "http://middleware.invalid:5001",
+            },
+        )
     observed = datetime.now(UTC)
     slot = PrinterSlot(
         "T0", 1, "T0", "loaded", True, 19, "spoolman:fixture:spool:19", observed
@@ -359,12 +369,25 @@ def test_verified_slot_lookup_requires_expected_spoolman_namespace(
 
     monkeypatch.setattr(access, "_snapshot", snapshot)
     monkeypatch.setattr(access.inventory, "get_spool", read_spool)
-    assert access.verified_spool("connection", "T0") == {
+    assert access.verified_spool(connection["id"], "T0") == {
         **expected,
         "printer_name": "Fixture printer",
         "slot_name": "T0",
         "printer_scope_id": "middleware:fixture",
     }
+
+    class LaterClock:
+        @staticmethod
+        def now(_zone):
+            return observed + timedelta(seconds=31)
+
+    def delayed_lookup(spool_id, *, expected_namespace):
+        monkeypatch.setattr(printer_api, "datetime", LaterClock)
+        return read_spool(spool_id, expected_namespace=expected_namespace)
+
+    monkeypatch.setattr(access.inventory, "get_spool", delayed_lookup)
+    with pytest.raises(HTTPException, match="expired while resolving"):
+        access.verified_spool(connection["id"], "T0")
 
 
 def middleware_payload(**updates):
