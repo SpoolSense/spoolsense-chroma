@@ -4,6 +4,7 @@ import re
 import httpx
 import pytest
 
+from spoolsense_chroma import inventory
 from spoolsense_chroma.inventory import (
     InventoryConfigurationError,
     InventoryNotFound,
@@ -111,6 +112,155 @@ def test_namespaces_match_root_and_api_urls_but_separate_instances():
     assert root == identity("https://one.invalid/path/api/v1/", "second")
     assert root != identity("https://one.invalid/elsewhere", "first")
     assert root != identity("https://two.invalid/path", "first")
+
+
+def test_search_by_exact_spool_id_skips_archived_and_missing_spools():
+    calls = []
+
+    def respond(request):
+        assert request.method == "GET"
+        calls.append(request.url)
+        spool_id = int(request.url.path.rsplit("/", 1)[1])
+        if spool_id == 19:
+            return httpx.Response(404)
+        return httpx.Response(200, json=spool(id=spool_id, archived=spool_id == 18))
+
+    client = SpoolmanClient(
+        "https://inventory.invalid", transport=httpx.MockTransport(respond)
+    )
+    assert [row["spool_id"] for row in client.search(" ID:17 ")["spools"]] == [17]
+    assert client.search("id:17", offset=1) == {
+        "spools": [],
+        "total": 1,
+        "has_more": False,
+    }
+    for spool_id in (18, 19):
+        assert client.search(f"id:{spool_id}") == {
+            "spools": [],
+            "total": 0,
+            "has_more": False,
+        }
+    assert [url.path for url in calls] == [
+        "/api/v1/spool/17",
+        "/api/v1/spool/17",
+        "/api/v1/spool/18",
+        "/api/v1/spool/19",
+    ]
+    assert all(not url.params for url in calls)
+
+
+def test_exact_id_search_respects_vendor_and_material_filters():
+    calls = []
+
+    def respond(request):
+        assert request.method == "GET"
+        calls.append(request.url)
+        if request.url.path.endswith("/17"):
+            return httpx.Response(200, json=spool())
+        assert request.url.params["filament.vendor.name"] == '"Vendor",Other'
+        assert request.url.params["allow_archived"] == "false"
+        assert "filament.name" not in request.url.params
+        material = request.url.params["filament.material"]
+        rows = [spool()] if material == '"PLA"' else [spool(id=18)]
+        return httpx.Response(200, json=rows, headers={"x-total-count": "1"})
+
+    client = SpoolmanClient(
+        "https://inventory.invalid", transport=httpx.MockTransport(respond)
+    )
+    assert [
+        row["spool_id"]
+        for row in client.search("id:17", '"Vendor",Other', '"PLA"')["spools"]
+    ] == [17]
+    assert client.search("id:17", '"Vendor",Other', '"PETG"') == {
+        "spools": [],
+        "total": 0,
+        "has_more": False,
+    }
+    assert [url.path for url in calls] == [
+        "/api/v1/spool/17",
+        "/api/v1/spool",
+        "/api/v1/spool/17",
+        "/api/v1/spool",
+    ]
+
+
+def test_exact_catalogue_color_paginates_filtered_active_matches():
+    catalogue = []
+    for spool_id in range(1, 104):
+        item = spool(
+            id=spool_id, archived=spool_id == 2, extra={"color_field": '"aaccbb"'}
+        )
+        item["filament"]["color_hex"] = (
+            "aaccbbFF"
+            if spool_id in (2, 4, 7, 101, 103)
+            else "aaccbb00"
+            if spool_id == 3
+            else "aaccbc"
+        )
+        if spool_id == 4:
+            item["filament"]["multi_color_hexes"] = "aaccbb,ff0000"
+        catalogue.append(item)
+    offsets = []
+
+    def respond(request):
+        assert request.method == "GET"
+        if request.url.path.endswith("/field/spool"):
+            return httpx.Response(
+                200,
+                json=[
+                    {"key": "color_field", "entity_type": "spool", "field_type": "text"}
+                ],
+            )
+        assert request.url.path.endswith("/spool")
+        assert request.url.params["filament.vendor.name"] == "Vendor"
+        assert request.url.params["filament.material"] == "PLA"
+        assert request.url.params["allow_archived"] == "false"
+        assert request.url.params["sort"] == "id:asc"
+        assert (
+            "filament.name" not in request.url.params
+            and "color_hex" not in request.url.params
+        )
+        offset = int(request.url.params["offset"])
+        offsets.append(offset)
+        limit = int(request.url.params["limit"])
+        return httpx.Response(
+            200,
+            json=catalogue[offset : offset + limit],
+            headers={"x-total-count": "103"},
+        )
+
+    client = SpoolmanClient(
+        "https://inventory.invalid",
+        fields={("spool", "hex"): "color_field"},
+        transport=httpx.MockTransport(respond),
+    )
+    first = client.search("#aaccbb", "Vendor", "PLA", limit=1)
+    assert [row["spool_id"] for row in first["spools"]] == [7]
+    assert first["total"] is None and first["has_more"]
+    second = client.search("#AACCBB", "Vendor", "PLA", limit=2, offset=1)
+    assert [row["spool_id"] for row in second["spools"]] == [101, 103]
+    assert second["total"] == 3 and not second["has_more"]
+    assert offsets == [0, 100, 0, 100]
+
+
+def test_catalogue_color_search_fails_clearly_if_scan_limit_is_reached(monkeypatch):
+    monkeypatch.setattr(inventory, "_ACTIVE_SCAN_LIMIT", 100)
+    counts = []
+
+    def respond(request):
+        counts.append(int(request.url.params["offset"]))
+        return httpx.Response(
+            200,
+            json=[spool(id=spool_id) for spool_id in range(1, 101)],
+            headers={"x-total-count": "110"},
+        )
+
+    client = SpoolmanClient(
+        "https://inventory.invalid", transport=httpx.MockTransport(respond)
+    )
+    with pytest.raises(InventoryUnavailable, match="bounded search limit"):
+        client.search("#FF3322")
+    assert counts == [0]
 
 
 @pytest.mark.parametrize(

@@ -7,11 +7,20 @@ from time import monotonic
 from typing import Annotated
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    field_validator,
+    model_validator,
+)
 
 from .calibration import ReferenceInput, reference_check
 from .colors import hex_to_lab
+from .inline_settings import InlineSettings, InlineSettingsError, InlineSettingsStore
 from .measurements import Measurement, MeasurementBundle, MeasurementStore
+from .printer_api import InlineAssignmentChanged
 from .scanner import ScannerBusy, ScannerNotFound, ScannerService, ScannerUnavailable
 from .storage import ColorStore
 
@@ -22,12 +31,22 @@ class CaptureInput(BaseModel):
     scope_id: str | None = Field(default=None, min_length=3, max_length=230)
     inventory_spool_id: int | None = Field(default=None, ge=1, strict=True)
     inventory_scope_id: str | None = Field(default=None, min_length=3, max_length=230)
+    inline: StrictBool = False
 
     @model_validator(mode="after")
     def one_identity(self):
-        if (self.scope_id is None) == (self.inventory_spool_id is None):
+        if (
+            sum(
+                (
+                    self.scope_id is not None,
+                    self.inventory_spool_id is not None,
+                    self.inline,
+                )
+            )
+            != 1
+        ):
             raise ValueError(
-                "Choose either a local spool identity or an inventory spool"
+                "Choose one spool identity: local, inventory, or the inline TD1S slot"
             )
         if (self.inventory_scope_id is None) != (self.inventory_spool_id is None):
             raise ValueError("Inventory capture requires the selected spool scope")
@@ -56,11 +75,17 @@ class CaptureInput(BaseModel):
 
 
 def scanner_router(
-    db_path: Path, *, public: bool, service: ScannerService | None, inventory=None
+    db_path: Path,
+    *,
+    public: bool,
+    service: ScannerService | None,
+    inventory=None,
+    printers=None,
 ):
     router = APIRouter(prefix="/api/scanner")
     lock = Lock()
     captures = {}
+    mapping_store = InlineSettingsStore(db_path)
     retention_seconds = 600
     max_captures = 16
 
@@ -79,6 +104,8 @@ def scanner_router(
         except ScannerNotFound as exc:
             raise HTTPException(404, str(exc)) from exc
         except ScannerUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
+        except InlineSettingsError as exc:
             raise HTTPException(503, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
@@ -106,6 +133,8 @@ def scanner_router(
         state = {**state, "scope_id": context["scope_id"]}
         if context.get("inventory_spool"):
             state["inventory_spool"] = context["inventory_spool"]
+        if context.get("inline_binding"):
+            state["inline_binding"] = context["inline_binding"]
         if state.get("result"):
             state["result"] = {
                 **state["result"],
@@ -113,6 +142,52 @@ def scanner_router(
                 "lab_provenance": "derived",
             }
         return state
+
+    @router.get("/settings")
+    def settings():
+        enabled()
+        return call(mapping_store.load)
+
+    @router.post("/settings")
+    def save_settings(body: InlineSettings):
+        scanner = enabled()
+        with lock:
+            try:
+                previous = mapping_store.load()
+            except InlineSettingsError:
+                previous = InlineSettings(mappings=())
+            changed = [row for row in body.mappings if row not in previous.mappings]
+            if changed:
+                if printers is None:
+                    raise HTTPException(503, "Printer inventory is unavailable")
+                devices = {device["id"] for device in call(scanner.discover)}
+                snapshots = {}
+                for row in changed:
+                    if row.device_id not in devices:
+                        raise HTTPException(409, "The selected TD1S is not connected")
+                    if row.connection_id not in snapshots:
+                        snapshots[row.connection_id] = printers.snapshot(
+                            row.connection_id
+                        )
+                    snapshot = snapshots[row.connection_id]
+                    if snapshot.status in ("unavailable", "blocked"):
+                        raise HTTPException(409, snapshot.message)
+                    if not any(slot.id == row.slot_id for slot in snapshot.slots):
+                        raise HTTPException(
+                            409,
+                            "The selected physical slot was not reported by this printer",
+                        )
+            call(mapping_store.save, body)
+            for context in captures.values():
+                binding = context.get("mapping")
+                if binding is not None and binding not in body.mappings:
+                    context["identity_changed"] = True
+            return body
+
+    def inline_spool(binding):
+        if printers is None:
+            raise HTTPException(503, "Printer inventory is unavailable")
+        return printers.verified_spool(binding.connection_id, binding.slot_id)
 
     @router.get("")
     def discover():
@@ -152,6 +227,22 @@ def scanner_router(
                     409, "Inventory changed. Select the spool again before measuring."
                 )
         with lock:
+            binding = None
+            inline_binding = None
+            if body.inline:
+                binding = call(mapping_store.load).for_device(body.device_id)
+                if binding is None:
+                    raise HTTPException(
+                        409, "Map this TD1S to a printer slot before an inline capture."
+                    )
+                spool = inline_spool(binding)
+                scope_id = spool["spool_scope_id"]
+                inline_binding = {
+                    **binding.model_dump(),
+                    "printer_name": spool["printer_name"],
+                    "slot_name": spool["slot_name"],
+                    "printer_scope_id": spool["printer_scope_id"],
+                }
             prune()
             state = call(scanner.start_capture, body.device_id, owner=owner)
             scope_id = ("simulated:" if state["simulated"] else "") + scope_id
@@ -159,18 +250,10 @@ def scanner_router(
                 "owner": owner,
                 "scope_id": scope_id,
                 "created": monotonic(),
-                "inventory_spool": {
-                    key: spool[key]
-                    for key in (
-                        "spool_id",
-                        "filament_id",
-                        "name",
-                        "manufacturer",
-                        "material",
-                    )
-                }
-                if spool
-                else None,
+                "mapping": binding,
+                "inline_binding": inline_binding,
+                "spool_scope_id": spool["spool_scope_id"] if spool else None,
+                "inventory_spool": spool,
             }
             while len(captures) > max_captures:
                 captures.pop(next(iter(captures)))
@@ -218,6 +301,8 @@ def scanner_router(
         enabled()
         with lock:
             context = context_for(capture_id, x_chroma_scanner_token)
+            if "approved" in context:
+                return context["approved"]
             state = snapshot(capture_id, context)
             result = state.get("result")
             if (
@@ -226,6 +311,37 @@ def scanner_router(
                 or result["stability"] != "stable"
             ):
                 raise HTTPException(409, "Capture a stable fresh reading before saving")
+            if binding := context.get("mapping"):
+                current_mapping = call(mapping_store.load).for_device(binding.device_id)
+                if context.get("identity_changed") or current_mapping != binding:
+                    context["identity_changed"] = True
+                    raise HTTPException(
+                        409,
+                        "The inline device mapping or assignment changed. Review the reading and capture again.",
+                    )
+                try:
+                    spool = inline_spool(binding)
+                except InlineAssignmentChanged:
+                    context["identity_changed"] = True
+                    raise
+                if (
+                    spool["spool_scope_id"] != context["spool_scope_id"]
+                    or spool["filament_id"] != context["inventory_spool"]["filament_id"]
+                    or spool["printer_scope_id"]
+                    != context["inline_binding"]["printer_scope_id"]
+                ):
+                    context["identity_changed"] = True
+                    raise HTTPException(
+                        409,
+                        "The inline printer or loaded spool changed. Review the reading and capture again.",
+                    )
+                result = {
+                    **result,
+                    "raw_data": {
+                        **(result.get("raw_data") or {}),
+                        "inline_binding": context["inline_binding"],
+                    },
+                }
             # Identity was fixed at capture start; save cannot silently retarget a spool.
             record = Measurement.model_validate(
                 {
@@ -248,9 +364,10 @@ def scanner_router(
                 MeasurementStore(store.connection).import_bundle(
                     MeasurementBundle(schema_version=1, measurements=[record])
                 )
-            return {
+            context["approved"] = {
                 "measurement": record.model_dump(mode="json"),
                 "palette_values": record.palette_values(),
             }
+            return context["approved"]
 
     return router

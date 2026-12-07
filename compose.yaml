@@ -4,6 +4,7 @@ services:
       context: .
       args:
         CHROMA_INSTALL_SCANNER: "${CHROMA_INSTALL_SCANNER:-0}"
+        CHROMA_INSTALL_RFID: "${CHROMA_INSTALL_RFID:-0}"
     init: true
     restart: unless-stopped
     mem_limit: "${CHROMA_MEMORY_LIMIT:-1g}"

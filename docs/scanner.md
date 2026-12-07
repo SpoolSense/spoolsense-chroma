@@ -138,32 +138,97 @@ IDs and firmware version from the device for diagnosis. Do not guess a serial
 port or install an unrelated driver. Serial permissions and exclusive-access
 behavior must be verified on the actual host.
 
-## Docker limitations
+## Docker scanner setup
 
-The default Chroma image omits the optional scanner dependencies and no USB device
-is mapped by Compose. Use native installation for initial scanner testing. A
-custom Linux image must install the scanner extra. Linux Docker also needs the
-specific host device mapped with `--device`/Compose `devices`, the host device's
-numeric group added with `--group-add`/`group_add`, and matching permissions for
-the non-root application user. See [Docker's device and group options](https://docs.docker.com/engine/containers/run/).
+Connect the TD1S to the Linux Docker host. Set `CHROMA_INSTALL_SCANNER=1` in
+the Compose `.env` to build the image with the optional scanner dependencies.
+Find the detected tty with `udevadm monitor --subsystem-match=tty` while
+connecting the TD1S. If Linux supplies a `/dev/serial/by-id/` symlink, it can
+identify the device across reconnects. Use `readlink -f` on it to find the
+current tty node. Keep device serial numbers out of tracked configuration.
 
-Mapping `/dev/ttyACM0` as an example is not sufficient evidence that a particular
-unit uses that path. Confirm its actual node and discovery visibility inside
-the container. Unplugging may recreate the node or change its path; restart or
-recreate the container with the correct mapping rather than assuming hotplug
-will work. Desktop Docker uses a VM: direct macOS/Windows host USB passthrough
-is not provided by this setup. A bridge would need separate implementation and
-validation. Avoid a privileged container merely to bypass device mapping.
+Check the numeric group and the mode of the detected tty. This command uses
+`/dev/ttyACM0` as an example.
+
+```sh
+stat -c '%a %g %n' /dev/ttyACM0
+```
+
+Enable the `devices` and `group_add` examples in `compose.yaml` or add the
+equivalent settings in a local `compose.override.yaml`. Map the actual tty
+at the same path inside the container so Linux serial discovery can match
+it to USB metadata. Replace the example group number with the one printed by
+`stat` and ensure that group has read/write permission on the host node. The
+image runs as a non-root user and needs only the mapped device and group.
+
+```sh
+docker compose up -d --build
+docker compose exec web python -c 'import serial, td1s; print(serial.VERSION)'
+docker compose exec web spoolsense-chroma scanner discover
+```
+
+Unplugging can remove the mapped node. On reconnect, confirm the current path
+and group, update the mapping if needed and run `docker compose up -d
+--force-recreate web`. Refresh the Hardware device list and start a new capture.
+The device mapping is resolved when the container starts. This setup targets
+Linux Docker Engine. Docker Desktop on macOS or Windows runs inside a VM and
+would need separate USB passthrough. [Docker device and group options](https://docs.docker.com/engine/containers/run/)
+
+On a printer Pi, install the scanner extra in Chroma's dedicated Python 3.12
+environment and grant the service account serial access. [Native Pi service](raspberry-pi.md#native-service-on-the-printer-pi)
 
 ## Integration combinations
+
+The accepted integration plan supports two measurement workflows. An **inline
+TD1S** is mapped to one printer slot and uses only that slot's verified loaded
+spool; staged candidates do not qualify. A **desk TD1S** defaults to manual
+Spoolman selection, with optional RFID from a separate reader excluded from
+middleware configuration. Configure these associations in **Integrations**, then select inline mode
+in the measurement dialog when using a mapped device. See [decision 4](integration-plan.md#decision-4-inline-and-desk-td1s-workflows).
+
+After changing a printer connection's URL or inventory provider, map its
+inline TD1S to the intended physical slot again before capturing a reading.
 
 | Setup | Available now |
 | --- | --- |
 | Chroma alone | Manual/catalogue palette, conversion, measurement ledger, scanner simulation. |
 | Chroma + TD1S | Local capture, review, explicit ledger save and editor update; physical verification pending. |
-| Chroma + Spoolman | Search and select physical spools. Save TD1S readings under the selected spool identity in the local ledger. Remote writes remain in #34. |
-| Chroma + SpoolSense middleware | RFID identification and printer assignment sync remain #33 and #35. |
-| Full stack | Depends on those integrations; not yet an end-to-end supported workflow. |
+| Chroma + Spoolman | Search and select physical spools. Save TD1S readings under the selected spool identity in the local ledger. Remote saves require a separate review in Integrations. |
+| Chroma + SpoolSense middleware | Versioned Klipper slot inventory, one connection per printer; requires the companion API. |
+| Chroma + SpoolSense RFID scanner | Direct tag identity via MQTT, or HTTP polling without a broker. |
+| Chroma + Home Assistant | Bambu tray inventory through explicitly ordered ha-bambulab entities. |
+| Full stack | Software workflows require physical acceptance on the target hardware. |
+
+See the accepted [integration decisions](integration-plan.md).
+Remote saves go directly to Spoolman spool extras, with explicit review and field-creation consent.
+The printer Pi uses the native service. A separate Docker host needs its own
+TD1S USB connection. A normal printer-bound scan/load is intended for inline
+measurement. Desk RFID uses a separate unlisted reader;
+that reader may still apply pending deductions to its tag and sync it to
+Spoolman under its own firmware behavior. Chroma sends no tag or printer command.
+
+Inline capture pins the device mapping, printer scope and loaded spool. Approval
+checks them again and rejects changed, staged, unknown or disconnected identity.
+The rejected reading remains inspectable until the capture expires; rescan after
+correcting identity. Without a provider transition sequence, an unobserved change
+away and back between checks cannot be detected.
+
+For desk RFID, install the optional MQTT dependency with
+`uv sync --locked --python 3.12 --extra scanner --extra rfid`. Without a broker,
+HTTP status polling requires no MQTT dependency. Allow the tag state and
+availability subscriptions on the broker. Present a fresh tag after connecting
+to establish current presence. Removing a tag or losing the connection clears
+the selectable identity. **Identify desk spool**
+shows the resolved spool for review before selection. Configure the reader and
+Chroma for the same Spoolman instance. Scanner status supplies a numeric spool
+ID without the Spoolman server identity, and separate instances can reuse IDs.
+Check **This scanner uses the same Spoolman server configured in Chroma** in
+reader settings to allow its numeric ID when the active spool has no conflicting
+UID link. Confirm again after changing readers, the active reader endpoint or
+the configured Spoolman server. Otherwise Chroma uses the tag UID and checks
+for matches across a complete active spool list in one bounded response.
+Review the displayed spool before using it. Choose a spool manually if Chroma
+cannot read the complete list or identify a unique match.
 
 Scanner routes and controls are disabled in public mode. A public website cannot
 use a visitor's USB scanner through this host service. Use a local instance for
@@ -190,3 +255,8 @@ unique serial numbers or private inventory identifiers:
 These checks remain open in #30. RFID identification, remote inventory updates
 and full-stack acceptance remain open in #33–37. Automated serial fixtures are
 synthetic and do not replace device tests.
+
+To include MQTT support in Docker, set `CHROMA_INSTALL_RFID=1` when building,
+independently of `CHROMA_INSTALL_SCANNER=1`. Both default off. HTTP RFID status
+needs no extra dependency. The MQTT connection is a LAN integration; its current
+settings do not expose TLS certificates. Use a trusted broker network.

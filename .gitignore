@@ -19,3 +19,9 @@ htmlcov/
 /profiles/
 *.inventory-settings.json
 *.inventory-settings.json.*.tmp
+*.printer-settings.json
+*.printer-settings.json.*.tmp
+*.inline-settings.json
+*.inline-settings.json.*.tmp
+*.rfid-settings.json
+*.rfid-settings.json.*.tmp

@@ -1,4 +1,4 @@
-"""Read-only access to one operator-configured Spoolman inventory."""
+"""Access to one operator-configured Spoolman inventory."""
 
 import hashlib
 import json
@@ -17,6 +17,11 @@ _FILTERS = {
 }
 _SCOPES = ("spool", "filament")
 _OPTICS = ("hex", "td")
+_ACTIVE_PAGE_SIZE = 100
+_ACTIVE_SCAN_LIMIT = 10000
+_ACTIVE_SCAN_SECONDS = 15
+_SPOOL_ID_QUERY = re.compile(r"id:\s*([1-9][0-9]{0,17})", re.IGNORECASE)
+_CATALOG_COLOR_QUERY = re.compile(r"#[a-fA-F0-9]{6}")
 
 
 class InventoryError(Exception):
@@ -35,6 +40,28 @@ class InventoryNotFound(InventoryError):
     status_code = 404
 
 
+class InventoryConflict(InventoryError):
+    status_code = 409
+
+
+class InventorySpoolArchived(InventoryConflict):
+    pass
+
+
+class InventoryPatchRejected(InventoryError):
+    """Spoolman explicitly rejected the spool PATCH before its read-back."""
+
+    def __init__(self, remote_status: int):
+        if remote_status == 404:
+            self.status_code = 404
+        elif remote_status in (409, 412):
+            self.status_code = 409
+        message = f"Spoolman rejected the spool update (HTTP {remote_status})."
+        if remote_status in (401, 403):
+            message += " Check the server credentials."
+        super().__init__(message)
+
+
 def _rgb(value: object, *, allow_opaque_alpha: bool = False) -> str | None:
     if not isinstance(value, str):
         return None
@@ -42,6 +69,12 @@ def _rgb(value: object, *, allow_opaque_alpha: bool = False) -> str | None:
     if allow_opaque_alpha and len(rgb) == 8 and rgb.endswith("FF"):
         rgb = rgb[:6]
     return "#" + rgb if re.fullmatch("[0-9A-F]{6}", rgb) else None
+
+
+def _catalog_color(filament: dict) -> str | None:
+    if filament.get("multi_color_hexes"):
+        return None
+    return _rgb(filament.get("color_hex"), allow_opaque_alpha=True)
 
 
 def _number(value: object) -> float | None:
@@ -151,17 +184,28 @@ class SpoolmanClient:
     def _get(
         self, path: str, params: dict | None = None
     ) -> tuple[object, httpx.Headers]:
+        return self._request("GET", path, params=params)
+
+    def _request(
+        self, method: str, path: str, *, params: dict | None = None, payload=None
+    ) -> tuple[object, httpx.Headers]:
         if self._http is None:
             raise InventoryConfigurationError("Spoolman is not configured.")
         try:
             started = monotonic()
-            with self._http.stream("GET", path, params=params) as response:
+            with self._http.stream(
+                method, path, params=params, json=payload
+            ) as response:
+                if method == "PATCH" and 400 <= response.status_code < 500:
+                    raise InventoryPatchRejected(response.status_code)
                 if response.status_code == 404 and path.startswith("spool/"):
                     raise InventoryNotFound("Spoolman resource was not found.")
                 if response.status_code in (401, 403):
                     raise InventoryUnavailable(
                         "Spoolman denied access. Check the server credentials."
                     )
+                if response.status_code in (409, 412):
+                    raise InventoryConflict("Spoolman reported a conflicting change.")
                 if response.status_code != 200:
                     raise InventoryUnavailable(
                         f"Spoolman returned HTTP {response.status_code}."
@@ -263,9 +307,8 @@ class SpoolmanClient:
                 "Spoolman returned an invalid spool or filament ID."
             )
         warnings = list(warnings)
-        catalog_hex = _rgb(filament.get("color_hex"), allow_opaque_alpha=True)
+        catalog_hex = _catalog_color(filament)
         if filament.get("multi_color_hexes"):
-            catalog_hex = None
             warnings.append("Multicolor filament has no single catalogue color.")
         elif catalog_hex is None:
             warnings.append("Filament has no usable single catalogue color.")
@@ -327,37 +370,229 @@ class SpoolmanClient:
             raise ValueError(
                 "Spool search requires a limit of 1–100 and a nonnegative offset."
             )
-        params = {
-            "limit": limit,
-            "offset": offset,
-            "sort": "id:asc",
-            "allow_archived": "false",
-        }
+        filters = {}
         for field, value in (("q", q), ("brand", brand), ("material", material)):
             if value and value.strip():
                 if len(value) > 256:
                     raise ValueError(
                         "Spool search filters support up to 256 characters."
                     )
-                params[_FILTERS[field]] = value.strip()
+                filters[_FILTERS[field]] = value.strip()
+        query = q.strip()
+        id_match = _SPOOL_ID_QUERY.fullmatch(query)
+        color_match = _CATALOG_COLOR_QUERY.fullmatch(query)
+        if id_match or color_match:
+            del filters["filament.name"]
+            if id_match:
+                spool_id = int(id_match[1])
+                row = self._search_spool_id(spool_id, filters)
+                rows = [row] if row is not None and offset == 0 else []
+                return self._search_response(
+                    rows, total=int(row is not None), has_more=False
+                )
+            return self._search_catalog_color(query.upper(), filters, limit, offset)
+
+        params = {
+            **filters,
+            "limit": limit,
+            "offset": offset,
+            "sort": "id:asc",
+            "allow_archived": "false",
+        }
         rows, headers = self._get("spool", params)
         if not isinstance(rows, list) or len(rows) > limit:
             raise InventoryUnavailable("Spoolman returned an invalid search page.")
-        definitions, warnings = self._field_definitions() if rows else ({}, [])
-        spools = [self._normalize(row, definitions, warnings) for row in rows]
         raw_count = headers.get("x-total-count", "")
         total = int(raw_count) if re.fullmatch("[0-9]{1,18}", raw_count) else None
-        has_more = bool(spools) and (
-            offset + len(spools) < total if total is not None else len(spools) == limit
+        has_more = bool(rows) and (
+            offset + len(rows) < total if total is not None else len(rows) == limit
         )
+        return self._search_response(rows, total=total, has_more=has_more)
+
+    def _search_response(
+        self, rows: list, *, total: int | None, has_more: bool
+    ) -> dict:
+        definitions, warnings = self._field_definitions() if rows else ({}, [])
+        spools = [self._normalize(row, definitions, warnings) for row in rows]
         return {"spools": spools, "total": total, "has_more": has_more}
 
-    def get_spool(self, spool_id: int) -> dict:
+    def _search_spool_id(self, spool_id: int, filters: dict[str, str]) -> dict | None:
+        try:
+            requested = self.raw_spool(spool_id)
+        except InventoryNotFound:
+            return None
+        if requested.get("archived", False) is not False:
+            return None
+        if not filters:
+            return requested
+        # The detail endpoint has no filters. Reuse the catalogue's vendor and
+        # material semantics by looking for this ID in its filtered list.
+        for page in self.active_spool_pages(filters=filters):
+            for row in page:
+                if row["id"] == spool_id:
+                    return row
+                if row["id"] > spool_id:
+                    return None
+        return None
+
+    def _search_catalog_color(
+        self,
+        color: str,
+        filters: dict[str, str],
+        limit: int,
+        offset: int,
+    ) -> dict:
+        rows = []
+        matched = 0
+        for page in self.active_spool_pages(filters=filters):
+            for spool in page:
+                filament = spool.get("filament")
+                if not isinstance(filament, dict):
+                    raise InventoryUnavailable(
+                        "Spoolman returned an invalid spool record."
+                    )
+                if _catalog_color(filament) != color:
+                    continue
+                matched += 1
+                if matched > offset + limit:
+                    return self._search_response(rows, total=None, has_more=True)
+                if matched > offset:
+                    rows.append(spool)
+        return self._search_response(rows, total=matched, has_more=False)
+
+    def active_spool_pages(self, *, filters: dict[str, str] | None = None):
+        """Read bounded pages of active Spoolman records in stable ID order."""
+        page_size = _ACTIVE_PAGE_SIZE
+        previous_id = 0
+        last_count = None
+        deadline = monotonic() + _ACTIVE_SCAN_SECONDS
+        for offset in range(0, _ACTIVE_SCAN_LIMIT, page_size):
+            if monotonic() > deadline:
+                raise InventoryUnavailable("The Spoolman inventory search timed out.")
+            rows, headers = self._get(
+                "spool",
+                {
+                    **(filters or {}),
+                    "allow_archived": "false",
+                    "sort": "id:asc",
+                    "limit": page_size,
+                    "offset": offset,
+                },
+            )
+            if monotonic() > deadline:
+                raise InventoryUnavailable("The Spoolman inventory search timed out.")
+            if not isinstance(rows, list) or len(rows) > page_size:
+                raise InventoryUnavailable(
+                    "Spoolman returned an invalid inventory page."
+                )
+            active = []
+            for row in rows:
+                if (
+                    not isinstance(row, dict)
+                    or type(row.get("id")) is not int
+                    or row["id"] <= previous_id
+                ):
+                    raise InventoryUnavailable(
+                        "Spoolman returned an inconsistent inventory page."
+                    )
+                previous_id = row["id"]
+                if row.get("archived", False) is False:
+                    active.append(row)
+            count = headers.get("x-total-count")
+            if count is not None:
+                if not re.fullmatch(r"[0-9]{1,18}", count):
+                    raise InventoryUnavailable(
+                        "Spoolman returned an invalid inventory count."
+                    )
+                total = int(count)
+                if (
+                    (last_count is not None and last_count != total)
+                    or offset + len(rows) > total
+                    or (len(rows) != page_size and offset + len(rows) != total)
+                ):
+                    raise InventoryUnavailable(
+                        "The Spoolman inventory changed while reading pages."
+                    )
+                last_count = total
+            yield active
+            if count is None and len(rows) < page_size:
+                return
+            if count is not None and offset + len(rows) == last_count:
+                return
+        raise InventoryUnavailable(
+            "The Spoolman inventory exceeds the bounded search limit. Try narrower filters."
+        )
+
+    def active_spool_snapshot(self) -> list[dict]:
+        """Read the active spool list in one response for comparisons across spools."""
+        rows, headers = self._get(
+            "spool",
+            {"allow_archived": "false", "sort": "id:asc", "limit": _ACTIVE_SCAN_LIMIT},
+        )
+        count = headers.get("x-total-count", "")
+        if (
+            not isinstance(rows, list)
+            or len(rows) > _ACTIVE_SCAN_LIMIT
+            or not re.fullmatch(r"[0-9]{1,18}", count)
+            or int(count) != len(rows)
+        ):
+            raise InventoryUnavailable(
+                "Could not read the complete Spoolman inventory for RFID lookup. Choose the spool manually."
+            )
+        previous_id = 0
+        for row in rows:
+            if (
+                not isinstance(row, dict)
+                or type(row.get("id")) is not int
+                or row["id"] <= previous_id
+            ):
+                raise InventoryUnavailable(
+                    "Spoolman returned an inconsistent inventory list."
+                )
+            previous_id = row["id"]
+        return rows
+
+    @property
+    def namespace(self) -> str:
+        if self._http is None:
+            raise InventoryConfigurationError("Spoolman is not configured.")
+        return self._namespace
+
+    def spool_fields(self) -> list[dict]:
+        fields, _ = self._get("field/spool")
+        if not isinstance(fields, list) or not all(isinstance(f, dict) for f in fields):
+            raise InventoryUnavailable("Spoolman returned invalid spool fields.")
+        return fields
+
+    def create_spool_field(self, key: str, definition: dict) -> None:
+        self._request("POST", f"field/spool/{key}", payload=definition)
+
+    def patch_spool_extras(self, spool_id: int, extras: dict) -> None:
+        self._request("PATCH", f"spool/{spool_id}", payload={"extra": extras})
+
+    def raw_spool(self, spool_id: int) -> dict:
         if type(spool_id) is not int or spool_id < 1:
             raise ValueError("Spool ID must be a positive integer.")
         payload, _ = self._get(f"spool/{spool_id}")
-        if not isinstance(payload, dict) or payload.get("id") != spool_id:
+        if (
+            not isinstance(payload, dict)
+            or type(payload.get("id")) is not int
+            or payload["id"] != spool_id
+        ):
             raise InventoryUnavailable(
                 "Spoolman returned a different spool ID than requested."
             )
-        return self._normalize(payload, *self._field_definitions())
+        return payload
+
+    def get_spool(self, spool_id: int) -> dict:
+        return self.describe_active_spool(self.raw_spool(spool_id))
+
+    def describe_active_spool(self, spool: dict) -> dict:
+        archived = spool.get("archived", False)
+        if archived is True:
+            raise InventorySpoolArchived("The selected Spoolman spool is archived.")
+        if archived is not False:
+            raise InventoryConflict(
+                "The selected Spoolman spool has invalid archive status."
+            )
+        return self._normalize(spool, *self._field_definitions())

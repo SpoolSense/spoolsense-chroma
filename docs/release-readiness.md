@@ -29,7 +29,7 @@ not all block a beta.
 - GPL-3.0-only license, preserved third-party notices, locked packaging and
   ARM64 container setup with configurable memory/CPU limits.
 - Recipe CLI with table/JSON output using the same planner as the web workbench.
-- Optional read-only Spoolman connection, inventory search and selection, typed
+- Optional Spoolman connection, inventory search and selection, typed
   optical-field reads and local measurement association with verified spool IDs.
 
 ## Required before claiming validated print results
@@ -194,13 +194,13 @@ redistribution rights remain unknown; original fixtures cover format regression.
 
 | Priority | Issue | Current position |
 | --- | --- | --- |
-| 1 | #32 measurement storage | Local schema, migration, selection, import/export and solver adapters implemented. Middleware field agreement remains open; see [measurement contract status](measurements.md#middleware-contract-status). |
+| 1 | #32 measurement storage | Local schema, migration, selection, import/export and solver adapters implemented. Direct Spoolman spool-field schema and retry provenance implemented; see [save contract status](measurements.md#spoolman-save-contract-status). |
 | 2 | #30 TD1S driver | Optional pinned serial adapter, bounded service, replay tests, simulator and CLI implemented. Physical acceptance remains open; see [scanner checklist](scanner.md#hardware-acceptance-checklist). |
 | 3 | #31 scanner API/settings | Local discovery/settings, owned capture/cancel/status and approval UI implemented and tested with simulation. |
-| 4 | #34 Spoolman integration | Connection test, inventory selection, explicit typed optical-field reads and local ledger association implemented. Remote writes and agreed canonical fields remain open; see [inventory](inventory.md). |
-| 5 | #33 measurement/RFID workflow | Local labeled-spool and selected inventory-spool capture/review/save work. RFID and integration-backed remote save remain open. |
-| 6 | #35 printer palette sync | Read-only assignment API contract and handling of empty/unknown physical slots needed. |
-| 7 | #37 deployment workflow | Native install and simulator documented. Real host/container USB and complete RFID/inventory workflow remain unverified. |
+| 4 | #34 Spoolman integration | Inventory, local ledger association and direct spool-extra writes implemented with field consent, full-map merge, conflict checks and idempotent retry; no middleware write path. See [inventory](inventory.md). |
+| 5 | #33 measurement/RFID workflow | Inline mappings require a verified loaded spool and revalidate before approval. Desk selection supports manual Spoolman or direct MQTT/HTTP from an unlisted reader. Physical acceptance remains open. |
+| 6 | #35 printer palette sync | Accepted providers: Klipper via one middleware connection per printer; Bambu via Home Assistant tray entities. Both adapters implemented; Klipper needs middleware's versioned #130 endpoint, and physical provider acceptance remains open; see [integration plan](integration-plan.md). |
+| 7 | #37 deployment workflow | Accepted native printer-Pi uv/systemd profile with one-CPU budget, low priority and one compute/upload/thread; separate Docker host with scanner extra and USB/group mappings. Profile/unit/container changes implemented; actual systemd, Docker runtime and physical Pi/USB validation remain open. |
 | 8 | #36 TD-aware prediction | Requires printed measurements and held-out comparisons, not just software implementation. |
 
 The code now covers #19 test swatch export and #22 mapping/material warnings.

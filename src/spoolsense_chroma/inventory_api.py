@@ -1,7 +1,8 @@
-"""Private, read-only inventory lookup with local optical measurement precedence."""
+"""Private inventory lookup and explicitly approved spool measurement saves."""
 
 from pathlib import Path
 from threading import RLock
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import ValidationError
@@ -13,8 +14,14 @@ from .inventory_settings import (
     InventorySettingsStore,
     SettingsInput,
 )
+from .measurement_sync import MeasurementSync, SaveInput
 from .measurements import MeasurementStore
 from .storage import ColorStore
+
+
+class SpoolmanNamespaceMismatch(HTTPException):
+    def __init__(self):
+        super().__init__(409, "The spool belongs to a different Spoolman connection.")
 
 
 class InventoryAccess:
@@ -32,6 +39,7 @@ class InventoryAccess:
         self.configuration_error = None
         self.lock = RLock()
         self.store = InventorySettingsStore(db_path)
+        self.measurement_sync = MeasurementSync(db_path)
         self.settings = ConnectionSettings()
         self.source = "default"
         self.client_factory = client_factory or SpoolmanClient
@@ -180,9 +188,16 @@ class InventoryAccess:
             ledger = MeasurementStore(store.connection)
             return [self._decorate(spool, ledger) for spool in spools]
 
-    def get_spool(self, spool_id):
-        spool = self.invoke("get_spool", spool_id)
-        return self.decorate([spool])[0]
+    def get_spool(self, spool_id, *, expected_namespace=None):
+        with self.lock:
+            client = self.enabled()
+            if (
+                expected_namespace is not None
+                and self.call(lambda: client.namespace) != expected_namespace
+            ):
+                raise SpoolmanNamespaceMismatch()
+            spool = self.call(client.get_spool, spool_id)
+            return self.decorate([spool])[0]
 
     def router(self):
         router = APIRouter(prefix="/api/inventory")
@@ -230,7 +245,7 @@ class InventoryAccess:
                     }
                 return {
                     **result,
-                    "message": "Connected to Spoolman. Inventory access is read-only."
+                    "message": "Connected to Spoolman."
                     if result["available"]
                     else "Open Spoolman settings, enter your server URL and save.",
                 }
@@ -258,5 +273,31 @@ class InventoryAccess:
             if spool_id < 1:
                 raise HTTPException(422, "Spool ID must be positive")
             return self.get_spool(spool_id)
+
+        @router.get("/measurements")
+        def recent_measurements(
+            limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0)
+        ):
+            self.private()
+            return self.call(self.measurement_sync.recent, limit, offset)
+
+        @router.get("/measurements/{measurement_id}/status")
+        def measurement_status(measurement_id: UUID):
+            self.private()
+            return self.call(self.measurement_sync.status, measurement_id)
+
+        @router.post("/measurements/{measurement_id}/prepare")
+        def prepare_measurement(measurement_id: UUID):
+            with self.lock:
+                return self.call(
+                    self.measurement_sync.run, self.enabled(), measurement_id
+                )
+
+        @router.post("/measurements/{measurement_id}/save")
+        def save_measurement(measurement_id: UUID, body: SaveInput):
+            with self.lock:
+                return self.call(
+                    self.measurement_sync.run, self.enabled(), measurement_id, body
+                )
 
         return router
