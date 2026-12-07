@@ -110,6 +110,7 @@ const integrationGate = {
           const snapshot = await request(`/api/printers/${encodeURIComponent(connection.id)}/snapshot`, { cache: "no-store" });
           if (current !== generation || !dialog.open) return;
           result.replaceChildren(element("p", "form-help", snapshot.message));
+          if (snapshot.fetched_at) result.append(element("p", "form-help", `Last sync: ${new Date(snapshot.fetched_at).toLocaleString()}`));
           const slots = snapshot.slots || [];
           const list = element("ol");
           for (const slot of slots) list.append(element("li", "", `${slot.position}: ${slot.name} — ${slot.state}${slot.filament_name ? ` · ${slot.filament_name}` : ""}${slot.palette_values?.hex ? ` · ${slot.palette_values.hex}` : ""}${slot.color_source ? ` · ${slot.color_source}` : ""}${slot.message ? ` · ${slot.message}` : ""}`));

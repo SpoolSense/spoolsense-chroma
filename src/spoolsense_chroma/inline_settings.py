@@ -76,7 +76,12 @@ class InlineSettingsStore:
                 raise InlineSettingsError(
                     "The inline device mappings exceed the storage limit."
                 )
-            with NamedTemporaryFile(dir=self.path.parent, delete=False) as stream:
+            with NamedTemporaryFile(
+                dir=self.path.parent,
+                prefix=self.path.name + ".",
+                suffix=".tmp",
+                delete=False,
+            ) as stream:
                 temporary = Path(stream.name)
                 stream.write(data)
                 stream.flush()
