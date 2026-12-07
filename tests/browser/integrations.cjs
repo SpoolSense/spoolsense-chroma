@@ -103,9 +103,10 @@ async function printers(page) {
     const complete = reads.length > 1;
     const slots = ["#FF1200", "#0A84AA", "#FFFFFF"].map((hex, index) => {
       const unknown = index === 1 && !complete;
+      const empty = index === 2 && reads.length > 2;
       return { id: entities[index], position: index + 1, name: ["Left", "Center", "Right"][index],
-        state: unknown ? "unknown" : "loaded", observed_at: "2026-12-01T08:15:00Z",
-        verified_loaded: false, palette_values: unknown ? null : { hex, lab: null, lab_provenance: null, td_mm: null },
+        state: unknown ? "unknown" : empty ? "empty" : "loaded", observed_at: "2026-12-01T08:15:00Z",
+        verified_loaded: false, palette_values: unknown || empty ? null : { hex, lab: null, lab_provenance: null, td_mm: null },
         color_source: unknown ? null : "Home Assistant tray color (fallback)" };
     });
     return route.fulfill({ json: { printer: saved[0], status: complete ? "ready" : "partial",
@@ -155,6 +156,14 @@ async function printers(page) {
   assert.deepEqual(reads, ["GET", "GET"]);
   assert.deepEqual(await page.locator("#palette-slots .slot").evaluateAll((slots) => slots.map((slot) => slot.getAttribute("aria-label"))),
     ["Edit slot 1, Left", "Edit slot 2, Center", "Edit slot 3, Right"]);
+  await open(page);
+  await snapshot.getByRole("button").first().click();
+  await snapshot.getByText(/Use occupied slots 1–2/).waitFor();
+  assert.match((await snapshot.locator("li").allTextContents())[2], /3.*Right.*empty/);
+  await snapshot.getByRole("button", { name: /replace palette/i }).click();
+  await page.locator("#integrations-dialog").waitFor({ state: "hidden" });
+  assert.deepEqual(await page.locator("#palette-slots .slot").evaluateAll((slots) => slots.map((slot) => slot.getAttribute("aria-label"))),
+    ["Edit slot 1, Left", "Edit slot 2, Center"]);
 }
 
 async function lastKnownPalette(page) {

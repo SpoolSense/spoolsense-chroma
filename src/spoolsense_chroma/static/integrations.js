@@ -116,11 +116,14 @@ const integrationGate = {
           for (const slot of slots) list.append(element("li", "", `${slot.position}: ${slot.name} — ${slot.state}${slot.filament_name ? ` · ${slot.filament_name}` : ""}${slot.palette_values?.hex ? ` · ${slot.palette_values.hex}` : ""}${slot.color_source ? ` · ${slot.color_source}` : ""}${slot.message ? ` · ${slot.message}` : ""}`));
           result.append(list);
           if (snapshot.staged?.length) result.append(element("p", "form-help", `Staged candidates (not loaded): ${snapshot.staged.map((item) => `${item.kind} · spool ${item.spool_id ?? "unknown"}`).join(", ")}`));
-          const usable = slots.length > 0 && slots.length <= maxFilaments && slots.every((slot, i) => slot.position === i + 1 && ["loaded", "last_known"].includes(slot.state) && /^#[0-9a-f]{6}$/i.test(slot.palette_values?.hex || ""));
+          const occupiedEnd = slots.findLastIndex((slot) => slot.state !== "empty") + 1;
+          const paletteSlots = slots.slice(0, occupiedEnd);
+          const usable = paletteSlots.length > 0 && paletteSlots.length <= maxFilaments && paletteSlots.every((slot, i) => slot.position === i + 1 && ["loaded", "last_known"].includes(slot.state) && /^#[0-9a-f]{6}$/i.test(slot.palette_values?.hex || ""));
           if (usable) {
             const apply = element("button", "button primary", "Replace palette with these slots");
             apply.type = "button";
-            if (slots.some((slot) => slot.state === "last_known")) {
+            if (paletteSlots.length < slots.length) result.append(element("p", "form-help", `Use occupied slots 1–${paletteSlots.length}. Empty positions after them are omitted; occupied slot numbers stay the same.`));
+            if (paletteSlots.some((slot) => slot.state === "last_known")) {
               const label = element("label", "checkbox", "I checked the last-known assignments against the spools physically loaded in these slots");
               const confirm = element("input");
               confirm.type = "checkbox";
@@ -131,7 +134,7 @@ const integrationGate = {
             }
             apply.addEventListener("click", () => {
               if (apply.disabled) return;
-              updatePalette(slots.map((slot) => ({ ...slot.palette_values, name: slot.filament_name || slot.name, material: slot.material || "Unknown", manufacturer: "", source: slot.color_source, synthetic: false,
+              updatePalette(paletteSlots.map((slot) => ({ ...slot.palette_values, name: slot.filament_name || slot.name, material: slot.material || "Unknown", manufacturer: "", source: slot.color_source, synthetic: false,
                 printer_slot: { connection_id: connection.id, slot_id: slot.id, position: slot.position, observed_at: slot.observed_at, fetched_at: snapshot.fetched_at, provider: connection.provider, spool_id: slot.spool_id, spool_scope_id: slot.spool_scope_id, state: slot.state },
               })));
               setStatus(`Palette loaded from ${connection.name}. Confirm the physical slot order before converting.`);
@@ -139,7 +142,7 @@ const integrationGate = {
             });
             result.append(apply);
           } else if (slots.length) {
-            result.append(element("p", "form-help", "Automatic palette import needs a known color in every slot, within the palette limit. Empty or unknown slots are kept in place; configure the palette manually while any remain unresolved."));
+            result.append(element("p", "form-help", "Automatic import needs consecutive known colors from slot 1, within the palette limit. Empty or unknown gaps are kept in place; configure the palette manually while any remain unresolved."));
           }
         } catch (error) {
           if (current === generation && dialog.open) result.textContent = error.message;

@@ -10,8 +10,10 @@ Printer inventory uses one middleware connection per Klipper printer and ordered
 Home Assistant tray entities for Bambu. Klipper needs middleware's versioned
 read-only inventory endpoint; older installations report it unavailable. Slot
 positions are retained, including empty and unresolved positions. Automatic
-palette import requires a usable color at every position; otherwise configure
-the palette manually. Bambu tray colors are fallback estimates, not measured
+palette import requires a usable color at each occupied leading position.
+Known empty positions after the last occupied slot can be omitted without
+changing slot numbers. Empty or unresolved positions between occupied slots
+require manual palette configuration. Bambu tray colors are fallback estimates, not measured
 values or proof of a specific Spoolman spool identity.
 
 Desk measurements default to choosing a spool manually. Optional desk RFID uses
