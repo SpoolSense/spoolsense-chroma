@@ -2,7 +2,7 @@
 
 Run Chroma as a native systemd service on a Pi that also runs Klipper. Use
 Docker Compose on a separate Linux host, including a dedicated Pi. Connect
-the TD1S to the host running Chroma. [Deployment plan](integration-plan.md#decision-5-printer-pi-or-separate-docker-host)
+the TD1S to the host running Chroma.
 
 ## Native service on the printer Pi
 
@@ -135,8 +135,20 @@ for the import workflow and validation limits.
 ## TD1S on the Docker host
 
 The default build omits the optional scanner dependencies. Set
-`CHROMA_INSTALL_SCANNER=1` and configure Compose to map the TD1S device and grant
-its numeric serial group. [Docker scanner setup](scanner.md#docker-scanner-setup)
+`CHROMA_INSTALL_SCANNER=1` in the Compose `.env`. Connect the TD1S to the
+Linux Docker host and identify its tty with `udevadm monitor --subsystem-match=tty`.
+Use the optional `devices` and `group_add` entries in `compose.yaml`. Map the
+actual tty at the same path inside the container and use the numeric host
+group from `stat -c '%g' /dev/ttyACM0`, substituting the detected tty.
+
+```sh
+docker compose up -d --build
+docker compose exec web python -c 'import serial, td1s; print(serial.VERSION)'
+docker compose exec web spoolsense-chroma scanner discover
+```
+
+After reconnecting, check the tty path and mapping, then run
+`docker compose up -d --force-recreate web`. [Scanner permissions and compatibility](scanner.md)
 
 ## Verification and resource limits
 

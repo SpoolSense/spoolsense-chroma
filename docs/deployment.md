@@ -20,8 +20,10 @@ the proxy to preserve the incoming `Host` and to overwrite forwarded headers
 with the scheme and client address it observes. Chroma compares browser POST
 origins against the request scheme and Host.
 
-Uvicorn trusts forwarded headers from loopback peers by default. With Docker
-port publishing, a host proxy's connection can arrive from the Docker bridge
+Uvicorn trusts a native host proxy connecting over loopback by default. For a
+native proxy connection from another address, send a proxy request before
+enabling trust and inspect its peer in `sudo journalctl -u spoolsense-chroma.service -n 30`.
+With Docker port publishing, a host proxy's connection can arrive from the Docker bridge
 gateway. With a proxy running as a container, Chroma sees the proxy container's
 peer address. Send a request through the proxy before enabling trust, and check
 the peer in `docker compose logs web`. For a host proxy, the following command
@@ -40,13 +42,16 @@ or a network reserved for trusted proxies. [Uvicorn proxy settings](https://uvic
 
 Apply the Compose change with `docker compose up -d`. If a browser can load the
 page but receives 403 on model uploads, verify the original Host and the
-trusted `X-Forwarded-Proto: https` header. Test a preview upload and a solve
-request through the external HTTPS address.
+trusted `X-Forwarded-Proto: https` header. Through the external HTTPS address,
+open the workbench, upload a model and verify its preview, solve its color
+recipes, and download the converted 3MF.
 
 Set the proxy's request-body limit slightly above
 25 MiB to accommodate multipart overhead, and enforce request-rate and connection
-limits. Four POST requests per process may enter body buffering at once;
-additional requests receive HTTP 503 before their bodies are read. Buffering,
+limits. `CHROMA_UPLOAD_CONCURRENCY` limits POST requests in body buffering per
+process. It defaults to one in the printer-Pi service, two in Compose, and
+four when running Chroma directly without an override. Requests above the
+configured limit receive HTTP 503 before their bodies are read. Buffering,
 multipart parsing and conversion can hold several copies of an upload plus its
 expanded geometry; the 25 MiB upload limit is not a per-job memory budget. Set a request
 timeout appropriate for the host, and run the application
