@@ -282,7 +282,7 @@
         <label class="checkbox"><input id="rfid-clear-password" type="checkbox"> Clear saved MQTT password</label>
         <label class="checkbox"><input id="rfid-trust-spoolman" type="checkbox"> This scanner uses the same Spoolman server configured in Chroma; trust its spool IDs</label>
         <p class="form-help">Otherwise Chroma requires the tag UID to match an active spool. Changing Chroma's Spoolman server requires confirming this setting again.</p>
-        <p class="form-help">With a broker configured, Chroma uses MQTT. Otherwise it polls the scanner's read-only HTTP status. Leave the device and host fields blank to disconnect.</p>
+        <p class="form-help">With a broker configured, Chroma uses MQTT. Otherwise it polls the scanner's read-only HTTP status. To disconnect, clear the device, both hosts and username, clear the saved password, and uncheck spool-ID trust.</p>
         <button type="submit" id="rfid-save" class="button primary">Save reader settings</button>
       </form>
       <p id="rfid-settings-status" class="form-help" role="status"></p>
