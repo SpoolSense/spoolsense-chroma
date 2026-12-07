@@ -106,14 +106,16 @@ Saving a hex-derived reading through the legacy manual catalogue stores the hex
 and TD without mislabeling its Lab as measured. Use the measurement ledger when
 the timestamp, scope, raw data and capture provenance must be retained.
 
-## Middleware contract status
+## Spoolman save contract status
 
-The proposed middleware API covers TD in millimeters, color and provenance,
-sample metadata, spool identity and approved shared updates. Remote writes
-depend on finalized field names and a supported request and response schema.
-[Middleware issue #131](https://github.com/SpoolSense/spoolsense_middleware/issues/131)
+Approved stable raw-filament TD1S measurements can be published directly to the
+individual Spoolman spool through **Integrations**. The local UUID, namespaced
+spool identity and filament ID pin the target. Missing field creation requires
+explicit consent. Remote status and errors persist separately from the immutable
+approved record; failures leave it available for retry after a restart.
 
-Chroma's Spoolman client reads optical values from custom fields explicitly
-mapped by the operator. Capture approval remains local. Remote writes, including
-shared filament changes and partial-failure recovery, are tracked in #34.
-[Spoolman inventory](inventory.md)
+Shared filament/batch records do not authorize remote filament edits. The
+operator's configured optical read mappings remain supported. Read-merge-write
+and verification preserve unrelated extras but cannot eliminate races with
+external writers because Spoolman does not expose conditional PATCH.
+[Field schema and save steps](inventory.md#save-an-approved-measurement-to-spoolman)

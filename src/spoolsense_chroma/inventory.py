@@ -1,4 +1,4 @@
-"""Read-only access to one operator-configured Spoolman inventory."""
+"""Access to one operator-configured Spoolman inventory."""
 
 import hashlib
 import json
@@ -33,6 +33,24 @@ class InventoryUnavailable(InventoryError):
 
 class InventoryNotFound(InventoryError):
     status_code = 404
+
+
+class InventoryConflict(InventoryError):
+    status_code = 409
+
+
+class InventoryPatchRejected(InventoryError):
+    """Spoolman explicitly rejected the spool PATCH before its read-back."""
+
+    def __init__(self, remote_status: int):
+        if remote_status == 404:
+            self.status_code = 404
+        elif remote_status in (409, 412):
+            self.status_code = 409
+        message = f"Spoolman rejected the spool update (HTTP {remote_status})."
+        if remote_status in (401, 403):
+            message += " Check the server credentials."
+        super().__init__(message)
 
 
 def _rgb(value: object, *, allow_opaque_alpha: bool = False) -> str | None:
@@ -151,17 +169,28 @@ class SpoolmanClient:
     def _get(
         self, path: str, params: dict | None = None
     ) -> tuple[object, httpx.Headers]:
+        return self._request("GET", path, params=params)
+
+    def _request(
+        self, method: str, path: str, *, params: dict | None = None, payload=None
+    ) -> tuple[object, httpx.Headers]:
         if self._http is None:
             raise InventoryConfigurationError("Spoolman is not configured.")
         try:
             started = monotonic()
-            with self._http.stream("GET", path, params=params) as response:
+            with self._http.stream(
+                method, path, params=params, json=payload
+            ) as response:
+                if method == "PATCH" and 400 <= response.status_code < 500:
+                    raise InventoryPatchRejected(response.status_code)
                 if response.status_code == 404 and path.startswith("spool/"):
                     raise InventoryNotFound("Spoolman resource was not found.")
                 if response.status_code in (401, 403):
                     raise InventoryUnavailable(
                         "Spoolman denied access. Check the server credentials."
                     )
+                if response.status_code in (409, 412):
+                    raise InventoryConflict("Spoolman reported a conflicting change.")
                 if response.status_code != 200:
                     raise InventoryUnavailable(
                         f"Spoolman returned HTTP {response.status_code}."
@@ -352,12 +381,97 @@ class SpoolmanClient:
         )
         return {"spools": spools, "total": total, "has_more": has_more}
 
-    def get_spool(self, spool_id: int) -> dict:
+    def active_spool_pages(self):
+        """Read raw active spool records for local UID resolution in stable ID order."""
+        page_size = 100
+        previous_id = 0
+        deadline = monotonic() + 15
+        for offset in range(0, 10000, page_size):
+            if monotonic() > deadline:
+                break
+            rows, headers = self._get(
+                "spool",
+                {
+                    "allow_archived": "false",
+                    "sort": "id:asc",
+                    "limit": page_size,
+                    "offset": offset,
+                },
+            )
+            if not isinstance(rows, list) or len(rows) > page_size:
+                raise InventoryUnavailable(
+                    "Spoolman returned an invalid inventory page."
+                )
+            active = []
+            for row in rows:
+                if (
+                    not isinstance(row, dict)
+                    or type(row.get("id")) is not int
+                    or row["id"] <= previous_id
+                ):
+                    raise InventoryUnavailable(
+                        "Spoolman returned an inconsistent inventory page."
+                    )
+                previous_id = row["id"]
+                if row.get("archived", False) is False:
+                    active.append(row)
+            yield active
+            count = headers.get("x-total-count")
+            if count is None and len(rows) < page_size:
+                return
+            if count is not None:
+                if not re.fullmatch(r"[0-9]{1,18}", count):
+                    raise InventoryUnavailable(
+                        "Spoolman returned an invalid inventory count."
+                    )
+                if offset + len(rows) == int(count):
+                    return
+                if len(rows) != page_size or offset + len(rows) > int(count):
+                    raise InventoryUnavailable(
+                        "The Spoolman inventory changed while reading pages."
+                    )
+        raise InventoryUnavailable(
+            "The Spoolman inventory exceeds the UID lookup limit."
+        )
+
+    @property
+    def namespace(self) -> str:
+        if self._http is None:
+            raise InventoryConfigurationError("Spoolman is not configured.")
+        return self._namespace
+
+    def spool_fields(self) -> list[dict]:
+        fields, _ = self._get("field/spool")
+        if not isinstance(fields, list) or not all(isinstance(f, dict) for f in fields):
+            raise InventoryUnavailable("Spoolman returned invalid spool fields.")
+        return fields
+
+    def create_spool_field(self, key: str, definition: dict) -> None:
+        self._request("POST", f"field/spool/{key}", payload=definition)
+
+    def patch_spool_extras(self, spool_id: int, extras: dict) -> None:
+        self._request("PATCH", f"spool/{spool_id}", payload={"extra": extras})
+
+    def raw_spool(self, spool_id: int) -> dict:
         if type(spool_id) is not int or spool_id < 1:
             raise ValueError("Spool ID must be a positive integer.")
         payload, _ = self._get(f"spool/{spool_id}")
-        if not isinstance(payload, dict) or payload.get("id") != spool_id:
+        if (
+            not isinstance(payload, dict)
+            or type(payload.get("id")) is not int
+            or payload["id"] != spool_id
+        ):
             raise InventoryUnavailable(
                 "Spoolman returned a different spool ID than requested."
             )
-        return self._normalize(payload, *self._field_definitions())
+        return payload
+
+    def get_spool(self, spool_id: int) -> dict:
+        return self.describe_active_spool(self.raw_spool(spool_id))
+
+    def describe_active_spool(self, spool: dict) -> dict:
+        if spool.get("archived", False) is not False:
+            raise InventoryConflict(
+                "The selected Spoolman spool is archived or its status is invalid."
+            )
+        return self._normalize(spool, *self._field_definitions())

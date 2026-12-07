@@ -239,3 +239,14 @@ fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 12px 0; pa
 @media (max-width: 380px) {
   #reset span { display: none; }
 }
+
+.integration-connection, .integration-snapshot, .integration-measurement {
+  border: 1px solid var(--border, #d5dfd8);
+  border-radius: 10px;
+  padding: 16px;
+  margin: 16px 0;
+}
+.integration-connection label, #rfid-settings-form label { display: block; margin: 10px 0; }
+.integration-connection input:not([type="checkbox"]), .integration-connection select,
+.integration-connection textarea, #rfid-settings-form input:not([type="checkbox"]) { width: 100%; }
+.integration-connection textarea { min-height: 6em; font: inherit; }

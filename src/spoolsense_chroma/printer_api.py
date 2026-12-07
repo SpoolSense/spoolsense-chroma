@@ -1,0 +1,211 @@
+"""Private printer connections and explicit read-only inventory sync."""
+
+from pathlib import Path
+from threading import RLock
+
+import httpx
+from fastapi import APIRouter, HTTPException, Request, Response
+from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
+
+from .inventory_api import InventoryAccess
+from .printer_inventory import (
+    PrinterSnapshot,
+    home_assistant_snapshot,
+    printer_summary,
+)
+from .printer_middleware import middleware_snapshot
+from .printer_settings import (
+    MAX_SETTINGS_BYTES,
+    PrinterSettings,
+    PrinterSettingsError,
+    PrinterSettingsInput,
+    PrinterSettingsStore,
+)
+
+
+class PrinterAccess:
+    def __init__(
+        self,
+        db_path: Path,
+        *,
+        public: bool = False,
+        inventory: InventoryAccess,
+        transport: httpx.BaseTransport | None = None,
+    ):
+        self.public = public
+        self.inventory = inventory
+        self.transport = transport
+        self.lock = RLock()
+        self.store = PrinterSettingsStore(db_path)
+        self.settings = PrinterSettings()
+        self.configuration_error = ""
+        if not public:
+            try:
+                self.settings = self.store.load()
+            except PrinterSettingsError as exc:
+                self.configuration_error = str(exc)
+
+    def private(self) -> None:
+        if self.public:
+            raise HTTPException(403, "Printer connections are disabled on public sites")
+
+    def settings_snapshot(self) -> dict:
+        self.private()
+        with self.lock:
+            return {
+                "connections": [
+                    entry.safe_summary() for entry in self.settings.connections
+                ],
+                "message": self.configuration_error,
+            }
+
+    def save_settings(self, body: PrinterSettingsInput) -> dict:
+        self.private()
+        with self.lock:
+            try:
+                settings = self.settings.draft(body)
+            except PrinterSettingsError as exc:
+                raise HTTPException(400, str(exc)) from None
+            except ValidationError:
+                raise HTTPException(
+                    400,
+                    "Check for duplicate printer connections or tray sensor mappings.",
+                ) from None
+            try:
+                self.store.save(settings)
+            except PrinterSettingsError as exc:
+                raise HTTPException(503, str(exc)) from None
+            self.settings = settings
+            self.configuration_error = ""
+            return {**self.settings_snapshot(), "message": "Printer settings saved."}
+
+    def printers(self) -> dict:
+        self.private()
+        with self.lock:
+            printers = []
+            for connection in self.settings.connections:
+                printer = printer_summary(connection)
+                if connection.provider == "middleware":
+                    printer.update(
+                        status="configured",
+                        message="Sync filaments to read middleware assignments.",
+                    )
+                elif not connection.token:
+                    printer.update(
+                        status="unavailable",
+                        message="Save a Home Assistant access token before syncing.",
+                    )
+                else:
+                    printer.update(
+                        status="configured",
+                        message="Sync filaments to read the configured trays.",
+                    )
+                printers.append(printer)
+            return {"printers": printers, "message": self.configuration_error}
+
+    def snapshot(self, connection_id: str) -> PrinterSnapshot:
+        """Fetch a new snapshot for a configured connection."""
+        return self._snapshot(connection_id, include_palette=True)
+
+    def _snapshot(
+        self, connection_id: str, *, include_palette: bool
+    ) -> PrinterSnapshot:
+        self.private()
+        with self.lock:
+            if self.configuration_error:
+                raise HTTPException(503, self.configuration_error)
+            connection = next(
+                (
+                    item
+                    for item in self.settings.connections
+                    if item.id == connection_id
+                ),
+                None,
+            )
+        if connection is None:
+            raise HTTPException(404, "Printer connection was not found")
+        if connection.provider == "middleware":
+            result = middleware_snapshot(
+                connection,
+                self.inventory,
+                include_palette=include_palette,
+                transport=self.transport,
+            )
+        else:
+            result = home_assistant_snapshot(connection, transport=self.transport)
+        with self.lock:
+            if connection not in self.settings.connections:
+                raise HTTPException(
+                    409, "Printer connection changed during sync. Sync again."
+                )
+        return result
+
+    def verified_spool(self, connection_id: str, slot_id: str) -> dict:
+        """Resolve a fresh, explicitly verified slot for a capture workflow."""
+        snapshot = self._snapshot(connection_id, include_palette=False)
+        if snapshot.status in ("blocked", "unavailable"):
+            raise HTTPException(409, snapshot.message)
+        slot = next((item for item in snapshot.slots if item.id == slot_id), None)
+        if slot is None:
+            raise HTTPException(409, "The mapped printer slot was not reported")
+        if (
+            slot.state != "loaded"
+            or not slot.verified_loaded
+            or slot.spool_id is None
+            or slot.spool_scope_id is None
+        ):
+            raise HTTPException(
+                409, "The mapped printer slot has no verified loaded Spoolman spool"
+            )
+        namespace, _, spool_id = slot.spool_scope_id.rpartition(":spool:")
+        if not namespace or spool_id != str(slot.spool_id):
+            raise HTTPException(
+                409, "The mapped printer slot has no verified Spoolman scope"
+            )
+        spool = self.inventory.get_spool(slot.spool_id, expected_namespace=namespace)
+        return {
+            **spool,
+            "printer_name": snapshot.printer.get("name"),
+            "slot_name": slot.name,
+            "printer_scope_id": snapshot.printer.get("printer_scope_id"),
+        }
+
+    def router(self) -> APIRouter:
+        router = APIRouter(prefix="/api/printers")
+
+        @router.get("/settings")
+        def settings(response: Response):
+            response.headers["Cache-Control"] = "no-store"
+            return self.settings_snapshot()
+
+        @router.post("/settings")
+        async def save_settings(request: Request, response: Response):
+            self.private()
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > MAX_SETTINGS_BYTES:
+                    raise HTTPException(413, "Printer settings are too large")
+                raw.extend(chunk)
+            try:
+                body = PrinterSettingsInput.model_validate_json(raw)
+            except ValidationError:
+                # Avoid returning request input, including credentials, in error details.
+                raise HTTPException(
+                    400,
+                    "Invalid printer settings. Check the service URL, token and tray sensor IDs.",
+                ) from None
+            response.headers["Cache-Control"] = "no-store"
+            return await run_in_threadpool(self.save_settings, body)
+
+        @router.get("")
+        def printers(response: Response):
+            response.headers["Cache-Control"] = "no-store"
+            return self.printers()
+
+        @router.get("/{connection_id}/snapshot")
+        def snapshot(connection_id: str, response: Response):
+            response.headers["Cache-Control"] = "no-store"
+            return self.snapshot(connection_id)
+
+        return router

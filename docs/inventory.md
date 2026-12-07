@@ -1,9 +1,23 @@
 # Spoolman inventory
 
-In local mode, Chroma can read physical spools from one configured Spoolman
-instance. Use those spools in a palette and save approved TD1S readings against
-their identities in Chroma's local measurement ledger. Inventory access is
-disabled in public mode.
+Private Chroma instances can select physical Spoolman spools, identify a desk
+spool through a separate SpoolSense RFID reader, and save approved TD1S readings
+to individual spool fields. **Integrations** configures printer connections,
+RFID and inline device mappings. Host integrations are disabled in public mode.
+See the accepted [integration plan](integration-plan.md).
+
+Printer inventory uses one middleware connection per Klipper printer and ordered
+Home Assistant tray entities for Bambu. Klipper needs middleware's versioned
+read-only inventory endpoint; older installations report it unavailable. Slot
+positions are retained, including empty and unresolved positions. Automatic
+palette import requires a usable color at every position; otherwise configure
+the palette manually. Bambu tray colors are fallback estimates, not measured
+values or proof of a specific Spoolman spool identity.
+
+Desk measurements default to choosing a spool manually. Optional desk RFID uses
+a scanner that is **not** listed in middleware's printer configuration. Inline
+TD1S measurements instead require the mapped slot's verified loaded spool;
+staged or last-known assignments cannot identify the sample.
 
 ## Connect Spoolman
 
@@ -83,9 +97,48 @@ float with unit `mm` or an empty unit. A valid spool field takes precedence over
 the equivalent filament field. The picker reports missing definitions and
 invalid values. Spoolman hex provides a screen color estimate.
 
-## Remote write support
+## Save an approved measurement to Spoolman
 
-Chroma uses read-only Spoolman requests. Capture approval writes to the local
-ledger. Remote optical updates and shared-filament writes depend on an agreed
-middleware API and field contract. RFID identification and printer assignment
-sync are tracked separately. [Chroma #34](https://github.com/SpoolSense/spoolsense-chroma/issues/34) · [Middleware #131](https://github.com/SpoolSense/spoolsense_middleware/issues/131)
+1. Select a Spoolman spool before capturing and approve the stable TD1S reading
+   locally with **Save measurement and use color**.
+2. Open **Integrations**, then **Approved Spoolman measurements**. Choose
+   **Review and save to Spoolman** for the reading.
+3. Verify the target spool and new values. If field definitions are missing,
+   review the list and explicitly select the checkbox to create them.
+4. Choose **Save to this spool**. A confirmed save is verified by reading the
+   spool back. Errors keep the approved reading locally; prepare a fresh review
+   before retrying. Previously saved measurement IDs are recognized on retry.
+
+Only stable raw-filament TD1S records with a matching Spoolman namespace, spool
+and filament are eligible. Simulated captures cannot be published to real spools.
+Local ledger imports are explicit operator approvals; their provenance labels
+are not a cryptographic hardware attestation. Catalog color and shared filament
+records are unchanged. Chroma sends no printer or tag command.
+
+| Spool field | Type | Meaning |
+| --- | --- | --- |
+| `chroma_measurement_id` | text | Stable local UUID for retry reconciliation |
+| `chroma_hex` | text | RGB color, including `#` |
+| `chroma_td_mm` | float, mm | Transmission distance |
+| `chroma_lab` | text | JSON array of Lab coordinates |
+| `chroma_lab_provenance` | text | `measured` or `derived` |
+| `chroma_measured_at` | datetime | UTC capture time |
+| `chroma_source` | text | Measurement source |
+| `chroma_sample_count` | integer | Accepted samples |
+
+Each extra value is a JSON-encoded string; the Lab text contains an encoded
+array. Unknown optional values clear an older Chroma value rather than retaining
+its stale measurement. Field type/unit conflicts stop saving.
+
+Chroma rereads the full extra map, merges only its own keys, sends the complete
+map, and verifies the result. Existing unrelated values such as `nfc_id` are
+preserved. Current Spoolman source merges keys despite its older API description
+claiming replacement. Chroma handles both by sending the full merged map. Writes
+are serialized within this Chroma process, with preflight and read-back conflict
+checks. Spoolman has no conditional PATCH, so an external write between checks
+can still race; this is not atomic compare-and-swap. Avoid simultaneous editors
+for the same spool. A timeout or incomplete verification is shown as uncertain,
+never confirmed success. Field creation can partially succeed before a failure;
+retry checks existing definitions again.
+
+See [measurement storage](measurements.md) and [decision 3](integration-plan.md#decision-3-save-approved-measurements-directly-to-spoolman).

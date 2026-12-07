@@ -100,11 +100,15 @@ def create_app(
     sync_lock = Lock()
     sync_futures = {}
     from .inventory_api import InventoryAccess
+    from .printer_api import PrinterAccess
+    from .rfid_api import RfidAccess
     from .scanner import ScannerService
     from .scanner_api import scanner_router
 
     scanner = None if public else (scanner_service or ScannerService())
     inventory = InventoryAccess(db_path, public=public, client=inventory_client)
+    printers = PrinterAccess(db_path, public=public, inventory=inventory)
+    rfid = RfidAccess(db_path, public=public, inventory=inventory)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -113,6 +117,7 @@ def create_app(
         finally:
             if scanner is not None:
                 await run_in_threadpool(scanner.close)
+            await run_in_threadpool(rfid.close)
             await run_in_threadpool(inventory.close)
             await run_in_threadpool(sync_pool.shutdown, wait=True)
 
@@ -130,8 +135,10 @@ def create_app(
         return JSONResponse(content={"detail": detail}, status_code=422)
 
     app.include_router(inventory.router())
+    app.include_router(printers.router())
+    app.include_router(rfid.router())
     app.include_router(
-        scanner_router(db_path, public=public, service=scanner, inventory=inventory)
+        scanner_router(db_path, public=public, service=scanner, inventory=inventory, printers=printers)
     )
     job_count = _concurrency_setting("CHROMA_COMPUTE_JOBS", 2, 8)
     upload_count = _concurrency_setting("CHROMA_UPLOAD_CONCURRENCY", 4, 16)
