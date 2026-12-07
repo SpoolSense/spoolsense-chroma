@@ -1,30 +1,63 @@
 # Running the demo as a service
 
-Install the locked Python dependencies and run `spoolsense-chroma --host 0.0.0.0`.
-Set `CHROMA_PUBLIC=1` for a public instance. This prevents visitors from reading
-or changing the host's private manual filament catalogue. Model files are
+Use the native systemd service on the printer Pi or Docker Compose on a
+separate host. Both bind to localhost by default. Chroma has no login. Any
+client that can reach a local-mode instance can use its shared settings and
+available catalogue, inventory and scanner functions. The host allowlist
+checks the HTTP Host header. [Install on the Pi or a separate host](raspberry-pi.md)
+
+Set `CHROMA_PUBLIC=1` for a public instance. Public mode disables host
+integrations and protects the private manual filament catalogue. Model files are
 request-scoped: preview bytes are held in memory, and temporary multipart files
 are closed after conversion. Returned files are sent in response bodies,
 not stored in a public directory. Do not add request-body logging at the proxy.
 
-Serve HTTPS through a reverse proxy. Set its request-body limit slightly above
+## HTTPS reverse proxy
+
+Keep the backend on loopback for a proxy running on the host. Set
+`CHROMA_ALLOWED_HOSTS` to the public domain names as a comma-separated list. Set
+the proxy to preserve the incoming `Host` and to overwrite forwarded headers
+with the scheme and client address it observes. Chroma compares browser POST
+origins against the request scheme and Host.
+
+Uvicorn trusts a native host proxy connecting over loopback by default. For a
+native proxy connection from another address, send a proxy request before
+enabling trust and inspect its peer in `sudo journalctl -u spoolsense-chroma.service -n 30`.
+With Docker port publishing, a host proxy's connection can arrive from the Docker bridge
+gateway. With a proxy running as a container, Chroma sees the proxy container's
+peer address. Send a request through the proxy before enabling trust, and check
+the peer in `docker compose logs web`. For a host proxy, the following command
+shows the gateway address to compare with the log.
+
+```sh
+docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$(docker compose ps -q web)"
+```
+
+In the Compose `.env` or the native service environment, set `FORWARDED_ALLOW_IPS`
+to the observed trusted peer IP. Use a comma-separated list if there are
+multiple proxies. Keep the proxy's address stable or update the setting after
+network changes. Keep the backend port inaccessible to clients that could
+reach it through the same trusted peer address. Use only the proxy's address
+or a network reserved for trusted proxies. [Uvicorn proxy settings](https://uvicorn.dev/settings/#http)
+
+Apply the Compose change with `docker compose up -d`. If a browser can load the
+page but receives 403 on model uploads, verify the original Host and the
+trusted `X-Forwarded-Proto: https` header. Through the external HTTPS address,
+open the workbench, upload a model and verify its preview, solve its color
+recipes, and download the converted 3MF.
+
+Set the proxy's request-body limit slightly above
 25 MiB to accommodate multipart overhead, and enforce request-rate and connection
-limits. Four POST requests per process may enter body buffering at once;
-additional requests receive HTTP 503 before their bodies are read. Buffering,
+limits. `CHROMA_UPLOAD_CONCURRENCY` limits POST requests in body buffering per
+process. It defaults to one in the printer-Pi service, two in Compose, and
+four when running Chroma directly without an override. Requests above the
+configured limit receive HTTP 503 before their bodies are read. Buffering,
 multipart parsing and conversion can hold several copies of an upload plus its
 expanded geometry; the 25 MiB upload limit is not a per-job memory budget. Set a request
 timeout appropriate for the host, and run the application
 under a supervisor with a memory limit and process restart policy. Avoid adding
 workers without budgeting for two simultaneous geometry jobs per worker. This
 demo uses a bounded in-process thread pool rather than an isolated job queue.
-
-Forward the original host and scheme only from a trusted reverse proxy. The
-application rejects browser POST requests from a different Origin; it does not
-enable cross-origin API access. Local mode only accepts loopback Host headers.
-For a hosted instance set `CHROMA_ALLOWED_HOSTS` to a comma-separated list of the
-actual public domain names. Do not enable wildcard trusted proxy addresses
-on a directly exposed process. Follow the server's proxy-header configuration
-for the actual deployment topology.
 
 The frontend assets are included in the Python package. There are no external
 JavaScript, font, analytics or model-rendering services. The catalogue credit
@@ -50,9 +83,10 @@ Public clients can select either database but cannot read manual records or
 override values, or start a sync. Both database files must be on persistent
 storage. See [catalogue sources](catalogue-sources.md).
 
-For smaller hosts, set `CHROMA_COMPUTE_JOBS=1` and
-`CHROMA_UPLOAD_CONCURRENCY=2`. The defaults are two and four respectively; limits
-apply per process. See [Raspberry Pi setup](raspberry-pi.md) for the container path.
+The printer-Pi service limits compute jobs and concurrent uploads to one each,
+with a one-CPU quota. The supplied Compose configuration defaults to one compute
+job, two concurrent uploads and a two-CPU quota. The environment limits apply
+per process. [Resource controls and verification](raspberry-pi.md)
 
 For conversion downloads, provision the official Bambu Studio 2.9.2.62
 `resources/profiles/BBL` directory as a read-only asset and set

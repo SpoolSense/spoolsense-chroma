@@ -1,6 +1,9 @@
 services:
   web:
-    build: .
+    build:
+      context: .
+      args:
+        CHROMA_INSTALL_SCANNER: "${CHROMA_INSTALL_SCANNER:-0}"
     init: true
     restart: unless-stopped
     mem_limit: "${CHROMA_MEMORY_LIMIT:-1g}"
@@ -11,6 +14,7 @@ services:
       CHROMA_DB: /data/colors.sqlite3
       CHROMA_PUBLIC: "${CHROMA_PUBLIC:-0}"
       CHROMA_ALLOWED_HOSTS: "${CHROMA_ALLOWED_HOSTS:-localhost,127.0.0.1,[::1]}"
+      FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS-127.0.0.1,::1}"
       CHROMA_BAMBU_PROFILES: /profiles/BBL
       CHROMA_COMPUTE_JOBS: "${CHROMA_COMPUTE_JOBS:-1}"
       CHROMA_UPLOAD_CONCURRENCY: "${CHROMA_UPLOAD_CONCURRENCY:-2}"
@@ -20,6 +24,12 @@ services:
     volumes:
       - catalogue:/data
       - "${CHROMA_PROFILE_SOURCE:-profiles}:/profiles/BBL:ro"
+    # Optional TD1S on a Linux Docker host. Set CHROMA_INSTALL_SCANNER=1 and
+    # adapt these examples to the real device node and its numeric host group.
+    # devices:
+    #   - "/dev/ttyACM0:/dev/ttyACM0"
+    # group_add:
+    #   - "20"
 
 volumes:
   catalogue:
