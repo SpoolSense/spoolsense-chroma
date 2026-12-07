@@ -30,9 +30,12 @@ Supported slot models are single toolhead, toolchanger, Bondtech INDX
 (`happy_hare_stage`). Preserve the actual tool, lane or gate ordering rather than
 compacting occupied entries into a new palette.
 
-Build against [middleware #130](https://github.com/SpoolSense/spoolsense_middleware/issues/130):
-the proposed read-only `GET /api/printers` and assignment contract. Chroma requires schema version 1 of this endpoint; older middleware does
-not provide it. Its schema must distinguish empty and unknown slots,
+The read-only `GET /api/printers` contract from
+[middleware #130](https://github.com/SpoolSense/spoolsense_middleware/issues/130)
+is implemented on middleware dev by
+[PR #133](https://github.com/SpoolSense/spoolsense_middleware/pull/133).
+Chroma requires schema version 1 of this endpoint; older middleware does
+not provide it. Its schema distinguishes empty and unknown slots,
 last-known assignments and verified loaded state, with timestamps and stable
 identities. Reading inventory must never trigger scanning, loading, assignment
 changes or printer commands.
@@ -41,6 +44,14 @@ The companion API can start with `rest_api.enabled: true` independently of
 mobile scanning. It defaults to port 5001, listens on `0.0.0.0` and has no
 authentication. Enabling only companion access exposes inventory routes only. Treat this connection as
 LAN-only and read-only. The existing mobile API includes inventory when mobile scanning is enabled. Do not assume middleware token authentication already exists.
+
+Saved per-tool assignments take precedence. For a confirmed single physical T0,
+middleware can use Moonraker's printer-wide active spool when no per-tool value
+exists by setting `rest_api.single_toolhead: true` and configuring T0 as a target.
+One configured scanner alone does not prove a single-tool printer. Toolhead,
+toolchanger and INDX logical assignments remain last-known and cannot identify
+an inline measurement automatically. Outage caches preserve spool IDs only for
+the same printer and Spoolman catalogue.
 
 Implementation references in the middleware dev branch:
 
