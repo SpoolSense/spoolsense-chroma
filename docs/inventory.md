@@ -55,7 +55,8 @@ field mappings to the `web` service using a local override.
 ## Select and measure a spool
 
 1. Open the palette slot you want to fill and choose **Choose from Spoolman**.
-2. Search by filament name and optionally filter by brand or material. The
+2. Search by filament name, `id:17` for an exact spool ID, or `#RRGGBB` for an
+   exact catalog color, and optionally filter by brand or material. The
    list excludes archived spools. Use the spool ID and remaining weight to
    distinguish spools of the same filament.
 3. Select a spool to fill the editor. Check its identity and color source. If

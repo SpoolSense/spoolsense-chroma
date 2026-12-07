@@ -157,6 +157,60 @@ async function printers(page) {
     ["Edit slot 1, Left", "Edit slot 2, Center", "Edit slot 3, Right"]);
 }
 
+async function lastKnownPalette(page) {
+  const printer = { id: connectionId, name: "Fixture printer", provider: "middleware",
+    url: "https://printer.example.invalid", entities: [] };
+  const device = { id: "fixture-inline", label: "Fixture inline TD1S", simulated: false };
+  const denied = "The mapped printer slot has no verified loaded Spoolman spool.";
+  const calls = [];
+  const slots = ["Left", "Right"].map((name, index) => ({
+    name, id: name.toLowerCase(), position: index + 1, state: index ? "last_known" : "loaded",
+    verified_loaded: !index, spool_id: 16 + index, spool_scope_id: index ? scope : null,
+    palette_values: { hex: index ? "#CCEEFF" : "#AB98DC" }, color_source: "Spoolman catalogue color",
+  }));
+  await page.route("**/api/printers/settings", (route) => route.fulfill({ json: { connections: [printer] } }));
+  await page.route("**/api/inventory/measurements?*", (route) => route.fulfill({ json: { measurements: [], has_more: false } }));
+  await page.route(`**/api/printers/${connectionId}/snapshot`, (route) => route.fulfill({ json: {
+    printer, slots, status: "partial", message: "The right slot has a last-known assignment.",
+  } }));
+  await page.route("**/api/scanner", (route) => route.fulfill({ json: { available: true, simulated: false, devices: [device] } }));
+  await page.route("**/api/scanner/captures", (route) => {
+    calls.push(route.request().postDataJSON());
+    return route.fulfill({ status: 409, json: { detail: denied } });
+  });
+  await page.goto(url);
+  await open(page);
+  const snapshot = page.locator("#printer-snapshots");
+  const refresh = snapshot.getByRole("button", { name: "Read printer slots" });
+  const consent = snapshot.getByRole("checkbox", { name: /checked the last-known assignments/ });
+  const apply = snapshot.getByRole("button", { name: /Replace palette/ });
+  const oldPalette = await page.locator("#palette-slots .slot").allTextContents();
+  await refresh.click();
+  await consent.waitFor();
+  assert.equal(await consent.isChecked(), false);
+  assert.ok(await apply.isDisabled());
+  await consent.check();
+  assert.ok(await apply.isEnabled());
+  await refresh.click();
+  await consent.waitFor();
+  assert.equal(await consent.isChecked(), false);
+  assert.ok(await apply.isDisabled());
+  assert.deepEqual(await page.locator("#palette-slots .slot").allTextContents(), oldPalette);
+  await consent.check();
+  await apply.click();
+  await page.locator("#integrations-dialog").waitFor({ state: "hidden" });
+  await button(page, "Edit slot 2, Right").click();
+  assert.equal(await page.getByLabel("Hex color").inputValue(), slots[1].palette_values.hex);
+  await button(page, "Measure filament").click();
+  const inline = page.getByRole("checkbox", { name: /Inline device/ });
+  assert.equal(await inline.isChecked(), false);
+  await inline.check();
+  await button(page, "Start capture").click();
+  await page.locator("#scanner-capture-status").getByText(denied).waitFor();
+  assert.deepEqual(calls, [{ device_id: device.id, inline: true }]);
+  assert.equal(await page.locator("#scanner-review").isVisible(), false);
+}
+
 async function inlineCapture(page) {
   const device = { id: "fixture-inline", label: "Fixture inline TD1S", simulated: false };
   const mapping = { device_id: device.id, connection_id: connectionId, slot_id: "toolhead-2" };
@@ -312,7 +366,7 @@ async function settingsWrites(page) {
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMA_BROWSER_EXECUTABLE });
   try {
-    for (const workflow of [measurements, printers, inlineCapture, settingsWrites]) {
+    for (const workflow of [measurements, printers, lastKnownPalette, inlineCapture, settingsWrites]) {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));

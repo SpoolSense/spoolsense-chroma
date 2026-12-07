@@ -42,8 +42,9 @@ def test_printer_pi_service_profile():
     assert str(work_dir) in guide and str(state_dir) in guide
 
 
-@pytest.mark.parametrize("enabled", [False, True])
-def test_docker_scanner_flag_selects_locked_uv_extra(enabled):
+@pytest.mark.parametrize("scanner", [False, True])
+@pytest.mark.parametrize("rfid", [False, True])
+def test_docker_device_flags_select_locked_uv_extras(scanner, rfid):
     dockerfile = (ROOT / "Dockerfile").read_text()
     settings = dict(
         line.removeprefix("ARG ").split("=", 1)
@@ -51,14 +52,17 @@ def test_docker_scanner_flag_selects_locked_uv_extra(enabled):
         if line.startswith("ARG ") and "=" in line
     )
     assert settings["CHROMA_INSTALL_SCANNER"] == "0"
+    assert settings["CHROMA_INSTALL_RFID"] == "0"
     # Run the same shell block with a stub that records the arguments to uv.
     install = next(
         line.removeprefix("RUN ")
         for line in dockerfile.replace("\\\n", " ").splitlines()
         if line.startswith("RUN ") and "CHROMA_INSTALL_SCANNER" in line
     )
-    if enabled:
+    if scanner:
         settings["CHROMA_INSTALL_SCANNER"] = "1"
+    if rfid:
+        settings["CHROMA_INSTALL_RFID"] = "1"
     result = subprocess.run(
         ["sh", "-c", "uv() { printf '%s\\n' \"$@\"; }; " + install],
         env={**os.environ, **settings},
@@ -67,13 +71,16 @@ def test_docker_scanner_flag_selects_locked_uv_extra(enabled):
         check=True,
     )
     expected = ["sync", "--locked", "--no-dev", "--no-editable"]
-    if enabled:
+    if scanner:
         expected.extend(["--extra", "scanner"])
+    if rfid:
+        expected.extend(["--extra", "rfid"])
     assert result.stdout.splitlines() == expected
 
 
-@pytest.mark.parametrize("setting", [None, "1"])
-def test_compose_forwards_scanner_build_argument(setting):
+@pytest.mark.parametrize("scanner", [None, "1"])
+@pytest.mark.parametrize("rfid", [None, "1"])
+def test_compose_forwards_device_build_arguments(scanner, rfid):
     docker = shutil.which("docker")
     if (
         docker is None
@@ -83,9 +90,14 @@ def test_compose_forwards_scanner_build_argument(setting):
     ):
         pytest.skip("Docker Compose is not installed")
     env = os.environ.copy()
-    env.pop("CHROMA_INSTALL_SCANNER", None)
-    if setting is not None:
-        env["CHROMA_INSTALL_SCANNER"] = setting
+    for name, setting in (
+        ("CHROMA_INSTALL_SCANNER", scanner),
+        ("CHROMA_INSTALL_RFID", rfid),
+    ):
+        if setting is None:
+            env.pop(name, None)
+        else:
+            env[name] = setting
     result = subprocess.run(
         [docker, "compose", "--env-file", os.devnull, "config", "--format", "json"],
         cwd=ROOT,
@@ -95,4 +107,5 @@ def test_compose_forwards_scanner_build_argument(setting):
         check=True,
     )
     args = json.loads(result.stdout)["services"]["web"]["build"]["args"]
-    assert args["CHROMA_INSTALL_SCANNER"] == (setting or "0")
+    assert args["CHROMA_INSTALL_SCANNER"] == (scanner or "0")
+    assert args["CHROMA_INSTALL_RFID"] == (rfid or "0")
