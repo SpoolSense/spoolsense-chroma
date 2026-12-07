@@ -47,6 +47,7 @@ class PrinterSnapshot:
     fetched_at: datetime
     slots: list[PrinterSlot]
     staged: list[dict] = field(default_factory=list)
+    observed_at: datetime | None = None
 
 
 def printer_summary(connection: PrinterConnection) -> dict:

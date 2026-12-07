@@ -186,6 +186,9 @@ Spoolman selection, with optional RFID from a separate reader excluded from
 middleware configuration. Configure these associations in **Integrations**, then select inline mode
 in the measurement dialog when using a mapped device. See [decision 4](integration-plan.md#decision-4-inline-and-desk-td1s-workflows).
 
+After changing a printer connection's URL or inventory provider, map its
+inline TD1S to the intended physical slot again before capturing a reading.
+
 | Setup | Available now |
 | --- | --- |
 | Chroma alone | Manual/catalogue palette, conversion, measurement ledger, scanner simulation. |
@@ -212,17 +215,20 @@ away and back between checks cannot be detected.
 
 For desk RFID, install the optional MQTT dependency with
 `uv sync --locked --python 3.12 --extra scanner --extra rfid`. Without a broker,
-HTTP status polling requires no MQTT dependency. MQTT retained messages do not
-prove current presence: present a fresh tag after connecting. Removing a tag or
-losing the connection clears the selectable identity. **Identify desk spool**
+HTTP status polling requires no MQTT dependency. Allow the tag state and
+availability subscriptions on the broker. Present a fresh tag after connecting
+to establish current presence. Removing a tag or losing the connection clears
+the selectable identity. **Identify desk spool**
 shows the resolved spool for review before selection. Configure the reader and
 Chroma for the same Spoolman instance. Scanner status supplies a numeric spool
 ID without the Spoolman server identity, and separate instances can reuse IDs.
 Check **This scanner uses the same Spoolman server configured in Chroma** in
-reader settings to allow its numeric ID when Spoolman has no UID link. Changing
-the configured Spoolman server requires confirming the setting for that server.
-Chroma checks active spool records for UID conflicts in either case. Review the
-displayed spool before using it, and choose a spool manually for an unknown tag.
+reader settings to allow its numeric ID when the active spool has no conflicting
+UID link. Confirm again after changing readers, the active reader endpoint or
+the configured Spoolman server. Otherwise Chroma uses the tag UID and checks
+for matches across a complete active spool list in one bounded response.
+Review the displayed spool before using it. Choose a spool manually if Chroma
+cannot read the complete list or identify a unique match.
 
 Scanner routes and controls are disabled in public mode. A public website cannot
 use a visitor's USB scanner through this host service. Use a local instance for

@@ -143,6 +143,9 @@ class PrinterSettings(BaseModel):
 
     def draft(self, body: PrinterSettingsInput) -> "PrinterSettings":
         existing = {connection.id: connection for connection in self.connections}
+        requested_ids = [entry.id for entry in body.connections if entry.id is not None]
+        if len(set(requested_ids)) != len(requested_ids):
+            raise PrinterSettingsError("Every printer connection needs a unique ID.")
         connections = []
         for entry in body.connections:
             previous = existing.get(entry.id)
@@ -154,18 +157,16 @@ class PrinterSettings(BaseModel):
                 raise PrinterSettingsError(
                     "Supply a new token or clear the saved token."
                 )
+            same_destination = previous is not None and (
+                previous.url,
+                previous.provider,
+            ) == (entry.url, entry.provider)
             token = entry.token
-            if (
-                previous
-                and not token
-                and not entry.clear_token
-                and previous.url == entry.url
-                and previous.provider == entry.provider
-            ):
+            if same_destination and not token and not entry.clear_token:
                 token = previous.token
             connections.append(
                 PrinterConnection(
-                    id=entry.id or uuid4().hex,
+                    id=entry.id if same_destination else uuid4().hex,
                     name=entry.name,
                     provider=entry.provider,
                     url=entry.url,

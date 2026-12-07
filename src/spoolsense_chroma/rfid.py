@@ -189,6 +189,8 @@ class MqttTagReader(TagReader):
                 ) from None
         self.tag_topic = f"spoolsense/{settings.device_id}/tag/state"
         self.availability_topic = f"spoolsense/{settings.device_id}/availability"
+        self.subscription_id = None
+        self.subscribed = False
         self.client = mqtt.Client(
             mqtt.CallbackAPIVersion.VERSION2, protocol=mqtt.MQTTv311
         )
@@ -212,12 +214,14 @@ class MqttTagReader(TagReader):
         with self.lock:
             if self.closed:
                 return
+            self.subscription_id = None
+            self.subscribed = False
             if reason_code.is_failure:
                 self._clear(
                     "unavailable", "MQTT broker rejected the scanner connection."
                 )
                 return
-            result, _ = client.subscribe(
+            result, subscription_id = client.subscribe(
                 [(self.tag_topic, 0), (self.availability_topic, 0)]
             )
             if result != 0:
@@ -225,21 +229,38 @@ class MqttTagReader(TagReader):
                     "unavailable", "Could not subscribe to the configured scanner."
                 )
                 return
-            self._clear("waiting", "Scan a tag to receive a live MQTT reading.")
+            self.subscription_id = subscription_id
+            self._clear("waiting", "Waiting for the MQTT scanner subscriptions.")
 
-    def _subscribed(self, _client, _userdata, _mid, reason_codes, _properties):
+    def _subscribed(self, _client, _userdata, mid, reason_codes, _properties):
         with self.lock:
-            if not self.closed and any(code.is_failure for code in reason_codes):
+            if (
+                self.closed
+                or self.subscription_id is None
+                or self.subscription_id != mid
+            ):
+                return
+            self.subscription_id = None
+            self.subscribed = len(reason_codes) == 2 and not any(
+                code.is_failure for code in reason_codes
+            )
+            if self.subscribed:
+                self._clear("waiting", "Scan a tag to receive a live MQTT reading.")
+            else:
                 self._clear("unavailable", "MQTT broker denied a scanner subscription.")
 
     def _connect_failed(self, _client, _userdata):
         with self.lock:
             if not self.closed:
+                self.subscription_id = None
+                self.subscribed = False
                 self._clear("unavailable", "Could not reach the MQTT broker.")
 
     def _disconnected(self, _client, _userdata, _flags, _reason_code, _properties):
         with self.lock:
             if not self.closed:
+                self.subscription_id = None
+                self.subscribed = False
                 self._clear(
                     "unavailable",
                     "MQTT broker disconnected. Scan again after reconnecting.",
@@ -247,7 +268,7 @@ class MqttTagReader(TagReader):
 
     def _message(self, _client, _userdata, message):
         with self.lock:
-            if self.closed:
+            if self.closed or not self.subscribed:
                 return
             if message.topic == self.availability_topic:
                 if message.payload == b"offline":
@@ -308,25 +329,24 @@ def spool_uid_links(spool: dict) -> tuple[set[str], str | None]:
     return native, legacy
 
 
-def candidate_agrees_with_uid(spool: dict, uid: str, *, allow_unlinked: bool) -> bool:
+def candidate_agrees_with_uid(spool: dict, uid: str) -> bool:
     native, legacy = spool_uid_links(spool)
     if native:
         return uid in native
-    return legacy == uid or (legacy is None and allow_unlinked)
+    return legacy in (None, uid)
 
 
-def find_uid_spool(pages, uid: str) -> tuple[int | None, str]:
+def find_uid_spool(spools: list[dict], uid: str) -> tuple[int | None, str]:
     native = set()
     legacy = set()
-    for page in pages:
-        for spool in page:
-            if spool.get("archived", False) is not False:
-                continue
-            native_uids, legacy_uid = spool_uid_links(spool)
-            if uid in native_uids:
-                native.add(spool["id"])
-            if legacy_uid == uid:
-                legacy.add(spool["id"])
+    for spool in spools:
+        if spool.get("archived", False) is not False:
+            continue
+        native_uids, legacy_uid = spool_uid_links(spool)
+        if uid in native_uids:
+            native.add(spool["id"])
+        if not native_uids and legacy_uid == uid:
+            legacy.add(spool["id"])
     matches = native or legacy
     if len(matches) == 1:
         return next(iter(matches)), "native_uid" if native else "legacy_uid"

@@ -41,6 +41,12 @@ def spool(spool_id, **changes):
     }
 
 
+def spool_list(*records):
+    return httpx.Response(
+        200, json=records, headers={"X-Total-Count": str(len(records))}
+    )
+
+
 def access(tmp_path, *, scanner=None, spoolman=None, public=False, reader_factory=None):
     db_path = tmp_path / "catalogue.sqlite3"
     inventory = InventoryAccess(
@@ -90,6 +96,8 @@ def test_http_identity_validates_candidate_and_polls_at_most_once_per_second(
     def spoolman(request):
         inventory_calls.append(request)
         assert request.method == "GET"
+        if request.url.path == "/api/v1/spool":
+            return spool_list(spool(7, tags=[{"uid": "aa01"}]))
         assert request.url.path == "/api/v1/spool/7"
         return httpx.Response(200, json=spool(7, tags=[{"uid": "aa01"}]))
 
@@ -107,10 +115,10 @@ def test_http_identity_validates_candidate_and_polls_at_most_once_per_second(
         current = http.get("/api/rfid/identity").json()
         assert current["state"] == "present" and current["uid"] == "aa01"
         assert current["observed_at"] and current["reading_id"]
-        assert current["resolution"] == "scanner_id"
+        assert current["resolution"] == "native_uid"
         assert current["spool"]["spool_scope_id"].endswith(":spool:7")
         assert http.get("/api/rfid/identity").json() == current
-        assert len(scanner_calls) == len(inventory_calls) == 1
+        assert len(scanner_calls) == 1 and len(inventory_calls) == 2
 
         clock[0] += 1
         removed = http.get("/api/rfid/identity").json()
@@ -149,13 +157,10 @@ def test_http_uses_uid_fallback_when_scanner_candidate_is_invalid(tmp_path, cand
             )
         if request.url.path == "/api/v1/spool":
             assert request.url.params["allow_archived"] == "false"
-            return httpx.Response(
-                200,
-                json=[
-                    spool(2, archived=True, tags=[{"uid": "aa01"}]),
-                    spool(3, extra={"nfc_id": '"0xAA-01"'}),
-                    spool(4, tags=[{"uid": "AA:01"}]),
-                ],
+            return spool_list(
+                spool(2, archived=True, tags=[{"uid": "aa01"}]),
+                spool(3, extra={"nfc_id": '"0xAA-01"'}),
+                spool(4, tags=[{"uid": "AA:01"}]),
             )
         assert request.url.path == "/api/v1/spool/4"
         return httpx.Response(200, json=spool(4, tags=[{"uid": "aa01"}]))
@@ -163,6 +168,12 @@ def test_http_uses_uid_fallback_when_scanner_candidate_is_invalid(tmp_path, cand
     rfid_access, http = access(tmp_path, scanner=scanner, spoolman=spoolman)
     with http:
         settings = {"device_id": "aabbcc", "scanner_host": "reader.local"}
+        settings.update(
+            trust_spoolman_ids=True,
+            spoolman_namespace=http.get("/api/rfid/settings").json()[
+                "spoolman_namespace"
+            ],
+        )
         assert http.post("/api/rfid/settings", json=settings).status_code == 200
         result = http.get("/api/rfid/identity").json()
         assert result["resolution"] == "native_uid"
@@ -179,7 +190,7 @@ def test_numeric_spool_id_confirmation_binds_to_current_spoolman_namespace(tmp_p
         if request.url.path == "/api/v1/spool/7":
             return httpx.Response(200, json=spool(7))
         assert request.url.path == "/api/v1/spool"
-        return httpx.Response(200, json=[spool(7)])
+        return spool_list(spool(7))
 
     service, http = access(tmp_path, scanner=scanner, spoolman=spoolman)
     service.inventory.client_factory = lambda url, **_kwargs: SpoolmanClient(
@@ -211,15 +222,25 @@ def test_numeric_spool_id_confirmation_binds_to_current_spoolman_namespace(tmp_p
     service.inventory.close()
 
 
-def test_uid_lookup_rechecks_link_on_detail_response(tmp_path):
+@pytest.mark.parametrize(
+    ("listed", "detail"),
+    [
+        (spool(7, tags=[{"uid": "aa01"}]), spool(7, tags=[{"uid": "bb01"}])),
+        (
+            spool(7, extra={"nfc_id": "aa01"}),
+            spool(7, extra={"nfc_id": "aa01"}, tags=[{"uid": "bb01"}]),
+        ),
+    ],
+)
+def test_uid_lookup_rechecks_link_on_detail_response(tmp_path, listed, detail):
     def scanner(_request):
         return httpx.Response(200, json=scanner_status())
 
     def spoolman(request):
         if request.url.path == "/api/v1/spool":
-            return httpx.Response(200, json=[spool(7, tags=[{"uid": "aa01"}])])
+            return spool_list(listed)
         assert request.url.path == "/api/v1/spool/7"
-        return httpx.Response(200, json=spool(7, tags=[{"uid": "bb01"}]))
+        return httpx.Response(200, json=detail)
 
     service, http = access(tmp_path, scanner=scanner, spoolman=spoolman)
     with http:
@@ -230,6 +251,113 @@ def test_uid_lookup_rechecks_link_on_detail_response(tmp_path):
         assert "tag link changed" in result["resolution_message"]
         assert result["spool"] is None
     service.close()
+
+
+@pytest.mark.parametrize(
+    ("other_link", "expected"),
+    [
+        ({"tags": [{"uid": "aa01"}]}, "native_uid"),
+        ({"extra": {"nfc_id": "aa01"}}, "ambiguous"),
+    ],
+)
+def test_untrusted_scanner_id_does_not_bypass_ranking_or_completeness(
+    tmp_path, other_link, expected
+):
+    def scanner(_request):
+        return httpx.Response(200, json=scanner_status(spoolman={"spool_id": 50}))
+
+    records = [spool(index) for index in range(1, 102)]
+    records[49] = spool(50, extra={"nfc_id": "aa01"})
+    records[100] = spool(101, **other_link)
+    list_requests = []
+
+    def spoolman(request):
+        if request.url.path == "/api/v1/spool":
+            list_requests.append(request)
+            assert "offset" not in request.url.params
+            assert int(request.url.params["limit"]) >= len(records)
+            return spool_list(*records)
+        assert request.url.path == "/api/v1/spool/101"
+        return httpx.Response(200, json=records[100])
+
+    service, http = access(tmp_path, scanner=scanner, spoolman=spoolman)
+    with http:
+        settings = {"device_id": "aabbcc", "scanner_host": "reader.local"}
+        assert http.post("/api/rfid/settings", json=settings).status_code == 200
+        result = http.get("/api/rfid/identity").json()
+        assert result["resolution"] == expected
+        if expected == "ambiguous":
+            assert result["spool"] is None
+        else:
+            assert result["spool"]["spool_id"] == 101
+        assert len(list_requests) == 1
+    service.close()
+
+
+@pytest.mark.parametrize(
+    "headers", [{}, {"X-Total-Count": "2"}, {"X-Total-Count": "unknown"}]
+)
+def test_uid_lookup_rejects_incomplete_active_spool_list(tmp_path, headers):
+    def scanner(_request):
+        return httpx.Response(200, json=scanner_status())
+
+    def spoolman(request):
+        assert request.url.path == "/api/v1/spool"
+        return httpx.Response(
+            200, json=[spool(7, extra={"nfc_id": "aa01"})], headers=headers
+        )
+
+    service, http = access(tmp_path, scanner=scanner, spoolman=spoolman)
+    with http:
+        settings = {"device_id": "aabbcc", "scanner_host": "reader.local"}
+        assert http.post("/api/rfid/settings", json=settings).status_code == 200
+        result = http.get("/api/rfid/identity").json()
+        assert result["resolution"] == "unavailable"
+        assert "complete Spoolman inventory" in result["resolution_message"]
+        assert result["spool"] is None
+    service.close()
+
+
+@pytest.mark.parametrize(
+    "replacement_host", ["spoolman.example.com", "other.example.com"]
+)
+def test_selection_refresh_discards_result_from_replaced_inventory(
+    tmp_path, monkeypatch, replacement_host
+):
+    def scanner(_request):
+        return httpx.Response(200, json=scanner_status())
+
+    linked = spool(7, tags=[{"uid": "aa01"}])
+
+    def spoolman(request):
+        if request.url.path == "/api/v1/spool":
+            return spool_list(linked)
+        assert request.url.path == "/api/v1/spool/7"
+        return httpx.Response(200, json=linked)
+
+    service, http = access(tmp_path, scanner=scanner, spoolman=spoolman)
+    service.inventory.client_factory = lambda url, **_kwargs: SpoolmanClient(
+        url, transport=httpx.MockTransport(spoolman)
+    )
+    resolve = service._resolve
+
+    def replace_inventory(*args, **kwargs):
+        result = resolve(*args, **kwargs)
+        service.inventory.update_settings(
+            SettingsInput(url=f"http://{replacement_host}"), save=True
+        )
+        return result
+
+    monkeypatch.setattr(service, "_resolve", replace_inventory)
+    with http:
+        settings = {"device_id": "aabbcc", "scanner_host": "reader.local"}
+        assert http.post("/api/rfid/settings", json=settings).status_code == 200
+        result = http.get("/api/rfid/identity?refresh=true").json()
+        assert result["state"] == "waiting"
+        assert result["spool"] is None and result["reading_id"] is None
+        assert "Spoolman connection changed" in result["message"]
+    service.close()
+    service.inventory.close()
 
 
 def test_selection_refresh_checks_reader_even_inside_poll_interval(
@@ -270,10 +398,14 @@ def test_selection_refresh_checks_reader_even_inside_poll_interval(
             (None, "ambiguous"),
         ),
         ([spool(1, archived=True, tags=[{"uid": "aa01"}])], (None, "unknown")),
+        (
+            [spool(1, extra={"nfc_id": "aa01"}, tags=[{"uid": "bb01"}])],
+            (None, "unknown"),
+        ),
     ],
 )
 def test_uid_resolution_does_not_guess_between_claimants(records, expected):
-    assert find_uid_spool([records], "aa01") == expected
+    assert find_uid_spool(records, "aa01") == expected
 
 
 class BrokerClient:
@@ -305,6 +437,10 @@ class BrokerClient:
 
     def connected(self):
         self.on_connect(self, None, None, SimpleNamespace(is_failure=False), None)
+
+    def suback(self, *failures, mid=1):
+        codes = [SimpleNamespace(is_failure=failed) for failed in failures]
+        self.on_subscribe(self, None, mid, codes, None)
 
     def send(self, topic, payload, *, retained=False, duplicate=False):
         self.on_message(
@@ -355,6 +491,7 @@ def test_mqtt_preferred_exact_topics_and_freshness(tmp_path, monkeypatch):
             ("subscribe", [(topic, 0), ("spoolsense/aabbcc/availability", 0)]),
         ]
 
+        broker.suback(False, False)
         broker.send("spoolsense/112233/tag/state", payload)
         assert http.get(request_path).json()["state"] == "waiting"
         broker.send(topic, payload, retained=True)
@@ -376,11 +513,48 @@ def test_mqtt_preferred_exact_topics_and_freshness(tmp_path, monkeypatch):
         broker.on_disconnect(broker, None, None, None, None)
         assert http.get(request_path).json()["uid"] is None
         broker.connected()
+        broker.suback(False, False)
         broker.send(topic, payload)
         broker.send(topic, b'{"present":false,"uid":"","spoolman_id":-1}')
         assert http.get(request_path).json()["state"] == "absent"
     rfid_access.close()
     assert broker.calls[-2:] == [("disconnect",), ("stop",)]
+
+
+@pytest.mark.parametrize("failures", [(False, True), (True, False), (False,)])
+def test_mqtt_requires_both_subscription_grants_after_each_connect(failures):
+    mqtt = SimpleNamespace(
+        Client=BrokerClient,
+        CallbackAPIVersion=SimpleNamespace(VERSION2=2),
+        MQTTv311=4,
+        MQTT_ERR_SUCCESS=0,
+    )
+    reader = MqttTagReader(
+        RfidSettings(device_id="aabbcc", broker_host="broker.local"), mqtt=mqtt
+    )
+    broker = reader.client
+    payload = b'{"present":true,"uid":"aa01","tag_data_valid":true}'
+    try:
+        broker.connected()
+        broker.suback(False, False, mid=2)
+        broker.send(reader.tag_topic, payload)
+        assert reader.read().state == "waiting"
+        broker.suback(*failures)
+        broker.send(reader.availability_topic, b"online")
+        broker.send(reader.tag_topic, payload)
+        assert reader.read().state == "unavailable" and reader.read().tag is None
+
+        broker.on_disconnect(broker, None, None, None, None)
+        broker.connected()
+        broker.suback(False, False)
+        broker.send(reader.tag_topic, payload)
+        assert reader.read().state == "present"
+
+        broker.on_disconnect(broker, None, None, None, None)
+        broker.send(reader.tag_topic, payload)
+        assert reader.read().state == "unavailable" and reader.read().tag is None
+    finally:
+        reader.close()
 
 
 def test_settings_store_masks_password_and_does_not_copy_it_to_a_new_broker(tmp_path):

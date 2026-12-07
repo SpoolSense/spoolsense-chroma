@@ -19,6 +19,11 @@ from .measurements import MeasurementStore
 from .storage import ColorStore
 
 
+class SpoolmanNamespaceMismatch(HTTPException):
+    def __init__(self):
+        super().__init__(409, "The spool belongs to a different Spoolman connection.")
+
+
 class InventoryAccess:
     def __init__(
         self,
@@ -190,9 +195,7 @@ class InventoryAccess:
                 expected_namespace is not None
                 and self.call(lambda: client.namespace) != expected_namespace
             ):
-                raise HTTPException(
-                    409, "The spool belongs to a different Spoolman connection."
-                )
+                raise SpoolmanNamespaceMismatch()
             spool = self.call(client.get_spool, spool_id)
             return self.decorate([spool])[0]
 

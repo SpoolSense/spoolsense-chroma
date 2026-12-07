@@ -56,6 +56,19 @@ async function privateSettings(page) {
   await page.locator('#rfid-password[placeholder=""]').waitFor();
   assert.equal(writes[1].broker_password, null);
   assert.equal(writes[1].clear_password, true);
+  assert.equal(writes[1].trust_spoolman_ids, true);
+
+  const trust = page.getByLabel(/trust its spool IDs/);
+  await page.getByLabel("Scanner host and optional port").fill("other-scanner.example.invalid");
+  assert.equal(await trust.isChecked(), true);
+  await page.getByLabel(/Scanner device ID/).fill("112233");
+  assert.equal(await trust.isChecked(), false);
+  await trust.check();
+  await page.getByLabel("MQTT port").fill("1884");
+  assert.equal(await trust.isChecked(), false);
+  await button(page, "Save reader settings").click();
+  assert.equal(writes[2].trust_spoolman_ids, false);
+  assert.equal(writes[2].spoolman_namespace, undefined);
 }
 
 function spool(id, name, hex) {
@@ -106,7 +119,7 @@ async function deskIdentity(page) {
 
   latest = present(first, "first-reading-again");
   await summary.getByText(/First spool/).waitFor();
-  refreshIdentity = present(replacement, "replacement-reading");
+  refreshIdentity = present(first, "next-reading");
   await use.click();
   await status.filter({ hasText: "Reader identity changed." }).waitFor();
   assert.equal(refreshCount, 1);
@@ -115,10 +128,20 @@ async function deskIdentity(page) {
   assert.equal(await use.isDisabled(), true);
 
   latest = refreshIdentity;
+  await summary.getByText(/First spool/).waitFor();
+  refreshIdentity = present(replacement, "next-reading");
+  await use.click();
+  await status.filter({ hasText: "Reader identity changed." }).waitFor();
+  assert.equal(refreshCount, 2);
+  assert.equal(await name.inputValue(), originalName);
+  assert.equal(await summary.textContent(), "");
+  assert.equal(await use.isDisabled(), true);
+
+  latest = refreshIdentity;
   await summary.getByText(/Replacement spool/).waitFor();
   await use.click();
   await page.locator("#rfid-dialog").waitFor({ state: "hidden" });
-  assert.equal(refreshCount, 2);
+  assert.equal(refreshCount, 3);
   assert.equal(await name.inputValue(), replacement.name);
   assert.equal(await page.getByLabel("Hex color").inputValue(), replacement.palette_values.hex);
   assert.match(await page.locator("#editor-inventory").textContent(), /Spool #8/);

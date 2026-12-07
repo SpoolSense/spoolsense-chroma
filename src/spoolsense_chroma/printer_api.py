@@ -9,7 +9,8 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from .inventory_api import InventoryAccess
+from .inventory import InventorySpoolArchived
+from .inventory_api import InventoryAccess, SpoolmanNamespaceMismatch
 from .printer_inventory import (
     PrinterSnapshot,
     home_assistant_snapshot,
@@ -24,6 +25,17 @@ from .printer_settings import (
     PrinterSettingsInput,
     PrinterSettingsStore,
 )
+
+
+class InlineAssignmentChanged(HTTPException):
+    def __init__(self, detail: str):
+        super().__init__(409, detail)
+
+
+def _removed_mapping() -> InlineAssignmentChanged:
+    return InlineAssignmentChanged(
+        "The mapped printer connection was removed or replaced. Update the inline device mapping."
+    )
 
 
 class PrinterAccess:
@@ -141,6 +153,10 @@ class PrinterAccess:
             result = home_assistant_snapshot(connection, transport=self.transport)
         with self.lock:
             if connection not in self.settings.connections:
+                if not include_palette and all(
+                    item.id != connection.id for item in self.settings.connections
+                ):
+                    raise _removed_mapping()
                 raise HTTPException(
                     409, "Printer connection changed during sync. Sync again."
                 )
@@ -148,13 +164,30 @@ class PrinterAccess:
 
     def verified_spool(self, connection_id: str, slot_id: str) -> dict:
         """Resolve a fresh, explicitly verified slot for a capture workflow."""
-        connection = self._connection(connection_id)
+        try:
+            connection = self._connection(connection_id)
+        except HTTPException as exc:
+            if exc.status_code == 404:
+                raise _removed_mapping() from None
+            raise
         snapshot = self._snapshot(connection, include_palette=False)
         if snapshot.status in ("blocked", "unavailable"):
             raise HTTPException(409, snapshot.message)
+        if connection.provider == "middleware" and not observation_is_fresh(
+            snapshot.observed_at, datetime.now(UTC)
+        ):
+            raise HTTPException(409, "Printer snapshot is stale. Sync again.")
         slot = next((item for item in snapshot.slots if item.id == slot_id), None)
         if slot is None:
+            if snapshot.status == "ready":
+                raise InlineAssignmentChanged(
+                    "The mapped printer slot was not reported"
+                )
             raise HTTPException(409, "The mapped printer slot was not reported")
+        if slot.state in ("empty", "staged", "last_known"):
+            raise InlineAssignmentChanged(
+                "The mapped printer slot has no verified loaded Spoolman spool"
+            )
         if (
             slot.state != "loaded"
             or not slot.verified_loaded
@@ -169,13 +202,31 @@ class PrinterAccess:
             raise HTTPException(
                 409, "The mapped printer slot has no verified Spoolman scope"
             )
-        spool = self.inventory.get_spool(slot.spool_id, expected_namespace=namespace)
+        try:
+            spool = self.inventory.get_spool(
+                slot.spool_id, expected_namespace=namespace
+            )
+        except HTTPException as exc:
+            if (
+                exc.status_code == 404
+                or isinstance(exc, SpoolmanNamespaceMismatch)
+                or isinstance(exc.__cause__, InventorySpoolArchived)
+            ):
+                raise InlineAssignmentChanged(exc.detail) from None
+            raise
         with self.lock:
             if connection not in self.settings.connections:
+                if all(item.id != connection.id for item in self.settings.connections):
+                    raise _removed_mapping()
                 raise HTTPException(
                     409, "Printer connection changed while resolving the assigned spool"
                 )
-            if not observation_is_fresh(slot.observed_at, datetime.now(UTC)):
+            now = datetime.now(UTC)
+            if not observation_is_fresh(snapshot.observed_at, now):
+                raise HTTPException(
+                    409, "Printer snapshot expired while resolving the assigned spool"
+                )
+            if not observation_is_fresh(slot.observed_at, now):
                 raise HTTPException(
                     409,
                     "Printer slot observation expired while resolving the assigned spool",

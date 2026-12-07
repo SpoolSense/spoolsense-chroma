@@ -20,6 +20,7 @@ from .calibration import ReferenceInput, reference_check
 from .colors import hex_to_lab
 from .inline_settings import InlineSettings, InlineSettingsError, InlineSettingsStore
 from .measurements import Measurement, MeasurementBundle, MeasurementStore
+from .printer_api import InlineAssignmentChanged
 from .scanner import ScannerBusy, ScannerNotFound, ScannerService, ScannerUnavailable
 from .storage import ColorStore
 
@@ -313,11 +314,16 @@ def scanner_router(
             if binding := context.get("mapping"):
                 current_mapping = call(mapping_store.load).for_device(binding.device_id)
                 if context.get("identity_changed") or current_mapping != binding:
+                    context["identity_changed"] = True
                     raise HTTPException(
                         409,
                         "The inline device mapping or assignment changed. Review the reading and capture again.",
                     )
-                spool = inline_spool(binding)
+                try:
+                    spool = inline_spool(binding)
+                except InlineAssignmentChanged:
+                    context["identity_changed"] = True
+                    raise
                 if (
                     spool["spool_scope_id"] != context["spool_scope_id"]
                     or spool["filament_id"] != context["inventory_spool"]["filament_id"]

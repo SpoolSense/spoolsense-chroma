@@ -44,6 +44,10 @@ class InventoryConflict(InventoryError):
     status_code = 409
 
 
+class InventorySpoolArchived(InventoryConflict):
+    pass
+
+
 class InventoryPatchRejected(InventoryError):
     """Spoolman explicitly rejected the spool PATCH before its read-back."""
 
@@ -519,6 +523,35 @@ class SpoolmanClient:
             "The Spoolman inventory exceeds the bounded search limit. Try narrower filters."
         )
 
+    def active_spool_snapshot(self) -> list[dict]:
+        """Read the active spool list in one response for comparisons across spools."""
+        rows, headers = self._get(
+            "spool",
+            {"allow_archived": "false", "sort": "id:asc", "limit": _ACTIVE_SCAN_LIMIT},
+        )
+        count = headers.get("x-total-count", "")
+        if (
+            not isinstance(rows, list)
+            or len(rows) > _ACTIVE_SCAN_LIMIT
+            or not re.fullmatch(r"[0-9]{1,18}", count)
+            or int(count) != len(rows)
+        ):
+            raise InventoryUnavailable(
+                "Could not read the complete Spoolman inventory for RFID lookup. Choose the spool manually."
+            )
+        previous_id = 0
+        for row in rows:
+            if (
+                not isinstance(row, dict)
+                or type(row.get("id")) is not int
+                or row["id"] <= previous_id
+            ):
+                raise InventoryUnavailable(
+                    "Spoolman returned an inconsistent inventory list."
+                )
+            previous_id = row["id"]
+        return rows
+
     @property
     def namespace(self) -> str:
         if self._http is None:
@@ -555,8 +588,11 @@ class SpoolmanClient:
         return self.describe_active_spool(self.raw_spool(spool_id))
 
     def describe_active_spool(self, spool: dict) -> dict:
-        if spool.get("archived", False) is not False:
+        archived = spool.get("archived", False)
+        if archived is True:
+            raise InventorySpoolArchived("The selected Spoolman spool is archived.")
+        if archived is not False:
             raise InventoryConflict(
-                "The selected Spoolman spool is archived or its status is invalid."
+                "The selected Spoolman spool has invalid archive status."
             )
         return self._normalize(spool, *self._field_definitions())

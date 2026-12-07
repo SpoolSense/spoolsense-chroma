@@ -1,6 +1,7 @@
 """Private mappings from physical TD1S devices to printer slots."""
 
 import os
+from contextlib import suppress
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -93,4 +94,5 @@ class InlineSettingsStore:
             ) from None
         finally:
             if temporary is not None:
-                temporary.unlink(missing_ok=True)
+                with suppress(OSError):
+                    temporary.unlink(missing_ok=True)

@@ -21,6 +21,12 @@ a scanner that is **not** listed in middleware's printer configuration. Inline
 TD1S measurements instead require the mapped slot's verified loaded spool;
 staged or last-known assignments cannot identify the sample.
 
+For desk RFID lookup by UID, Chroma reads the complete active spool list in one
+bounded response. Native UID links take precedence over legacy `extra.nfc_id`
+links, which qualify only on spools without native UID links. Use the manual
+picker if the inventory response is incomplete or several spools share the
+highest-priority match. [Desk reader setup](scanner.md#integration-combinations)
+
 ## Connect Spoolman
 
 1. Open **Spoolman** in the workbench. Enter the **Spoolman URL** reachable from

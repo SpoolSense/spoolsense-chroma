@@ -4,15 +4,24 @@
   const settingsDialog = byId("integrations-dialog");
   const form = byId("rfid-settings-form");
   const settingsStatus = byId("rfid-settings-status");
+  const trustSpoolmanIds = byId("rfid-trust-spoolman");
   const fields = { device_id: "device", scanner_host: "host", broker_host: "broker", broker_port: "port", broker_username: "username" };
   const reader = byId("rfid-dialog");
   let settingsGeneration = 0;
   let settingsSaving = false;
   let spoolmanNamespace = null;
+  let draftReaderEndpoint;
   let session;
 
   function lockSettings(locked) {
     for (const input of form.querySelectorAll("input, button")) input.disabled = locked;
+  }
+  function activeReaderEndpoint() {
+    const value = (id) => byId(`rfid-${id}`).value.trim().toLowerCase();
+    const broker = value("broker");
+    return JSON.stringify(broker
+      ? [value("device"), "mqtt", broker, Number(value("port"))]
+      : [value("device"), "http", value("host")]);
   }
   function populate(settings) {
     spoolmanNamespace = settings.spoolman_namespace || null;
@@ -20,8 +29,14 @@
     byId("rfid-password").value = "";
     byId("rfid-password").placeholder = settings.auth_configured || settings.password_configured ? "Password configured; leave blank to retain" : "";
     byId("rfid-clear-password").checked = false;
-    byId("rfid-trust-spoolman").checked = Boolean(settings.trust_spoolman_ids);
+    trustSpoolmanIds.checked = Boolean(settings.trust_spoolman_ids);
+    draftReaderEndpoint = activeReaderEndpoint();
   }
+  form.addEventListener("input", () => {
+    const endpoint = activeReaderEndpoint();
+    if (endpoint !== draftReaderEndpoint) trustSpoolmanIds.checked = false;
+    draftReaderEndpoint = endpoint;
+  });
   byId("integrations-open").addEventListener("click", async () => {
     const current = ++settingsGeneration;
     lockSettings(true);
@@ -44,7 +59,7 @@
     body.broker_port = Number(body.broker_port);
     body.broker_password = byId("rfid-clear-password").checked ? null : byId("rfid-password").value || null;
     body.clear_password = byId("rfid-clear-password").checked;
-    body.trust_spoolman_ids = byId("rfid-trust-spoolman").checked;
+    body.trust_spoolman_ids = trustSpoolmanIds.checked;
     if (body.trust_spoolman_ids) body.spoolman_namespace = spoolmanNamespace;
     settingsSaving = true;
     lockSettings(true);

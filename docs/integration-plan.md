@@ -112,10 +112,12 @@ Decision 4 below distinguishes intended inline loading from desk measurement.
 
 ### MQTT identity
 
-Subscribe to the JSON topic `spoolsense/<device_id>/tag/state`. The device ID is
-the scanner's six-hex-character ID derived from the last six hex digits of its
-MAC, shown on its landing page. Store the configured ID privately and use a
-placeholder in examples.
+Subscribe to the JSON topic `spoolsense/<device_id>/tag/state` and the reader's
+`spoolsense/<device_id>/availability` topic. Both subscriptions must succeed
+before Chroma accepts a live tag. The device ID is the scanner's
+six-hex-character ID derived from the last six hex digits of its MAC, shown on
+its landing page. Store the configured ID privately and use a placeholder in
+examples.
 
 Scanner `src/TagStateJson.h` supplies `uid`, `present`, `tag_data_valid`,
 `tag_format`, `material_type`, `material_name`, `color`, `manufacturer`,
@@ -150,16 +152,21 @@ unavailable/invalid status and verify the configured device identity.
 
 ### Resolve the active Spoolman spool
 
-1. Prefer a scanner-resolved candidate: MQTT `spoolman_id >= 0` or HTTP
-   `spoolman.spool_id`. Validate it against the intended Spoolman instance;
-   missing, sentinel or nonexistent IDs must not become approved identities.
-2. Otherwise fetch active spools from `GET /api/v1/spool?allow_archived=false` and
-   resolve the UID in Chroma. Never match archived spools.
+1. Use the scanner's numeric ID when the operator confirms that the reader
+   and Chroma use the same Spoolman instance. The MQTT field is `spoolman_id`
+   and the HTTP field is `spoolman.spool_id`. Check that the positive ID belongs
+   to an active spool in that instance and that its UID links agree. Confirm
+   again when the reader or its endpoint changes, or when Chroma connects to a
+   different Spoolman instance.
+2. Otherwise fetch a complete active spool list in one bounded response from
+   `GET /api/v1/spool?allow_archived=false` and check `X-Total-Count`. Use manual
+   selection when the list is incomplete or exceeds the response limit. Never
+   match archived spools.
 3. Match middleware's `_normalize_uid`: strip quotes, separators and a `0x`
    prefix, then compare lowercase values.
-4. Match native NFC entries in the spool `tags` list first (Spoolman v0.27+,
-   `_native_tag_uids`), then legacy `extra.nfc_id` (`_index_spools_by_uid`).
-   A native match wins when native and legacy fields claim the same UID.
+4. Rank native NFC entries in the spool `tags` list first (Spoolman v0.27+,
+   `_native_tag_uids`). Consider legacy `extra.nfc_id` only on spools without
+   native UID links. Recheck the winning link on the spool detail before use.
 5. Show **Unknown spool** and allow manual selection when no spool resolves.
    Do not create spools or link UIDs automatically. Do not guess between
    unresolved ambiguous matches.

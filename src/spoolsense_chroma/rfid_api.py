@@ -118,11 +118,11 @@ class RfidAccess:
         return self.inventory.decorate([spool])[0]
 
     def _resolve_tag(self, client, tag, *, trust_spoolman_ids):
-        if tag.spoolman_id is not None:
+        if trust_spoolman_ids and tag.spoolman_id is not None:
             try:
                 raw = self.inventory.call(client.raw_spool, tag.spoolman_id)
                 if raw.get("archived", False) is False and candidate_agrees_with_uid(
-                    raw, tag.uid, allow_unlinked=trust_spoolman_ids
+                    raw, tag.uid
                 ):
                     spool = self._describe(client, raw)
                     return spool, "scanner_id", "Resolved by the scanner's Spoolman ID."
@@ -131,7 +131,7 @@ class RfidAccess:
                     raise
 
         spool_id, resolution = self.inventory.call(
-            lambda: find_uid_spool(client.active_spool_pages(), tag.uid)
+            lambda: find_uid_spool(client.active_spool_snapshot(), tag.uid)
         )
         if spool_id is None:
             message = (
@@ -142,7 +142,9 @@ class RfidAccess:
             return None, resolution, message
         raw = self.inventory.call(client.raw_spool, spool_id)
         native, legacy = spool_uid_links(raw)
-        if tag.uid not in native and (resolution != "legacy_uid" or legacy != tag.uid):
+        if tag.uid in native:
+            resolution = "native_uid"
+        elif native or resolution != "legacy_uid" or legacy != tag.uid:
             return (
                 None,
                 "unknown",
@@ -155,15 +157,17 @@ class RfidAccess:
         self, observation: Observation, *, refresh: bool, bound_namespace: str | None
     ):
         with self.inventory.lock:
+            client = self.inventory.client
             try:
                 client = self.inventory.enabled()
                 namespace = self.inventory.call(lambda: client.namespace)
             except HTTPException as exc:
-                return None, "unavailable", exc.detail
+                return (client, None), (None, "unavailable", exc.detail)
+            binding = client, namespace
             key = client, observation.reading_id, bound_namespace
             cached = self.resolution_cache
             if not refresh and cached and cached[0] == key and monotonic() < cached[1]:
-                return cached[2]
+                return binding, cached[2]
             try:
                 result = self._resolve_tag(
                     client,
@@ -173,7 +177,7 @@ class RfidAccess:
             except HTTPException as exc:
                 result = None, "unavailable", exc.detail
             self.resolution_cache = key, monotonic() + RESOLUTION_CACHE_SECONDS, result
-            return result
+            return binding, result
 
     @staticmethod
     def _identity(
@@ -220,8 +224,9 @@ class RfidAccess:
             bound_namespace = self.settings.spoolman_namespace
         observation = reader.read(refresh=refresh)
         spool, resolution, message = None, None, ""
+        binding = None
         if resolve and observation.tag is not None:
-            spool, resolution, message = self._resolve(
+            binding, (spool, resolution, message) = self._resolve(
                 observation, refresh=refresh, bound_namespace=bound_namespace
             )
             # A newer tag or a disconnect can arrive while Spoolman is being read.
@@ -235,11 +240,22 @@ class RfidAccess:
                     "The tag changed. Review the current reading.",
                 )
             observation = current
-        with self.lock:
+        with self.inventory.lock, self.lock:
             if reader is not self.reader:
                 return self._identity(
                     self.settings.transport,
                     Observation("waiting", "The scanner connection changed."),
+                )
+            if binding is not None and binding != (
+                self.inventory.client,
+                self._configured_namespace(),
+            ):
+                return self._identity(
+                    transport,
+                    Observation(
+                        "waiting",
+                        "The Spoolman connection changed. Review the spool identity.",
+                    ),
                 )
             return self._identity(transport, observation, spool, resolution, message)
 

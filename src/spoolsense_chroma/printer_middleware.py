@@ -1,6 +1,7 @@
 """Decode the versioned SpoolSense middleware printer inventory contract."""
 
 import hashlib
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from time import monotonic
 from typing import Annotated, Literal
@@ -9,7 +10,7 @@ import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from .inventory_api import InventoryAccess
+from .inventory_api import InventoryAccess, SpoolmanNamespaceMismatch
 from .printer_inventory import (
     PrinterSlot,
     PrinterSnapshot,
@@ -128,10 +129,7 @@ def _normalize_slots(
         observed_at = _timestamp(slot.observed_at)
         fresh = current and observation_is_fresh(observed_at, now)
         state = slot.state
-        if not fresh and (
-            state in ("empty", "loaded")
-            or (state == "last_known" and observed_at is not None and current)
-        ):
+        if not fresh and state in ("empty", "loaded"):
             state = "stale"
         scope = (
             f"{namespace}:spool:{slot.spool_id}"
@@ -153,7 +151,9 @@ def _normalize_slots(
                     )
                 except HTTPException as exc:
                     catalogue[slot.spool_id] = None
-                    can_lookup = exc.status_code == 404
+                    can_lookup = exc.status_code in (404, 409) and not isinstance(
+                        exc, SpoolmanNamespaceMismatch
+                    )
             spool = catalogue.get(slot.spool_id)
             if spool is None:
                 verified = False
@@ -163,7 +163,9 @@ def _normalize_slots(
                 )
         elif include_palette:
             scope = None
-        color = slot.color_hex if fresh and state in ("loaded", "last_known") else None
+        color = (
+            slot.color_hex if current and state in ("loaded", "last_known") else None
+        )
         values = spool.get("palette_values") if spool else None
         source = spool.get("color_source") if spool else None
         if not values and color:
@@ -241,10 +243,26 @@ def middleware_snapshot(
     printer["printer_scope_id"] = "middleware:" + fingerprint[:24]
     now = datetime.now(UTC)
     slots = _normalize_slots(snapshot, now, inventory, include_palette=include_palette)
+    observed_at = _timestamp(snapshot.observed_at)
+    checked_at = datetime.now(UTC)
+    envelope_fresh = observation_is_fresh(observed_at, checked_at)
+    for index, slot in enumerate(slots):
+        occupancy_expired = slot.state in ("loaded", "empty") and (
+            not envelope_fresh or not observation_is_fresh(slot.observed_at, checked_at)
+        )
+        if occupancy_expired or not envelope_fresh:
+            slots[index] = replace(
+                slot,
+                state="stale" if occupancy_expired else slot.state,
+                verified_loaded=False,
+                spool_scope_id=None,
+                palette_values=None,
+                color_source=None,
+            )
     if snapshot.status == "unavailable":
         status = "unavailable"
         message = "Middleware could not verify current Moonraker state."
-    elif not observation_is_fresh(_timestamp(snapshot.observed_at), now):
+    elif not envelope_fresh:
         status = "partial"
         message = "Middleware printer inventory is stale. Sync again before use."
     elif snapshot.status == "partial" or any(
@@ -258,4 +276,4 @@ def middleware_snapshot(
         status = "ready"
         message = "Synced printer slots from SpoolSense middleware."
     staged = [candidate.model_dump() for candidate in snapshot.staged]
-    return PrinterSnapshot(printer, status, message, now, slots, staged)
+    return PrinterSnapshot(printer, status, message, now, slots, staged, observed_at)

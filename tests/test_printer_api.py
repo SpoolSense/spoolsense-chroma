@@ -9,8 +9,10 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from spoolsense_chroma import printer_api
-from spoolsense_chroma.printer_api import PrinterAccess
+from spoolsense_chroma import printer_api, printer_middleware
+from spoolsense_chroma.inventory import SpoolmanClient
+from spoolsense_chroma.inventory_api import InventoryAccess, SpoolmanNamespaceMismatch
+from spoolsense_chroma.printer_api import InlineAssignmentChanged, PrinterAccess
 from spoolsense_chroma.printer_inventory import PrinterSlot, PrinterSnapshot
 from spoolsense_chroma.printer_settings import MAX_SETTINGS_BYTES, PrinterSettingsStore
 
@@ -20,14 +22,14 @@ class InventoryStub:
         pytest.fail("An unresolved tray must not request a Spoolman spool")
 
 
-def create_client(path, *, public=False, respond=None):
+def create_client(path, *, public=False, respond=None, inventory_access=None):
     def unexpected(_request):
         pytest.fail("This printer operation must not contact a provider")
 
     access = PrinterAccess(
         path,
         public=public,
-        inventory=InventoryStub(),
+        inventory=inventory_access if inventory_access is not None else InventoryStub(),
         transport=httpx.MockTransport(respond or unexpected),
     )
     app = FastAPI()
@@ -83,12 +85,46 @@ def test_settings_store_is_private_and_same_url_keeps_saved_token(tmp_path):
         [printer] = save(client, renamed)
         assert printer["auth_configured"] and printer["id"] == printer_id
         assert printer["name"] == "Renamed Bambu"
-        [printer] = save(client, {**renamed, "url": "https://other-ha.invalid"})
-        assert not printer["auth_configured"]
         [printer] = save(client, {**renamed, "token": "other-fixture"})
-        assert printer["auth_configured"]
+        assert printer["auth_configured"] and printer["id"] == printer_id
         [printer] = save(client, {**renamed, "clear_token": True})
-        assert not printer["auth_configured"]
+        assert not printer["auth_configured"] and printer["id"] == printer_id
+        [printer] = save(client, {**renamed, "token": "other-fixture"})
+        assert printer["id"] == printer_id
+        [printer] = save(client, {**renamed, "url": "https://other-ha.invalid"})
+        assert not printer["auth_configured"] and printer["id"] != printer_id
+
+
+def test_changing_destination_or_provider_invalidates_existing_inline_mapping(tmp_path):
+    client, access = create_client(tmp_path / "db")
+    with client:
+        settings = {
+            "name": "Fixture",
+            "provider": "middleware",
+            "url": "http://printer.invalid:5001",
+        }
+        [original] = save(client, settings)
+        [same_destination] = save(
+            client, {**settings, "id": original["id"], "url": settings["url"] + "/"}
+        )
+        assert same_destination["id"] == original["id"]
+
+        replacement_url = "http://replacement.invalid:5001"
+        [replacement] = save(
+            client, {**settings, "id": original["id"], "url": replacement_url}
+        )
+        assert replacement["id"] != original["id"]
+        assert client.get(f"/api/printers/{original['id']}/snapshot").status_code == 404
+        with pytest.raises(InlineAssignmentChanged, match="removed or replaced"):
+            access.verified_spool(original["id"], "T0")
+
+        [different_provider] = save(
+            client,
+            ha_config("sensor.tray_one", id=replacement["id"], url=replacement_url),
+        )
+        assert different_provider["id"] not in {original["id"], replacement["id"]}
+        with pytest.raises(InlineAssignmentChanged, match="removed or replaced"):
+            access.verified_spool(replacement["id"], "T0")
 
 
 def test_public_mode_never_reads_or_changes_preferences(tmp_path, monkeypatch):
@@ -334,8 +370,15 @@ def test_large_and_compressed_tray_responses_never_supply_palette_values(tmp_pat
         assert all(slot["palette_values"] is None for slot in snapshot["slots"])
 
 
-def test_verified_slot_lookup_requires_expected_spoolman_namespace(
-    tmp_path, monkeypatch
+@pytest.mark.parametrize(
+    ("snapshot_age", "slot_age", "expired"),
+    [
+        (15, 0, "snapshot"),
+        (0, 15, "slot observation"),
+    ],
+)
+def test_verified_slot_lookup_requires_fresh_scoped_printer_assignment(
+    tmp_path, monkeypatch, snapshot_age, slot_age, expired
 ):
     client, access = create_client(tmp_path / "db")
     with client:
@@ -349,7 +392,14 @@ def test_verified_slot_lookup_requires_expected_spoolman_namespace(
         )
     observed = datetime.now(UTC)
     slot = PrinterSlot(
-        "T0", 1, "T0", "loaded", True, 19, "spoolman:fixture:spool:19", observed
+        "T0",
+        1,
+        "T0",
+        "loaded",
+        True,
+        19,
+        "spoolman:fixture:spool:19",
+        observed - timedelta(seconds=slot_age),
     )
     expected = {"spool_id": 19, "spool_scope_id": "spoolman:fixture:spool:19"}
 
@@ -365,6 +415,7 @@ def test_verified_slot_lookup_requires_expected_spoolman_namespace(
             "",
             observed,
             [slot],
+            observed_at=observed - timedelta(seconds=snapshot_age),
         )
 
     monkeypatch.setattr(access, "_snapshot", snapshot)
@@ -379,15 +430,18 @@ def test_verified_slot_lookup_requires_expected_spoolman_namespace(
     class LaterClock:
         @staticmethod
         def now(_zone):
-            return observed + timedelta(seconds=31)
+            return observed + timedelta(seconds=16)
 
     def delayed_lookup(spool_id, *, expected_namespace):
         monkeypatch.setattr(printer_api, "datetime", LaterClock)
         return read_spool(spool_id, expected_namespace=expected_namespace)
 
     monkeypatch.setattr(access.inventory, "get_spool", delayed_lookup)
-    with pytest.raises(HTTPException, match="expired while resolving"):
+    with pytest.raises(
+        HTTPException, match=f"{expired} expired while resolving"
+    ) as error:
         access.verified_spool(connection["id"], "T0")
+    assert not isinstance(error.value, InlineAssignmentChanged)
 
 
 def middleware_payload(**updates):
@@ -437,7 +491,12 @@ def test_middleware_uses_ordered_verified_assignments_and_scoped_spool_palette(
                 "lane_a", 2, state="empty", verified_loaded=False, spool_id=None
             ),
             middleware_slot(
-                "lane_later", 4, state="last_known", verified_loaded=False, spool_id=42
+                "lane_later",
+                4,
+                state="last_known",
+                verified_loaded=False,
+                spool_id=42,
+                observed_at=stale,
             ),
             middleware_slot("lane_stale", 5, observed_at=stale, spool_id=99),
         ]
@@ -501,7 +560,9 @@ def test_middleware_uses_ordered_verified_assignments_and_scoped_spool_palette(
         assert pin["printer_scope_id"] == fingerprint
         assert pin["printer_name"] == "Test AFC" and pin["slot_name"] == "lane_z"
         assert catalogue_calls[-1] == expected_call
-        with pytest.raises(HTTPException, match="no verified loaded Spoolman spool"):
+        with pytest.raises(
+            InlineAssignmentChanged, match="no verified loaded Spoolman spool"
+        ):
             access.verified_spool(connection["id"], "lane_later")
         assert catalogue_calls == [expected_call, expected_call, expected_call]
 
@@ -514,7 +575,7 @@ def test_middleware_rejects_incompatible_responses_and_restricts_fallback_color(
 
     def unrelated_spool(_spool_id, *, expected_namespace):
         assert expected_namespace == "spoolman:0123456789abcdef"
-        raise HTTPException(409, "Spoolman namespace differs")
+        raise SpoolmanNamespaceMismatch()
 
     client, access = create_client(tmp_path / "db", respond=respond)
     monkeypatch.setattr(access.inventory, "get_spool", unrelated_spool)
@@ -533,7 +594,9 @@ def test_middleware_rejects_incompatible_responses_and_restricts_fallback_color(
         assert not slot["verified_loaded"] and slot["spool_scope_id"] is None
         assert slot["palette_values"]["td_mm"] is None
         assert slot["color_source"] == "Middleware slot color (fallback)"
-        with pytest.raises(HTTPException, match="namespace differs"):
+        with pytest.raises(
+            InlineAssignmentChanged, match="different Spoolman connection"
+        ):
             access.verified_spool(connection["id"], "lane_z")
 
         for payload in (
@@ -551,3 +614,112 @@ def test_middleware_rejects_incompatible_responses_and_restricts_fallback_color(
         ):
             result = client.get(path).json()
             assert result["status"] == "unavailable" and result["slots"] == []
+
+
+def test_archived_assignment_does_not_block_review_of_later_last_known_spool(tmp_path):
+    lookup_ids = []
+
+    def spoolman_respond(request):
+        assert request.method == "GET"
+        spool_id = int(request.url.path.rsplit("/", 1)[1])
+        lookup_ids.append(spool_id)
+        return httpx.Response(
+            200,
+            json={
+                "id": spool_id,
+                "archived": spool_id == 42,
+                "filament": {"id": 3, "material": "PLA", "color_hex": "AACCBB"},
+            },
+        )
+
+    path = tmp_path / "db"
+    spoolman = SpoolmanClient(
+        "https://inventory.invalid", transport=httpx.MockTransport(spoolman_respond)
+    )
+    inventory = InventoryAccess(path, client=spoolman)
+    expired = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+    payload = middleware_payload(
+        spoolman_namespace=spoolman.namespace,
+        slots=[
+            middleware_slot("archived", 1, spool_id=42, color_hex=None),
+            middleware_slot(
+                "stored",
+                2,
+                spool_id=43,
+                color_hex=None,
+                state="last_known",
+                verified_loaded=False,
+                observed_at=expired,
+            ),
+        ],
+    )
+    client, access = create_client(
+        path,
+        inventory_access=inventory,
+        respond=lambda _: httpx.Response(200, json=payload),
+    )
+    try:
+        with client:
+            [connection] = save(
+                client,
+                {
+                    "name": "Test AFC",
+                    "provider": "middleware",
+                    "url": "http://middleware.invalid:5001",
+                },
+            )
+            response = client.get(f"/api/printers/{connection['id']}/snapshot")
+            assert response.status_code == 200
+            archived, stored = response.json()["slots"]
+            assert lookup_ids == [42, 43]
+            assert (
+                not archived["verified_loaded"] and archived["palette_values"] is None
+            )
+            assert stored["state"] == "last_known" and not stored["verified_loaded"]
+            assert stored["palette_values"]["hex"] == "#AACCBB"
+            assert stored["spool_scope_id"] == f"{spoolman.namespace}:spool:43"
+            with pytest.raises(InlineAssignmentChanged, match="archived"):
+                access.verified_spool(connection["id"], "archived")
+    finally:
+        inventory.close()
+
+
+def test_palette_lookup_does_not_publish_expired_snapshot_values(tmp_path, monkeypatch):
+    now = datetime.now(UTC)
+    payload = middleware_payload(
+        observed_at=(now - timedelta(seconds=15)).isoformat(),
+        slots=[middleware_slot("lane", 1, observed_at=now.isoformat())],
+    )
+    client, access = create_client(
+        tmp_path / "db", respond=lambda _: httpx.Response(200, json=payload)
+    )
+
+    class LaterClock:
+        @staticmethod
+        def now(_zone):
+            return now + timedelta(seconds=16)
+
+    def spool(*_args, **_kwargs):
+        monkeypatch.setattr(printer_middleware, "datetime", LaterClock)
+        return {
+            "palette_values": {"hex": "#AABBCC", "td_mm": 3},
+            "color_source": "Local spool measurement",
+        }
+
+    monkeypatch.setattr(access.inventory, "get_spool", spool)
+    with client:
+        [connection] = save(
+            client,
+            {
+                "name": "Test AFC",
+                "provider": "middleware",
+                "url": "http://middleware.invalid:5001",
+            },
+        )
+        response = client.get(f"/api/printers/{connection['id']}/snapshot")
+        assert response.status_code == 200
+        snapshot = response.json()
+        assert snapshot["status"] == "partial" and "stale" in snapshot["message"]
+        [slot] = snapshot["slots"]
+        assert slot["state"] == "stale" and not slot["verified_loaded"]
+        assert slot["palette_values"] is None and slot["spool_scope_id"] is None

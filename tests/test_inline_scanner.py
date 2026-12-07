@@ -1,8 +1,11 @@
+from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
+from test_printer_api import create_client, middleware_payload, middleware_slot, save
 from test_scanner_api import FakeScanner
 
 from spoolsense_chroma.measurements import MeasurementStore
@@ -219,3 +222,82 @@ def test_public_inline_settings_and_capture_do_no_io(tmp_path):
         assert capture(client).status_code == 403
         assert printers.calls == []
         assert not list(tmp_path.iterdir())
+
+
+def test_inline_settings_replace_and_cleanup_failure_preserves_previous_mapping(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "db"
+    with api(path, FakeScanner(), Printers()) as client:
+        assert client.post("/api/scanner/settings", json=SETTINGS).status_code == 200
+
+        def denied(*args, **kwargs):
+            raise PermissionError("Fixture directory is read-only")
+
+        with monkeypatch.context() as patch:
+            patch.setattr("spoolsense_chroma.inline_settings.os.replace", denied)
+            patch.setattr(Path, "unlink", denied)
+            result = client.post("/api/scanner/settings", json={"mappings": []})
+        assert result.status_code == 503
+        assert "Could not save inline device mappings" in result.json()["detail"]
+        assert client.get("/api/scanner/settings").json() == SETTINGS
+
+
+@pytest.mark.parametrize("interruption", ["empty", "unavailable"])
+def test_inline_approval_after_slot_recovery(tmp_path, monkeypatch, interruption):
+    path = tmp_path / "db"
+    current = "loaded"
+
+    def respond(request):
+        assert request.method == "GET"
+        slot = middleware_slot("tool-1", 1)
+        if current == "empty":
+            slot.update(state="empty", verified_loaded=False, spool_id=None)
+        elif current == "unavailable":
+            return httpx.Response(503)
+        return httpx.Response(200, json=middleware_payload(slots=[slot]))
+
+    def spool(spool_id, *, expected_namespace):
+        return {
+            "spool_id": spool_id,
+            "filament_id": 3,
+            "spool_scope_id": f"{expected_namespace}:spool:{spool_id}",
+        }
+
+    printer_client, printers = create_client(path, respond=respond)
+    monkeypatch.setattr(printers.inventory, "get_spool", spool)
+    scanner = FakeScanner()
+    with printer_client, api(path, scanner, printers) as client:
+        [connection] = save(
+            printer_client,
+            {
+                "name": "Test printer",
+                "provider": "middleware",
+                "url": "http://middleware.invalid",
+            },
+        )
+        settings = {"mappings": [{**MAPPING, "connection_id": connection["id"]}]}
+        assert client.post("/api/scanner/settings", json=settings).status_code == 200
+        started = capture(client)
+        assert started.status_code == 202, started.text
+        state = started.json()
+        scanner.finish(state["id"])
+        url = f"/api/scanner/captures/{state['id']}/save"
+        auth = {"x-chroma-scanner-token": state["token"]}
+        current = interruption
+        assert client.post(url, headers=auth).status_code == 409
+        current = "loaded"
+        retried = client.post(url, headers=auth)
+        if interruption == "unavailable":
+            assert retried.status_code == 200, retried.text
+        else:
+            assert retried.status_code == 409
+            assert "capture again" in retried.json()["detail"]
+            assert not path.exists()
+            fresh = capture(client).json()
+            scanner.finish(fresh["id"])
+            approved = client.post(
+                f"/api/scanner/captures/{fresh['id']}/save",
+                headers={"x-chroma-scanner-token": fresh["token"]},
+            )
+            assert approved.status_code == 200, approved.text
