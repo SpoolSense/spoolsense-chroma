@@ -6,6 +6,9 @@ your local computer or home server, then use it through a browser.
 
 **[Start here: Raspberry Pi and Docker setup](docs/start-here.md)**
 
+Current version: **0.99.0 prerelease** on `dev`.
+[Changelog](CHANGELOG.md) · [Setup guide](docs/start-here.md)
+
 Compare the original model with its predicted colors, choose filaments from a
 catalogue or measure your own, and download a converted 3MF for OrcaSlicer or
 Bambu Studio. Palettes support 1–16 physical slots. Spoolman, SpoolSense printer

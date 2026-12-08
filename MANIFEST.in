@@ -1,4 +1,4 @@
-include LICENSE README.md uv.lock Dockerfile compose.yaml .dockerignore
+include LICENSE README.md CHANGELOG.md uv.lock Dockerfile compose.yaml .dockerignore
 include deploy/spoolsense-chroma.service
 recursive-include docs *.md *.txt *.png
 recursive-include examples *.md *.txt *.json *.3mf
