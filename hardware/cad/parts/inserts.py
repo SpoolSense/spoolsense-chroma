@@ -24,5 +24,5 @@ def build(s=None):
 
 
 def key_peg_len():
-    # from the hole bottom (3 mm under the pocket floor) to 0.3 mm under the frame top
-    return 3.0 + P.tile_pocket_depth() - 0.3
+    # from the blind hole's floor to 0.3 mm under the frame top
+    return P.key_hole_depth + P.tile_pocket_depth() - 0.3

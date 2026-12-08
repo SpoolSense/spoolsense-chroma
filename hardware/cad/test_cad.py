@@ -170,6 +170,33 @@ class PrintTest(unittest.TestCase):
             self.assertIn(b, bodies)
 
 
+class ReviewFixTest(unittest.TestCase):
+    def test_key_peg_rests_on_a_blind_hole_below_the_tile_top(self):
+        import params
+        from parts import frame_tiles, inserts
+        floor = frame_tiles.key_hole_floor_z()
+        self.assertGreater(floor, -frame_tiles.thickness() + 1.0)   # blind, at least 1 mm under it
+        self.assertLessEqual(floor + inserts.key_peg_len(), -0.2)   # peg top under the frame top
+        self.assertLess(floor + inserts.key_peg_len(), params.tile_proud)
+
+    def test_head_cable_slot_stays_clear_of_the_led_bore(self):
+        import params
+        from parts import head
+        # right LED bore: points with s >= L_led and (z - x)*cos45 <= r_bore
+        r_bore = params.star_d / 2 + params.fit
+        gap = (head.slot_lo_z - head.slot_x1) * params.C45 - r_bore
+        self.assertGreaterEqual(gap, 1.0)
+
+    def test_one_peg_breaks_a12_rotation(self):
+        import params
+        self.assertNotIn("A12", params.check_rules())
+        self.assertIn("A12", params.check_rules(peg2_offset=None))
+
+    def test_unknown_check_name_fails(self):
+        import check
+        self.assertNotEqual(check.main(["haed"]), 0)
+
+
 class ScriptTest(unittest.TestCase):
     def test_repeated_feature_name_is_refused(self):
         import scb

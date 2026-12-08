@@ -10,6 +10,8 @@ socket_floor_z = P.H_sensor - P.h_face
 socket_w = P.cart_w + 2 * P.fit
 head_d = socket_w + 2 * P.wall_s
 head_h = socket_floor_z + P.cart_h
+slot_lo_z = socket_floor_z + P.cart_floor
+slot_x1 = socket_w / 2 + P.wall_s + 2.0   # the cable leaves upwards, 2 mm past the socket wall
 
 
 def head_size():
@@ -50,8 +52,15 @@ def build(s=None):
     for side, tag in ((-1, "L"), (1, "R")):
         axis = list(P.led_axis(side))
         r0 = P.beam_r(-2.0)
-        s.cone_axis(f"Beam{tag}", _pt(side, -2.0), axis, r0, P.r_beam_led, P.L_led + 2.0 + 0.5,
+        s.cone_axis(f"Beam{tag}", _pt(side, -2.0), axis, r0, P.r_beam_led, P.L_led + 2.0 - P.relief_t + 0.5,
                     "cut", targets=["Head"])
+        s.cylinder(f"StarRelief{tag}", diameter=P.relief_d, height=P.relief_t + 0.5,
+                   base=_pt(side, P.L_led - P.relief_t), axis=axis, operation="cut", targets=["Head"])
+        for sy in (-1, 1):
+            g = _pt(side, P.L_led - P.relief_t)
+            g[1] = sy * P.groove_r
+            s.cylinder(f"WireGroove{tag}{'P' if sy > 0 else 'M'}", diameter=P.groove_d, height=60.0,
+                       base=g, axis=axis, operation="cut", targets=["Head"])
         s.cylinder(f"LedBore{tag}", diameter=P.star_d + 2 * P.fit, height=60.0,
                    base=_pt(side, P.L_led), axis=axis, operation="cut", targets=["Head"])
     # cartridge socket with its key, and the cable slot on +X
@@ -63,10 +72,11 @@ def build(s=None):
     s.cmd("sketch.line", points=[[c, c], [c + a, c], [c, c + a]], closed=True)
     s.cmd("sketch.finish")
     s.cmd("solid.extrude", distance=P.cart_h + 0.5, operation="join", name="SocketKey", targets=["Head"])
-    slot_lo = socket_floor_z + P.cart_floor
-    s.box("HeadCableSlot", length=P.head_w / 2 - socket_w / 2 + 2, width=P.slot_w,
-          height=head_h - slot_lo + 1,
-          center=[(P.head_w / 2 + socket_w / 2) / 2, 0, slot_lo + (head_h - slot_lo + 1) / 2],
+    # cable slot: through the +X socket wall, open to the top only (it must not
+    # reach the right LED bore, or LED light gets behind the board)
+    x0 = socket_w / 2 - 1.0
+    s.box("HeadCableSlot", length=slot_x1 - x0, width=P.slot_w, height=head_h - slot_lo_z + 1,
+          center=[(x0 + slot_x1) / 2, 0, slot_lo_z + (head_h - slot_lo_z + 1) / 2],
           operation="cut", targets=["Head"])
     return s
 
@@ -83,10 +93,46 @@ def fit_cartridge_script(name):
     return s
 
 
+def star_proxy(s, side, tag):
+    """A real star: board, emitter dome on its front face, two solder pads and the
+    wires that leave them and run back along the bore."""
+    axis = list(P.led_axis(side))
+    s.cylinder(f"Star{tag}", body_name=f"Star{tag}", diameter=P.star_d, height=P.star_t,
+               base=_pt(side, P.L_led), axis=axis)
+    s.cylinder(f"Emitter{tag}", body_name=f"Emitter{tag}", diameter=4.95, height=1.5,
+               base=_pt(side, P.L_led - 1.5), axis=axis)
+    for sy in (-1, 1):
+        base = _pt(side, P.L_led - 1.2)
+        base[1] = sy * 7.0
+        s.cylinder(f"Pad{tag}{sy}", body_name=f"Pad{tag}{sy}", diameter=2.5, height=1.2,
+                   base=base, axis=axis)
+        wire = _pt(side, P.L_led - 1.2)
+        wire[1] = sy * 10.8
+        s.cylinder(f"Wire{tag}{sy}", body_name=f"Wire{tag}{sy}", diameter=1.4, height=26.0,
+                   base=wire, axis=axis)
+
+
 def fit_leds_script():
     s = build()
     for side, tag in ((-1, "L"), (1, "R")):
-        s.cylinder(f"Star{tag}", body_name=f"Star{tag}", diameter=P.star_d, height=P.star_t,
-                   base=_pt(side, P.L_led), axis=list(P.led_axis(side)))
+        star_proxy(s, side, tag)
     s.cmd("inspect.interference", against=["Head"])
+    return s
+
+
+def light_path_script():
+    """Probe solids that fill the light paths, slightly shrunk: the sensor's view
+    envelope (sample to sensor) and each LED beam (seat to sample). Any solid in
+    a path, such as a cut that missed, shows as an interference."""
+    s = build()
+    cartridge.build("opt4048", s)
+    s.cmd("solid.move", bodies=["Cartridge", "Cap"], translate=[0, 0, socket_floor_z])
+    s.cone_axis("ViewProbeLow", [0, 0, 0.01], [0, 0, 1], 3.92, 2.35, P.z_stop - 0.01, "new",
+                body_name="ViewProbeLow")
+    s.cone_axis("ViewProbeHigh", [0, 0, P.z_stop], [0, 0, 1], 2.35, 0.71, P.H_sensor - P.z_stop - 0.05,
+                "new", body_name="ViewProbeHigh")
+    for side, tag in ((-1, "L"), (1, "R")):
+        s.cone_axis(f"BeamProbe{tag}", _pt(side, 0.5), list(P.led_axis(side)), P.beam_r(0.5) - 0.3,
+                    P.r_beam_led - 0.3, P.L_led - 2.5, "new", body_name=f"BeamProbe{tag}")
+    s.cmd("inspect.interference", against=["Head", "Cartridge"])
     return s

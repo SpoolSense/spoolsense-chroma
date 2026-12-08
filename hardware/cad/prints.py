@@ -4,7 +4,7 @@ import params as P
 from parts import frame_chart, frame_tiles, head, shuttle
 
 _fx0, _fx1, _fy0, _fy1 = frame_tiles._extent()
-_tile_thick = max(P.tile_pocket_depth(), P.peg_len + 0.5) + frame_tiles.FLOOR
+_tile_thick = frame_tiles.thickness()
 _chart_thick = max(P.chart_card[2], P.peg_len + 0.5) + frame_chart.FLOOR
 
 PRINT_FACES = {

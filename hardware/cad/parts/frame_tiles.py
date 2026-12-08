@@ -15,14 +15,23 @@ def _extent():
     sx = hx + 2 * P.fit + 2 * shuttle.SLEEVE_WALL
     sy = hy + 2 * P.fit + 2 * shuttle.SLEEVE_WALL
     x0, x1 = -sx / 2 - 4, STATION_W + sx / 2 + 4
-    y0, y1 = P.peg_offset[1] - P.peg / 2 - 6, sy / 2 + 4
+    y0 = P.peg_offset[1] - P.peg / 2 - 6
+    y1 = max(sy / 2, P.peg2_offset[1] + P.peg2_slot / 2) + 6
     return x0, x1, y0, y1
+
+
+def thickness():
+    return max(P.tile_pocket_depth() + P.key_hole_depth, P.peg_len + 0.5) + FLOOR
+
+
+def key_hole_floor_z():
+    return -P.tile_pocket_depth() - P.key_hole_depth
 
 
 def build(s=None):
     s = s or scb.Script()
     depth = P.tile_pocket_depth()
-    thick = max(depth, P.peg_len + 0.5) + FLOOR
+    thick = thickness()
     x0, x1, y0, y1 = _extent()
     s.box("TilePlate", body_name="FrameTiles", length=x1 - x0, width=y1 - y0, height=thick,
           center=[(x0 + x1) / 2, (y0 + y1) / 2, -thick / 2])
@@ -31,8 +40,8 @@ def build(s=None):
           operation="cut", targets=["FrameTiles"])
     for tag, cx in (("0", -pw / 2), ("90", pw / 2)):
         kx, ky = P.key_peg_xy(cx, -pw / 2)
-        s.cylinder(f"KeyHole{tag}", diameter=P.key_peg_d + 0.2, height=3.0 + 0.5,
-                   base=[round(kx, 4), round(ky, 4), -depth - 3.0], operation="cut",
+        s.cylinder(f"KeyHole{tag}", diameter=P.key_peg_d + 0.2, height=P.key_hole_depth + 0.5,
+                   base=[round(kx, 4), round(ky, 4), key_hole_floor_z()], operation="cut",
                    targets=["FrameTiles"])
     s.box("TileNotch", length=10, width=6, height=depth + 1,
           center=[0, pw / 2 + 2, -depth + (depth + 1) / 2], operation="cut", targets=["FrameTiles"])
@@ -41,10 +50,13 @@ def build(s=None):
                operation="cut", targets=["FrameTiles"])
     s.box("PtfeNotch", length=8, width=6, height=pt + 1,
           center=[STATION_W, pd / 2 + 1.5, -pt + (pt + 1) / 2], operation="cut", targets=["FrameTiles"])
-    hole = P.peg + 2 * 0.1
+    hole = P.peg + 2 * P.peg_slop
     for tag, sx in (("T", 0.0), ("W", STATION_W)):
         s.box(f"PegHole{tag}", length=hole, width=hole, height=P.peg_len + 1,
               center=[sx + P.peg_offset[0], P.peg_offset[1], -(P.peg_len + 0.5) / 2 + 0.25],
+              operation="cut", targets=["FrameTiles"])
+        s.box(f"PegSlot{tag}", length=hole, width=P.peg2_slot, height=P.peg_len + 1,
+              center=[sx + P.peg2_offset[0], P.peg2_offset[1], -(P.peg_len + 0.5) / 2 + 0.25],
               operation="cut", targets=["FrameTiles"])
     return s
 
@@ -66,5 +78,5 @@ def fit_script_body(s):
     pw = P.tile[0] + 2 * P.fit
     kx, ky = P.key_peg_xy(-pw / 2, -pw / 2)
     s.cylinder("SeatKeyPeg", body_name="SeatKeyPeg", diameter=P.key_peg_d,
-               height=inserts.key_peg_len(), base=[round(kx, 4), round(ky, 4), -depth - 3.0])
+               height=inserts.key_peg_len(), base=[round(kx, 4), round(ky, 4), key_hole_floor_z()])
     return s

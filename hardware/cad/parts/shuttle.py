@@ -27,6 +27,15 @@ def build(s=None):
           center=[px, py, -(P.peg_len - 0.5) / 2], operation="join", targets=["Shuttle"])
     s.cmd("solid.chamfer", edges=[[px, py - P.peg / 2, -P.peg_len]], distance=0.5, body="Shuttle",
           name="PegTip")
+    # second arm and peg, on the far side: it holds rotation (its hole is a slot along Y)
+    qx, qy = P.peg2_offset
+    z0, z1 = oy / 2 - 1.0, qy + P.peg / 2 + 2.0
+    s.box("Arm2", length=ARM_W, width=z1 - z0, height=ARM_T, center=[qx, (z0 + z1) / 2, ARM_T / 2],
+          operation="join", targets=["Shuttle"])
+    s.box("Peg2", length=P.peg, width=P.peg, height=P.peg_len + 0.5,
+          center=[qx, qy, -(P.peg_len - 0.5) / 2], operation="join", targets=["Shuttle"])
+    s.cmd("solid.chamfer", edges=[[qx, qy + P.peg / 2, -P.peg_len]], distance=0.5, body="Shuttle",
+          name="Peg2Tip")
     return s
 
 

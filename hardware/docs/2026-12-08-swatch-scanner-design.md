@@ -165,12 +165,13 @@ backing reflectance (Kubelka–Munk). Shane chose to start with color.
 hole per patch for the head. The head is about 66 × 36 mm and the patches are
 about 13 mm apart, so those holes would overlap.)
 
-- **Shuttle:** a sleeve that guides the head up and down, with an arm that ends
-  in one square peg. A square peg also fixes rotation. The head rests on the
-  sample by its own weight. No magnets.
+- **Shuttle:** a sleeve that guides the head up and down, with two arms. Each
+  arm ends in a square peg: one in front, one behind. The rear peg sits in a slot,
+  so the pair fixes position and rotation (a single peg let the view spot move
+  about 3 mm). The head rests on the sample by its own weight. No magnets.
 - **Frames:** each sample sits in a flat frame. The frame top is the sample
-  plane. The frame has one square hole per target, at target position + peg
-  offset. The user puts the peg in a hole, and the head drops onto that target.
+  plane. The frame has one square hole and one slot per target, at target
+  position + each peg offset. The user puts the peg in a hole, and the head drops onto that target.
 - **Tile frame:** station T holds a 25 × 25 × 3 mm tile on a replaceable 1 mm
   backing (black by default, white for the translucency test). The tile stands
   0.2 mm proud of the frame, so the head always rests on the tile. A small key

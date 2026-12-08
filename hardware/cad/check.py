@@ -22,7 +22,7 @@ import prints  # noqa: E402
 CLI = "/Applications/SolidCraft.app/Contents/MacOS/solidcraft-cli"
 BUILD = HERE / "build"
 OUT = HERE / "out"
-TOL = 0.5
+TOL = 0.2
 SKIN_LAYERS = ("soldermask", "silkscreen", "paste")
 
 from parts import assembly, cartridge, frame_chart, frame_tiles, head, inserts, led_cap, shuttle, tile  # noqa: E402
@@ -50,6 +50,10 @@ INTERFERENCE["fit_head_leds"] = head.fit_leds_script
 INTERFERENCE["fit_shuttle_head"] = shuttle.fit_head_script
 INTERFERENCE["fit_tile_frame"] = frame_tiles.fit_script
 INTERFERENCE["fit_assembly"] = assembly.fit_script
+for _n in params.BOARDS:
+    # the same fit with the collar 0.15 mm bigger all round: a clearance check
+    INTERFERENCE[f"fit_cartridge_{_n}_margin"] = (lambda n=_n: cartridge.fit_script(n, margin=0.15))
+INTERFERENCE["light_paths"] = head.light_path_script
 
 
 def run_script(name, script, export=True):
@@ -121,8 +125,12 @@ def check_fit(name, gen):
     ok, results, err = run_script(name, gen(), export=False)
     if not ok:
         return [f"build failed: {err.strip()[-800:]}"]
-    r = results_list(results)[-1]
-    problems = []
+    steps = results_list(results)
+    if not steps:
+        return ["no results"]
+    problems = [f"step {i} warning: {r['warning']}" for i, r in enumerate(steps)
+                if isinstance(r, dict) and r.get("warning")]
+    r = steps[-1]
     for x in r.get("interferences", []):
         problems.append(f"{x['a']} hits {x['b']}: {x['volume_mm3']:.3f} mm3 at {[round(c, 2) for c in x['center']]}")
     for x in r.get("unchecked", []):
@@ -137,6 +145,10 @@ def check_fit(name, gen):
 
 
 def main(names):
+    unknown = [n for n in names if n not in PARTS and n not in INTERFERENCE]
+    if unknown:
+        print(f"unknown check names: {unknown}")
+        return 2
     failed = 0
     rules = params.check_rules()
     print(f"rules: D_stop={params.D_stop:.2f} lit_x={params.lit_x:.2f}")

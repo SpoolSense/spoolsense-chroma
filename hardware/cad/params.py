@@ -17,7 +17,7 @@ DEFAULTS = dict(
     r_view_bottom=5.0,   # view void radius at the sample
     r_view_top=2.6,      # view void radius just under the stop
     L_led=32.0,          # LED emitting face to sample centre, along the 45 deg axis
-    r_beam_led=2.5,      # beam void radius at the LED
+    r_beam_led=3.0,      # beam void radius at the LED (emitter diagonal + margin)  MEASURE
     r_beam_spot=5.5,     # beam void radius at the sample, perpendicular to the axis
     star_d=20.0,         # LED star board diameter        MEASURE
     star_t=1.6,          # LED star board thickness       MEASURE
@@ -35,11 +35,15 @@ globals().update(DEFAULTS)
 peg = 5.0                  # square locating peg, side
 peg_len = 4.0
 peg_offset = (0.0, -70.0)  # peg position relative to the view axis
+peg2_offset = (0.0, 60.0)  # second peg (slotted hole along Y): holds rotation
+peg2_slot = 7.0            # second hole length along Y
+peg_slop = 0.1             # peg-to-hole clearance per side
 tile = (25.0, 25.0, 3.0)
 tile_cut = 6.0             # corner cut on the tile (room for the Ø3 key peg)
 backing_t = 1.0
 tile_proud = 0.2           # tile top stands this far above the frame top
 key_peg_d = 3.0
+key_hole_depth = 2.0       # blind key-peg hole under the tile pocket floor
 ptfe_d = 20.0              # MEASURE
 ptfe_t = 2.0               # MEASURE
 chart_card = (57.2, 82.6, 1.0)  # ColorChecker Classic Mini card   MEASURE
@@ -63,7 +67,7 @@ BOARDS = {
 
 # Cartridge details
 wall = 1.6
-collar_id, collar_od = 3.6, 5.2
+collar_id, collar_od = 2.8, 4.6
 collar_gap = 0.4           # collar top below the sensor face
 slot_w = 8.0               # cable slot width
 cap_t, lip_w, lip_d = 1.6, 1.2, 1.5
@@ -72,7 +76,8 @@ key_chamfer = 3.0
 # Head
 head_w = 66.0              # along X (LED axis)
 wall_s = 3.2               # socket wall
-pocket_depth = 2.0         # LED star seat depth past the star face plane
+relief_d, relief_t = 17.5, 1.6   # pocket under the star for its pads and emitter
+groove_d, groove_r = 2.8, 10.8   # wire grooves along the LED bore, at +-Y
 tube_d = 8.0               # baffle tube bore
 ring_d = 5.5               # baffle ring bore
 retainer_len = 20.0
@@ -154,6 +159,17 @@ def check_rules(**over):
     # the key peg fits in the incircle of the tile's cut corner
     if key_peg_d > tile_cut * (2 - 2 ** 0.5) - 0.2:
         failed.append("A11")
+    # A12: shuttle rotation moves the view spot by at most 0.5 mm
+    p2 = over.get("peg2_offset", peg2_offset)
+    lever = math.hypot(*peg_offset)
+    if p2 is None:
+        theta = math.asin((peg + 2 * peg_slop) / (peg * 2 ** 0.5)) - math.radians(45)
+        err = theta * lever
+    else:
+        sep = math.hypot(p2[0] - peg_offset[0], p2[1] - peg_offset[1])
+        err = math.atan(4 * peg_slop / sep) * max(lever, math.hypot(*p2)) + peg_slop
+    if err > 0.5:
+        failed.append("A12")
     return failed
 
 

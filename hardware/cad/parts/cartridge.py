@@ -17,7 +17,8 @@ def board_matrix(name):
             0, 0, -1, P.h_face + z]
 
 
-def build(name, s=None):
+def build(name, s=None, margin=0.0):
+    """margin grows the collar outwards and upwards (for the clearance check)."""
     b = P.BOARDS[name]
     s = s or scb.Script()
     w, h, fl = P.cart_w, P.cart_h, P.cart_floor
@@ -29,8 +30,8 @@ def build(name, s=None):
     for i, (hx, hy) in enumerate(b["holes"], 1):
         s.cylinder(f"Post{i}", diameter=b["post_od"], height=ph + 0.5, base=[hx, hy, fl - 0.5],
                    operation="join", targets=["Cartridge"])
-    collar_top = P.h_face - P.collar_gap
-    s.cylinder("Collar", diameter=P.collar_od, height=collar_top - fl + 0.5, base=[0, 0, fl - 0.5],
+    collar_top = P.h_face - P.collar_gap + margin
+    s.cylinder("Collar", diameter=P.collar_od + 2 * margin, height=collar_top - fl + 0.5, base=[0, 0, fl - 0.5],
                operation="join", targets=["Cartridge"])
     for i, (hx, hy) in enumerate(b["holes"], 1):
         s.cylinder(f"Pilot{i}", diameter=b["pilot_d"], height=ph + fl, base=[hx, hy, 0.6],
@@ -57,8 +58,8 @@ def build(name, s=None):
     return s
 
 
-def fit_script(name):
-    s = build(name)
+def fit_script(name, margin=0.0):
+    s = build(name, margin=margin)
     s.cmd("file.insert_step", path=str(VENDOR / P.BOARDS[name]["step"]), flatten=True,
           name=f"Board_{name}", matrix=board_matrix(name))
     s.cmd("inspect.interference", against=["Cartridge", "Cap"])

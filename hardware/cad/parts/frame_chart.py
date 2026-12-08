@@ -28,7 +28,7 @@ def build(s=None):
     ys = [p[1] for p in pts]
     x0, x1 = min(xs) - sx / 2 - 4, max(xs) + sx / 2 + 4
     y0 = min(ys) + P.peg_offset[1] - P.peg / 2 - 6
-    y1 = max(max(ys) + sy / 2, P.chart_card[1] / 2) + 4
+    y1 = max(max(ys) + sy / 2, P.chart_card[0] / 2, max(ys) + P.peg2_offset[1] + P.peg2_slot / 2) + 6
     card_t = P.chart_card[2]
     thick = max(card_t, P.peg_len + 0.5) + FLOOR
     s.box("ChartPlate", body_name="FrameChart", length=x1 - x0, width=y1 - y0, height=thick,
@@ -38,7 +38,13 @@ def build(s=None):
           operation="cut", targets=["FrameChart"])
     s.box("CardNotch", length=12, width=6, height=card_t + 1,
           center=[0, cd / 2 + 2, -card_t + (card_t + 1) / 2], operation="cut", targets=["FrameChart"])
-    hole = P.peg + 2 * 0.1
+    hole = P.peg + 2 * P.peg_slop
+    s.box("ChartPegSlot", length=hole, width=P.peg2_slot, height=P.peg_len + 1,
+          center=[pts[0][0] + P.peg2_offset[0], pts[0][1] + P.peg2_offset[1], -(P.peg_len + 0.5) / 2 + 0.25],
+          operation="cut", targets=["FrameChart"])
+    s.cmd("solid.pattern.rectangular", features=["ChartPegSlot"], dir1=[1, 0, 0], count1=P.chart_cols,
+          spacing1=P.patch_pitch, dir2=[0, -1, 0], count2=P.chart_rows, spacing2=P.patch_pitch,
+          name="ChartPegSlots")
     s.box("ChartPegHole", length=hole, width=hole, height=P.peg_len + 1,
           center=[pts[0][0] + P.peg_offset[0], pts[0][1] + P.peg_offset[1], -(P.peg_len + 0.5) / 2 + 0.25],
           operation="cut", targets=["FrameChart"])
