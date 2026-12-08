@@ -21,7 +21,17 @@ python3 hardware/cad/check.py         # every part and fit check (a few minutes)
 
 1. In SolidCraft: Preferences → Assistant → Agents through MCP → turn on
    "Let AI agents connect".
-2. `python3 hardware/cad/tools/sc.py batch hardware/cad/build/head.json`
+2. Quit SolidCraft if it is open. Then start it with its control port:
+   `open -a SolidCraft --args --control 7878` (the port is read only at start-up)
+3. `python3 hardware/cad/tools/sc.py batch hardware/cad/build/head.json`
+
+Staged live builds (same app connection):
+
+- `python3 hardware/cad/tools/live.py head`: the head, built step by step
+- `python3 hardware/cad/tools/live.py inside`: the parts inside the head
+- `python3 hardware/cad/tools/live_ebox.py`: electronics box options side by side, new tab
+- `python3 hardware/cad/tools/live_full.py`: the full assembly with screws and inserts (`--replace` reuses the tab)
+- `python3 hardware/cad/tools/live_wires.py`: draws the LED wires (red) and the sensor cable (blue) in the open full assembly (visual only)
 
 ## Change a size
 
@@ -35,6 +45,7 @@ These are estimates (marked `MEASURE` in `params.py`):
 | Value | What to measure | Used by |
 |---|---|---|
 | `star_d`, `star_t` | LED star board diameter and thickness | head (LED seat), retainer |
+| `LED_519A` | LED height on the star. The CAD draws the 519A. A SunLike 3030 is lower and flat, so its light starts 1–2 mm further from the sample. No rule checks this (see `docs/2026-12-08-led-research.md`) | drawing only; check the lit spot with the real LED |
 | `ptfe_d`, `ptfe_t` | PTFE disk diameter and thickness | tile frame |
 | `chart_card` | ColorChecker Mini card width, height, thickness | chart frame |
 | `patch_pitch` | centre-to-centre distance between patches | chart frame |

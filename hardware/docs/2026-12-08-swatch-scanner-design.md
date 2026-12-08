@@ -132,6 +132,14 @@ backing reflectance (Kubelka–Munk). Shane chose to start with color.
   100–350 mA. The only LED found that meets Ra ≥ 95 (Nichia Optisolis) is made to
   order (6–12 weeks) and limited to 100 mA. Order the R9080 rank, mounted on the
   star. Package: 3.5 × 3.5 mm, dome Ø3.1, 2.35 mm tall (modelled in the CAD).
+- **Under review (2026-12-08), see [`2026-12-08-led-research.md`](2026-12-08-led-research.md):**
+  the 519A has a violet gap (almost no light at 400–420 nm). The sensor maker's
+  own reflection kit uses a violet-chip LED (CRI 98). The only violet-chip LED
+  sold in small numbers is the **Seoul SunLike 3030 4000 K**
+  (`S1S0-3030409503-0000003S-00001`, Digi-Key, $0.76). Recommendation: buy the
+  SunLike and the 519A, test both with the same head (both sit on a 20 mm star),
+  and let the results pick. SunLike is a bare chip: it needs a mini hot plate and
+  Sn42Bi58 paste, which Shane accepted. Shane makes the final pick before buying.
 - The calibration is valid only for the LEDs it was made with. A changed LED
   means a new device calibration.
 - Driver: **each LED on its own GPIO pin**, so the firmware can light one side
@@ -373,6 +381,14 @@ down **before** the comparison runs.
 9. **Sensor decision:** choose the sensor with the lower cross-validated chart
    ΔE00, unless its repeatability is clearly worse. Write down the rule before
    the comparison.
+10. **Sensor and LED decision together (if both LEDs are bought):** run tests 1,
+    5 and 7 for all four pairs (OPT4048 or AS7343, with SunLike 4000 K or 519A).
+    The LED can change which sensor wins, so do not pick the sensor first. Apply
+    the test 9 rule to the four pairs and choose the pair. Write the rule down
+    first.
+11. **Fluorescence check:** measure one neon (fluorescent) tile and one bright
+    white tile. Compare with how they look in daylight. A clear mismatch is the
+    signal to add a UV or violet LED later (not part of this prototype).
 
 ## 12. Claims against the TD1S (stage 6)
 
@@ -416,11 +432,13 @@ as an open option. Nothing is bought.
 | Sensor B | Adafruit OPT4048 (ADA6335) | ~$12.50 | to verify |
 | Cables | 2× STEMMA QT / Qwiic, 100 mm | ~$2 | to verify |
 | LEDs | 2× Nichia 519A R9080 5000 K on 20 mm copper star (order 3–4) | ~$7–13 | Kaidomain, 2026-12-08 |
+| LEDs (test, recommended) | 5× Seoul SunLike 3030 4000 K `S1S0-3030409503-0000003S-00001` + 5× 20 mm star boards for 3030 | ~$4 + ~$3 | Digi-Key, 2026-12-08 |
+| SunLike tools | Mini reflow hot plate (~10 × 10 cm) + Sn42Bi58 low-temp solder paste | ~$35–50 | to verify |
 | LED driver | Through-hole transistor, resistors, perfboard | ~$3 | builder |
 | White reference | Virgin PTFE sheet, 2–3 mm | ~$8–10 | to verify |
 | Hardware | M3/M2.5 heat-set inserts (6), M2.5/M3 machine screws (6), M2/M2.5/M3 self-tapping screws (14); list in `hardware/cad/README.md`; zip ties, black tape | ~$10–15 | to verify |
 | Printed parts | Matte black filament (owned) | $0 | — |
-| **Total** | | **~$70–85** | |
+| **Total** | | **~$70–85** (519A only); **~$115–140** with the SunLike test LEDs and tools | |
 
 ## 15. Stages, roles and "done"
 
@@ -470,6 +488,8 @@ used in the swatch scanner. (Designer's call; Shane may change the target.)
   changes with the light (metamerism) carries extra error after conversion to D65.
 - **Fluorescent filaments** (neon, brightened whites) need UV, which the LED
   lacks. Their readings will not match daylight. Flag them, do not trust them.
+  A UV LED was considered and deferred (Shane, 2026-12-08): test 11 shows
+  whether one is needed.
 - **Old chart:** pigment aging adds an unknown offset.
 - **Coarse temperature:** the RP2040's internal sensor tracks trends only.
 
