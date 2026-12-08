@@ -12,7 +12,8 @@ sys.path.insert(0, str(HERE))
 import params as P  # noqa: E402
 import scb  # noqa: E402
 import sc  # noqa: E402
-from parts import cartridge, ebox, frame_tiles, head, shuttle  # noqa: E402
+from parts import cartridge, clips, ebox, frame_tiles, head, led_cap, shuttle  # noqa: E402
+import hardware  # noqa: E402
 
 LIFT = P.tile_proud
 
@@ -58,19 +59,36 @@ def stages():
     out.append(("Nichia 519A LEDs on copper stars", s.commands))
 
     s = scb.Script()
+    led_cap.build(s)
+    for side in (-1, 1):
+        ux, _, uz = P.led_axis(side)
+        t = P.L_led + P.star_t
+        s.cmd("solid.move", bodies=["LedRetainer"], copy=True,
+              matrix=[uz, 0, ux, round(ux * t, 6), 0, 1, 0, 0.0, -ux, 0, uz, round(uz * t + LIFT, 6)])
+    s.cmd("solid.remove", bodies=["LedRetainer"])
+    s.cmd("appearance.assign", bodies=["LedRetainer (2)", "LedRetainer (3)"], color="#333333")
+    out.append(("LED retainers pushed in behind the stars", s.commands))
+
+    s = scb.Script()
     ebox.build("E", s)
     mb = lifted(head.ebox_matrix())
-    x_in = -ebox.INNER[0] / 2
-    dx0 = x_in + ebox.QTPY["l"] + 6.0
-    z0 = ebox.FLOOR + ebox.DRV["post_h"]
-    s.box("EDrvBoard", body_name="EDrvBoard", length=ebox.DRV["w"], width=ebox.DRV["d"], height=ebox.DRV["t"],
-          center=[dx0 + ebox.DRV["w"] / 2, 0, z0 + ebox.DRV["t"] / 2])
-    s.cmd("solid.move", bodies=["EBox", "EBoxLid", "EDrvBoard"], matrix=mb)
+    drv = ebox.driver_standin("E", s)
+    s.cmd("solid.move", bodies=["EBox", "EBoxLid"] + drv, matrix=mb)
     s.cmd("file.insert_step", path=str(ebox.VENDOR / "qtpy-rp2040.step"), flatten=True,
           name="QT Py RP2040", matrix=head._compose(mb, ebox.qtpy_matrix()))
     s.cmd("appearance.assign", bodies=["EBox", "EBoxLid"], color="#8e44ad")
     s.cmd("appearance.assign", bodies=["EDrvBoard"], color="#2e8b57")
     out.append(("Electronics box with the QT Py, on the back of the head", s.commands))
+
+    s = scb.Script()
+    clips.build(s)
+    s.cmd("solid.move", bodies=["ClipL", "ClipR"], translate=[0, 0, LIFT])
+    s.cmd("appearance.assign", bodies=["ClipL", "ClipR"], color="#444444")
+    out.append(("Wire clips on both sides", s.commands))
+
+    s = scb.Script()
+    hardware.add_to(s)
+    out.append(("All the screws", s.commands))
 
     s = scb.Script()
     shuttle.build(s)

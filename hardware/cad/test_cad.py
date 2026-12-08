@@ -204,6 +204,43 @@ class EboxTest(unittest.TestCase):
         self.assertLessEqual(head.EBOX_BOTTOM_Z + ebox.OUTER[1], head.head_h)
 
 
+class WiringTest(unittest.TestCase):
+    def test_box_has_a_left_wire_hole_and_lid_screws(self):
+        from parts import ebox
+        names = {c["params"].get("name") for c in ebox.build("E").commands}
+        self.assertIn("EWireHoleL", names)
+        self.assertTrue({"ELidScrewHole1", "ELidScrewHole2", "ELidBoss1", "ELidBoss2"} <= names)
+
+    def test_head_has_a_pilot_for_each_wire_clip(self):
+        from parts import head
+        names = {c["params"].get("name") for c in head.build().commands}
+        self.assertTrue({"ClipPilotL", "ClipPilotR"} <= names)
+
+    def test_clip_part_makes_two_clips(self):
+        from parts import clips
+        bodies = {c["params"].get("body_name") for c in clips.build().commands} - {None}
+        self.assertEqual(bodies, {"ClipL", "ClipR"})
+
+
+class HardwareTest(unittest.TestCase):
+    def test_cartridge_cap_screws_to_the_head(self):
+        from parts import cartridge, head
+        names = {c["params"].get("name") for c in cartridge.build("opt4048").commands}
+        self.assertTrue({"CapScrewHole1", "CapScrewHole2", "CapCableNotch"} <= names)
+        names = {c["params"].get("name") for c in head.build().commands}
+        self.assertTrue({"CapPilot1", "CapPilot2"} <= names)
+
+    def test_hardware_list_counts(self):
+        import hardware
+        counts = hardware.bom()
+        self.assertEqual(counts["M3 x 10 pan head, self-tapping for plastic"], 4)
+        self.assertEqual(counts["M3 x 8 pan head, self-tapping for plastic"], 2)
+        self.assertEqual(counts["M2.5 x 8 pan head, self-tapping for plastic"], 2)
+        self.assertEqual(counts["M2.5 x 6 pan head, self-tapping for plastic"], 4)
+        self.assertEqual(counts["M3 x 6 pan head, self-tapping for plastic"], 4)
+        self.assertEqual(counts["M2 x 5 pan head, self-tapping for plastic"], 4)
+
+
 class ScriptTest(unittest.TestCase):
     def test_repeated_feature_name_is_refused(self):
         import scb

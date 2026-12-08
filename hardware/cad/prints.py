@@ -20,5 +20,7 @@ PRINT_FACES = {
     "KeyPeg": [55.0, 0.0, 0.0],
     "EBox": [0.0, 12.0, 0.0],                                     # floor
     "EBoxLid": [0.0, 12.0, 22.0],                                 # plate top, lip up
+    "ClipL": [-(P.head_w / 2 + 4.0), 12.5, 25.0],              # outer face, groove up
+    "ClipR": [P.head_w / 2 + 4.0, 12.5, 25.0],
     "Tile": [0.0, -P.tile[1] / 2, P.tile[2] / 2],                # -Y edge: layers along X
 }

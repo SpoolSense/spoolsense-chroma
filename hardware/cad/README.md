@@ -57,6 +57,24 @@ no supports. The print files are already laid on the right face.
 
 ## Screws and parts
 
-- 4× M2.5 × 6 self-tapping (OPT4048 board), 4× M3 × 6 self-tapping (AS7343 board)
+All screws are pan-head self-tapping screws for plastic (they cut their own
+thread in the printed pilot hole). An M2/M2.5/M3 assortment box covers them all.
+
+| Qty | Screw | Holds |
+|---|---|---|
+| 4 | M3 × 10 | electronics box to the head (2), wire clips (2) |
+| 2 | M3 × 8 | cartridge cap to the head top |
+| 4 | M3 × 6 | AS7343 board in its cartridge |
+| 4 | M2.5 × 6 | OPT4048 board in its cartridge |
+| 2 | M2.5 × 8 | electronics box lid |
+| 4 | M2 × 5 | LED driver board in the box |
+
+`python3 -c "import hardware; print(hardware.bom())"` (run in `hardware/cad`)
+prints this list from the model.
+
+Other parts:
+- 1–2 small zip ties: cables at the box's cable exit
+- Black electrical tape: cover the OPT4048 board's power LED
 - AS7343 board: cut jumper JP3 (WLED) and JP1 (power LED) with a hobby knife
-- OPT4048 board: cover its power LED with a small piece of black electrical tape
+- LED retainers push in behind the LED stars (friction ribs); no screws
+- The QT Py is held by the two ribs under the box lid; no screws

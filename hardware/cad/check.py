@@ -25,11 +25,11 @@ OUT = HERE / "out"
 TOL = 0.2
 SKIN_LAYERS = ("soldermask", "silkscreen", "paste")
 
-from parts import assembly, cartridge, ebox, frame_chart, frame_tiles, head, inserts, led_cap, shuttle, tile  # noqa: E402
+from parts import assembly, cartridge, clips, ebox, frame_chart, frame_tiles, head, inserts, led_cap, shuttle, tile  # noqa: E402
 
 # name: (generator returning scb.Script, expected bbox size or None, expected volume or None)
 PARTS = {
-    f"cartridge_{n}": (lambda n=n: cartridge.build(n), (params.cart_w, params.cart_w, params.cart_h + params.cap_t), None)
+    f"cartridge_{n}": (lambda n=n: cartridge.build(n), (params.cap_size[0], params.cap_size[1], params.cart_h + params.cap_t), None)
     for n in params.BOARDS
 }
 PARTS["head"] = (head.build, head.head_size(), None)
@@ -39,6 +39,7 @@ PARTS["frame_tiles"] = (frame_tiles.build, None, None)
 PARTS["frame_chart"] = (frame_chart.build, None, None)
 PARTS["inserts"] = (inserts.build, None, None)
 PARTS["ebox"] = (lambda: ebox.build("E"), (ebox.OUTER[0], ebox.OUTER[1], ebox.OUTER[2] + ebox.LID_T), None)
+PARTS["clips"] = (clips.build, None, None)
 PARTS["tile"] = (lambda: tile.build("T001"), (25.0, 25.0, 3.0), None)
 # name: (generator returning scb.Script that ends with inspect.interference)
 INTERFERENCE = {
@@ -57,6 +58,8 @@ for _n in params.BOARDS:
 INTERFERENCE["light_paths"] = head.light_path_script
 INTERFERENCE["fit_ebox"] = ebox.fit_script
 INTERFERENCE["fit_head_ebox"] = head.fit_ebox_script
+INTERFERENCE["fit_ebox_wires"] = ebox.fit_wires_script
+INTERFERENCE["fit_head_clips"] = head.fit_clips_script
 
 
 def run_script(name, script, export=True):

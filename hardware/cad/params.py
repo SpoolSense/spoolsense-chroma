@@ -71,6 +71,8 @@ collar_id, collar_od = 2.8, 4.6
 collar_gap = 0.4           # collar top below the sensor face
 slot_w = 8.0               # cable slot width
 cap_t, lip_w, lip_d = 1.6, 1.2, 1.5
+cap_size = (50.0, 36.0)    # cap covers the socket and screws to the head top
+cap_screws = [(-23.0, 0.0), (23.0, 0.0)]   # M3, clear of the cable slot and LED bores
 key_chamfer = 3.0
 
 # LED: Nichia NVSW519A, R9080 rank (Ra >= 90, R9 >= 80), sm503 = 5000 K (Shane's choice)

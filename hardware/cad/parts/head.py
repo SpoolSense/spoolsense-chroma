@@ -99,6 +99,16 @@ def build(s=None):
     s.box("HeadCableSlot", length=slot_x1 - x0, width=P.slot_w, height=head_h - slot_lo_z + 1,
           center=[(x0 + slot_x1) / 2, 0, slot_lo_z + (head_h - slot_lo_z + 1) / 2],
           operation="cut", targets=["Head"])
+    # cartridge cap: two M3 pilots in the head top
+    for i, (sx, sy) in enumerate(P.cap_screws, 1):
+        s.cylinder(f"CapPilot{i}", diameter=2.5, height=8.5, base=[sx, sy, head_h - 8.0],
+                   operation="cut", targets=["Head"])
+    # wire clips on both sides: one M3 pilot each
+    from parts import clips
+    cy, cz = clips.screw_yz()
+    for sx, tag in ((-1, "L"), (1, "R")):
+        s.cylinder(f"ClipPilot{tag}", diameter=2.5, height=8.5, base=[sx * (P.head_w / 2 + 0.5), cy, cz],
+                   axis=[-sx, 0, 0], operation="cut", targets=["Head"])
     # electronics box on the back (+Y): two M3 pilot holes
     for i, (wx, wz) in enumerate(ebox_screws_world(), 1):
         s.cylinder(f"EboxPilot{i}", diameter=2.5, height=9.0, base=[wx, head_d / 2 + 0.5, wz],
@@ -213,3 +223,11 @@ def _compose(a, b):
                 v += a[r * 4 + 3]
             out.append(round(v, 6))
     return out
+
+
+def fit_clips_script():
+    from parts import clips
+    s = build()
+    clips.build(s)
+    s.cmd("inspect.interference", against=["Head"])
+    return s

@@ -3,7 +3,7 @@ cartridge (with its board) in the socket, LED stars in their seats, shuttle
 round the head, peg in station T's hole."""
 import params as P
 import scb
-from parts import cartridge, ebox, frame_tiles, head, shuttle
+from parts import cartridge, clips, ebox, frame_tiles, head, shuttle
 
 
 def build(s=None, board=True):
@@ -17,10 +17,13 @@ def build(s=None, board=True):
                    base=head._pt(side, P.L_led), axis=list(P.led_axis(side)))
     s.cmd("solid.move", bodies=["Head", "Cartridge", "Cap", "StarL", "StarR"], translate=[0, 0, lift])
     shuttle.build(s)
+    clips.build(s)
+    s.cmd("solid.move", bodies=["ClipL", "ClipR"], translate=[0, 0, lift])
     ebox.build("E", s)
     mb = list(head.ebox_matrix())
     mb[11] += lift
-    s.cmd("solid.move", bodies=["EBox", "EBoxLid"], matrix=mb)
+    drv = ebox.driver_standin("E", s)
+    s.cmd("solid.move", bodies=["EBox", "EBoxLid"] + drv, matrix=mb)
     if board:
         s.cmd("file.insert_step", path=str(ebox.VENDOR / "qtpy-rp2040.step"), flatten=True,
               name="QtPy_assembly", matrix=head._compose(mb, ebox.qtpy_matrix()))
@@ -32,6 +35,8 @@ def build(s=None, board=True):
 
 
 def fit_script():
+    import hardware
     s = build()
+    hardware.add_to(s)
     s.cmd("inspect.interference", skip_within="occurrence")
     return s

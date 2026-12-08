@@ -45,7 +45,8 @@ def build(name, s=None, margin=0.0):
     s.cmd("solid.chamfer", edges=[[-w / 2, -w / 2, h / 2]], distance=P.key_chamfer,
           body="Cartridge", name="Key")
     # Cap: plate on top with a lip that fits inside the walls
-    s.box("CapPlate", body_name="Cap", length=w, width=w, height=P.cap_t,
+    cx, cy = P.cap_size
+    s.box("CapPlate", body_name="Cap", length=cx, width=cy, height=P.cap_t,
           center=[0, 0, h + P.cap_t / 2])
     lip_out = inner - 2 * 0.1
     s.box("CapLip", length=lip_out, width=lip_out, height=P.lip_d + 0.5,
@@ -53,8 +54,12 @@ def build(name, s=None, margin=0.0):
     lip_in = lip_out - 2 * P.lip_w
     s.box("CapLipBore", length=lip_in, width=lip_in, height=P.lip_d,
           center=[0, 0, h - P.lip_d / 2], operation="cut", targets=["Cap"])
-    s.cmd("solid.chamfer", edges=[[-w / 2, -w / 2, h + P.cap_t / 2]], distance=P.key_chamfer,
-          body="Cap", name="CapKey")
+    for i, (sx, sy) in enumerate(P.cap_screws, 1):
+        s.cylinder(f"CapScrewHole{i}", diameter=3.4, height=P.cap_t + 2, base=[sx, sy, h - 1],
+                   operation="cut", targets=["Cap"])
+    # notch over the head's cable slot, so the sensor cable can leave upwards
+    s.box("CapCableNotch", length=cx / 2 - (w / 2 - 1.0) + 1, width=P.slot_w + 0.4, height=P.cap_t + 2,
+          center=[(w / 2 - 1.0 + cx / 2 + 1) / 2, 0, h + P.cap_t / 2], operation="cut", targets=["Cap"])
     return s
 
 

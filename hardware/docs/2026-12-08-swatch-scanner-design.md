@@ -418,7 +418,7 @@ as an open option. Nothing is bought.
 | LEDs | 2× Nichia 519A R9080 5000 K on 20 mm copper star (order 3–4) | ~$7–13 | Kaidomain, 2026-12-08 |
 | LED driver | Through-hole transistor, resistors, perfboard | ~$3 | builder |
 | White reference | Virgin PTFE sheet, 2–3 mm | ~$8–10 | to verify |
-| Hardware | Magnets, M2/M3 screws, flocking paper (optional) | ~$5–8 | to verify |
+| Hardware | Self-tapping screw assortment M2/M2.5/M3 (20 screws used, list in `hardware/cad/README.md`), zip ties, black tape | ~$8–10 | to verify |
 | Printed parts | Matte black filament (owned) | $0 | — |
 | **Total** | | **~$70–85** | |
 
