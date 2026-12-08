@@ -1,7 +1,7 @@
 """Print face for every printed body: a point on the flat face it prints on.
 check.py marks these faces and exports each part laid on them (3MF)."""
 import params as P
-from parts import frame_chart, frame_tiles, head, shuttle
+from parts import ebox, frame_chart, frame_tiles, head, shuttle  # noqa: F401
 
 _fx0, _fx1, _fy0, _fy1 = frame_tiles._extent()
 _tile_thick = frame_tiles.thickness()
@@ -18,5 +18,7 @@ PRINT_FACES = {
     "BackingBlack": [0.0, 0.0, 0.0],
     "BackingWhite": [30.0, 0.0, 0.0],
     "KeyPeg": [55.0, 0.0, 0.0],
+    "EBox": [0.0, 12.0, 0.0],                                     # floor
+    "EBoxLid": [0.0, 12.0, 22.0],                                 # plate top, lip up
     "Tile": [0.0, -P.tile[1] / 2, P.tile[2] / 2],                # -Y edge: layers along X
 }

@@ -73,6 +73,10 @@ slot_w = 8.0               # cable slot width
 cap_t, lip_w, lip_d = 1.6, 1.2, 1.5
 key_chamfer = 3.0
 
+# LED: Nichia NVSW519A, R9080 rank (Ra >= 90, R9 >= 80), sm503 = 5000 K (Shane's choice)
+# Outline from Nichia STS-DA1-6102D, tolerance +-0.2
+LED_519A = dict(base=3.5, base_t=0.77, dome_d=3.1, height=2.35)
+
 # Head
 head_w = 66.0              # along X (LED axis)
 wall_s = 3.2               # socket wall

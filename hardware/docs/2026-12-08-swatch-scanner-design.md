@@ -125,8 +125,13 @@ backing reflectance (Kubelka–Munk). Shane chose to start with color.
 
 - Requirement: CRI ≥ 95 and R9 ≥ 80, 5000–6500 K. Supplied on a star board or
   module with large solder pads (no bare SMD).
-- Exact part: chosen and verified in the bill-of-materials stage. Candidates
-  are high-CRI Nichia or Yuji emitters. Stock was unclear on 2026-12-08.
+- **Chosen (Shane's decision, 2026-12-08): Nichia NVSW519A, R9080 rank, sm503
+  (5000 K)**, on a 20 mm copper star board. Datasheet STS-DA1-6102D guarantees
+  Ra ≥ 90 and R9 ≥ 80. This is below the Ra ≥ 95 target; it was chosen because it
+  is in stock on a star (Kaidomain, about $3.20 each) and runs at the planned
+  100–350 mA. The only LED found that meets Ra ≥ 95 (Nichia Optisolis) is made to
+  order (6–12 weeks) and limited to 100 mA. Order the R9080 rank, mounted on the
+  star. Package: 3.5 × 3.5 mm, dome Ø3.1, 2.35 mm tall (modelled in the CAD).
 - The calibration is valid only for the LEDs it was made with. A changed LED
   means a new device calibration.
 - Driver: **each LED on its own GPIO pin**, so the firmware can light one side
@@ -155,6 +160,10 @@ backing reflectance (Kubelka–Munk). Shane chose to start with color.
   rotated.
 - **Power-indicator LEDs** on the boards are disabled (trace cut), or covered,
   to stop light leaking inside the head.
+- **Electronics box on the head (Shane's decision, 2026-12-08):** the QT Py
+  RP2040 and the LED driver board sit in a small box (64 × 28 × 22 mm) screwed to
+  the back of the head with two M3 screws. The USB cable plugs into that box, so
+  route it loosely: a tight cable can tilt the head.
 - **Temperature:** each measurement logs the RP2040's internal temperature. That
   reading is coarse but enough to see warm-up trends. An extra temperature
   sensor is optional and left to the builder.
@@ -406,7 +415,7 @@ as an open option. Nothing is bought.
 | Sensor A | SparkFun AS7343 Qwiic (SEN-23220) | $21.95 | SparkFun / DigiKey |
 | Sensor B | Adafruit OPT4048 (ADA6335) | ~$12.50 | to verify |
 | Cables | 2× STEMMA QT / Qwiic, 100 mm | ~$2 | to verify |
-| LEDs | 2× high-CRI (≥95, R9 ≥ 80) 5000–6500 K, on star/module | $8–15 | to select |
+| LEDs | 2× Nichia 519A R9080 5000 K on 20 mm copper star (order 3–4) | ~$7–13 | Kaidomain, 2026-12-08 |
 | LED driver | Through-hole transistor, resistors, perfboard | ~$3 | builder |
 | White reference | Virgin PTFE sheet, 2–3 mm | ~$8–10 | to verify |
 | Hardware | Magnets, M2/M3 screws, flocking paper (optional) | ~$5–8 | to verify |

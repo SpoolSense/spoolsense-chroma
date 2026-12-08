@@ -10,15 +10,19 @@ Usage:
   sc.py [--headless] tools                          list tool names
 """
 import json
+import os
 import subprocess
 import sys
 
 CLI = "/Applications/SolidCraft.app/Contents/MacOS/solidcraft-cli"
+# The app listens here when started with: open -a SolidCraft --args --control 7878
+PORT = os.environ.get("SOLIDCRAFT_PORT", "7878")
 
 
 class Client:
     def __init__(self, headless: bool):
-        args = [CLI, "mcp", "--allow-any-path"] + (["--headless"] if headless else [])
+        args = [CLI, "mcp", "--allow-any-path"]
+        args += ["--headless"] if headless else ["--connect", f"127.0.0.1:{PORT}"]
         self.p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, text=True, bufsize=1)
         self.n = 0

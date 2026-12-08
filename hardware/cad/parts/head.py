@@ -14,6 +14,23 @@ slot_lo_z = socket_floor_z + P.cart_floor
 slot_x1 = socket_w / 2 + P.wall_s + 2.0   # the cable leaves upwards, 2 mm past the socket wall
 
 
+def ebox_matrix():
+    """Electronics box frame to head frame: turned -90 deg about X, so the box floor
+    lies on the head's back face (+Y), centred at half height."""
+    return [1, 0, 0, 0.0,
+            0, 0, 1, head_d / 2,
+            0, -1, 0, head_h / 2]
+
+
+def ebox_screws_world():
+    from parts import ebox
+    m = ebox_matrix()
+    out = []
+    for bx, by in ebox.SCREWS:
+        out.append((m[0] * bx + m[3], m[8] * bx + m[9] * by + m[11]))
+    return out
+
+
 def head_size():
     return (P.head_w, head_d, head_h)
 
@@ -78,6 +95,10 @@ def build(s=None):
     s.box("HeadCableSlot", length=slot_x1 - x0, width=P.slot_w, height=head_h - slot_lo_z + 1,
           center=[(x0 + slot_x1) / 2, 0, slot_lo_z + (head_h - slot_lo_z + 1) / 2],
           operation="cut", targets=["Head"])
+    # electronics box on the back (+Y): two M3 pilot holes
+    for i, (wx, wz) in enumerate(ebox_screws_world(), 1):
+        s.cylinder(f"EboxPilot{i}", diameter=2.5, height=9.0, base=[wx, head_d / 2 + 0.5, wz],
+                   axis=[0, -1, 0], operation="cut", targets=["Head"])
     return s
 
 
@@ -93,14 +114,42 @@ def fit_cartridge_script(name):
     return s
 
 
+def led_matrix(side):
+    """Local LED frame (z = light direction, origin on the star's front face) to world:
+    local z points at the sample (-u), local y stays world Y."""
+    ux, _, uz = P.led_axis(side)
+    zx, zz = -ux, -uz                 # local z
+    xx, xz = -uz, ux                  # local x = Y x z
+    ox, _, oz = (ux * P.L_led, 0, uz * P.L_led)
+    return [xx, 0, zx, round(ox, 6),
+            0, 1, 0, 0.0,
+            xz, 0, zz, round(oz, 6)]
+
+
+def nichia_519a(s, side, tag):
+    """Nichia NVSW519A (datasheet STS-DA1-6102D): 3.5 x 3.5 ceramic base 0.77 thick,
+    dome 3.1 across, 2.35 tall overall."""
+    b = P.LED_519A
+    base, dome = f"LedBase{tag}", f"LedDome{tag}"
+    s.box(base, body_name=base, length=b["base"], width=b["base"], height=b["base_t"],
+          center=[0, 0, b["base_t"] / 2])
+    r = b["dome_d"] / 2
+    s.cmd("solid.sphere", radius=r, center=[0, 0, b["height"] - r], operation="new",
+          name=dome, body_name=dome)
+    s._claim("body:" + dome)
+    s._claim(dome)
+    s.box(f"{dome}Trim", length=4, width=4, height=b["height"] - r, center=[0, 0, (b["height"] - r) / 2],
+          operation="cut", targets=[dome])
+    s.cmd("solid.move", bodies=[base, dome], matrix=led_matrix(side))
+
+
 def star_proxy(s, side, tag):
     """A real star: board, emitter dome on its front face, two solder pads and the
     wires that leave them and run back along the bore."""
     axis = list(P.led_axis(side))
     s.cylinder(f"Star{tag}", body_name=f"Star{tag}", diameter=P.star_d, height=P.star_t,
                base=_pt(side, P.L_led), axis=axis)
-    s.cylinder(f"Emitter{tag}", body_name=f"Emitter{tag}", diameter=4.95, height=1.5,
-               base=_pt(side, P.L_led - 1.5), axis=axis)
+    nichia_519a(s, side, tag)
     for sy in (-1, 1):
         base = _pt(side, P.L_led - 1.2)
         base[1] = sy * 7.0
@@ -136,3 +185,27 @@ def light_path_script():
                     P.r_beam_led - 0.3, P.L_led - 2.5, "new", body_name=f"BeamProbe{tag}")
     s.cmd("inspect.interference", against=["Head", "Cartridge"])
     return s
+
+
+def fit_ebox_script():
+    """Head with the electronics box (and its QT Py) on its back, and M3 screw stand-ins."""
+    from parts import ebox
+    s = build()
+    ebox.build("E", s)
+    m = ebox_matrix()
+    s.cmd("solid.move", bodies=["EBox", "EBoxLid"], matrix=m)
+    s.cmd("file.insert_step", path=str(ebox.VENDOR / "qtpy-rp2040.step"), flatten=True,
+          name="E QT Py", matrix=_compose(m, ebox.qtpy_matrix()))
+    s.cmd("inspect.interference", against=["Head"])
+    return s
+
+
+def _compose(a, b):
+    out = []
+    for r in range(3):
+        for c in range(4):
+            v = sum(a[r * 4 + k] * b[k * 4 + c] for k in range(3))
+            if c == 3:
+                v += a[r * 4 + 3]
+            out.append(round(v, 6))
+    return out
