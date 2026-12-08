@@ -24,7 +24,7 @@ OUT = HERE / "out"
 TOL = 0.5
 SKIN_LAYERS = ("soldermask", "silkscreen", "paste")
 
-from parts import cartridge, head, led_cap  # noqa: E402
+from parts import cartridge, frame_chart, frame_tiles, head, inserts, led_cap, shuttle, tile  # noqa: E402
 
 # name: (generator returning scb.Script, expected bbox size or None, expected volume or None)
 PARTS = {
@@ -33,6 +33,11 @@ PARTS = {
 }
 PARTS["head"] = (head.build, head.head_size(), None)
 PARTS["led_retainer"] = (led_cap.build, None, None)
+PARTS["shuttle"] = (shuttle.build, None, None)
+PARTS["frame_tiles"] = (frame_tiles.build, None, None)
+PARTS["frame_chart"] = (frame_chart.build, None, None)
+PARTS["inserts"] = (inserts.build, None, None)
+PARTS["tile"] = (lambda: tile.build("T001"), (25.0, 25.0, 3.0), None)
 # name: (generator returning scb.Script that ends with inspect.interference)
 INTERFERENCE = {
     f"fit_cartridge_{n}": (lambda n=n: cartridge.fit_script(n))
@@ -41,6 +46,8 @@ INTERFERENCE = {
 for _n in params.BOARDS:
     INTERFERENCE[f"fit_head_{_n}"] = (lambda n=_n: head.fit_cartridge_script(n))
 INTERFERENCE["fit_head_leds"] = head.fit_leds_script
+INTERFERENCE["fit_shuttle_head"] = shuttle.fit_head_script
+INTERFERENCE["fit_tile_frame"] = frame_tiles.fit_script
 
 
 def run_script(name, script, export=True):

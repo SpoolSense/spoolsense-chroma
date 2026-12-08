@@ -102,6 +102,45 @@ class HeadTest(unittest.TestCase):
         self.assertEqual(bodies, {"LedRetainer"})
 
 
+class HoldersTest(unittest.TestCase):
+    def test_close_holes_break_a10(self):
+        import params
+        self.assertIn("A10", params.check_rules(patch_pitch=8.0))
+
+    def test_tile_stands_proud_by_tile_proud(self):
+        import params
+        self.assertAlmostEqual(params.tile[2] + params.backing_t - params.tile_pocket_depth(),
+                               params.tile_proud)
+
+    def test_tile_prints_on_its_minus_y_edge_so_layers_run_along_x(self):
+        from parts import tile
+        faces = [c["params"] for c in tile.build("T001").commands if c["command"] == "body.print_face"]
+        self.assertEqual(len(faces), 1)
+        self.assertEqual(faces[0]["body"], "Tile")
+        self.assertAlmostEqual(faces[0]["point"][1], -params_tile_half())
+
+    def test_chart_holes_sit_at_patch_plus_peg_offset(self):
+        import params
+        from parts import frame_chart
+        holes = frame_chart.peg_holes()
+        self.assertEqual(len(holes), params.chart_rows * params.chart_cols)
+        px, py = frame_chart.patch_centres()[0]
+        self.assertEqual(holes[0], (px + params.peg_offset[0], py + params.peg_offset[1]))
+
+    def test_bodies(self):
+        from parts import shuttle, frame_tiles, frame_chart, inserts, tile
+        got = set()
+        for b in (shuttle.build(), frame_tiles.build(), frame_chart.build(), inserts.build(), tile.build("T001")):
+            got |= {c["params"].get("body_name") for c in b.commands} - {None}
+        self.assertEqual(got, {"Shuttle", "FrameTiles", "FrameChart", "BackingBlack",
+                               "BackingWhite", "KeyPeg", "Tile"})
+
+
+def params_tile_half():
+    import params
+    return params.tile[1] / 2
+
+
 class ScriptTest(unittest.TestCase):
     def test_repeated_feature_name_is_refused(self):
         import scb

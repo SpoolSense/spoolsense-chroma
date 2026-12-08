@@ -116,8 +116,10 @@ backing reflectance (Kubelka–Munk). Shane chose to start with color.
 - **Baffle tube:** the OPT4048 sees a wide cone (angular FWHM 99–134°, SBOSA84
   §7.5). A matte black tube between the sensor and the window limits the view to
   the window. Interior surfaces are matte black. Flocking paper is optional.
-- **Light-tight:** the head mates with the tray using a lip and two magnets.
-  Every measurement includes a dark reading (LEDs off) to detect light leaks.
+- **Light-tight:** the head rests on the sample under its own weight, guided by
+  the shuttle (5.4). Its flat bottom face seals against the sample and the frame
+  around it. Every measurement includes a dark reading (LEDs off) to detect
+  light leaks. (Designer's call, from the CAD stage.)
 
 ### 5.2 Light source
 
@@ -159,18 +161,30 @@ backing reflectance (Kubelka–Munk). Shane chose to start with color.
 
 ### 5.4 Sample holders
 
-- **Swatch tray:** a pocket for a 25 × 25 × 3 mm tile with one cut corner, so the
-  tile fits only one way. A fixed backing sits under the tile (matte black by
-  default). The backing is replaceable.
-- **Reference pocket:** the tray holds a white PTFE disk (virgin PTFE sheet,
-  2–3 mm). The host measures it at the start of a session and every N samples.
-  Readings are divided by the white reading, which removes LED and sensor drift.
-  PTFE is stable and cheap. It is a drift reference, not an absolute white
-  standard.
-- **Chart plate:** a printed plate holds the ColorChecker Classic Mini. It has one
-  hole per patch, so the head drops onto each patch in the same place. Patch size
-  is about 13 mm (estimate; the builder measures the real chart). The 8 mm window
-  must sit fully inside a patch.
+(Designer's call, from the CAD stage. The first draft had a chart plate with one
+hole per patch for the head. The head is about 66 × 36 mm and the patches are
+about 13 mm apart, so those holes would overlap.)
+
+- **Shuttle:** a sleeve that guides the head up and down, with an arm that ends
+  in one square peg. A square peg also fixes rotation. The head rests on the
+  sample by its own weight. No magnets.
+- **Frames:** each sample sits in a flat frame. The frame top is the sample
+  plane. The frame has one square hole per target, at target position + peg
+  offset. The user puts the peg in a hole, and the head drops onto that target.
+- **Tile frame:** station T holds a 25 × 25 × 3 mm tile on a replaceable 1 mm
+  backing (black by default, white for the translucency test). The tile stands
+  0.2 mm proud of the frame, so the head always rests on the tile. A small key
+  peg in one of two holes sets the 0° or 90° position for the layer-direction
+  test; the tile's cut corner fits round it.
+- **Reference station:** station W on the same frame holds a white PTFE disk
+  (virgin PTFE sheet, 2–3 mm), also 0.2 mm proud. The host measures it at the
+  start of a session and every N samples. Readings are divided by the white
+  reading, which removes LED and sensor drift. PTFE is stable and cheap. It is a
+  drift reference, not an absolute white standard.
+- **Chart frame:** a pocket for the ColorChecker Classic Mini card and one peg
+  hole per patch (4 rows × 6 columns). Patch pitch and card size are estimates;
+  the builder measures the real chart before printing. The 8 mm window must sit
+  fully inside a patch.
 
 ### 5.5 Swatch tiles
 

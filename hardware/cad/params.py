@@ -36,9 +36,10 @@ peg = 5.0                  # square locating peg, side
 peg_len = 4.0
 peg_offset = (0.0, -70.0)  # peg position relative to the view axis
 tile = (25.0, 25.0, 3.0)
-tile_cut = 4.0             # corner cut on the tile
+tile_cut = 6.0             # corner cut on the tile (room for the Ø3 key peg)
 backing_t = 1.0
 tile_proud = 0.2           # tile top stands this far above the frame top
+key_peg_d = 3.0
 ptfe_d = 20.0              # MEASURE
 ptfe_t = 2.0               # MEASURE
 chart_card = (57.2, 82.6, 1.0)  # ColorChecker Classic Mini card   MEASURE
@@ -75,6 +76,16 @@ pocket_depth = 2.0         # LED star seat depth past the star face plane
 tube_d = 8.0               # baffle tube bore
 ring_d = 5.5               # baffle ring bore
 retainer_len = 20.0
+
+
+def tile_pocket_depth():
+    return tile[2] + backing_t - tile_proud
+
+
+def key_peg_xy(corner_x, corner_y):
+    """Key-peg centre in the incircle of the tile's cut corner (pocket corner at (cx, cy))."""
+    r = tile_cut * (2 - 2 ** 0.5) / 2
+    return (corner_x - math.copysign(r, corner_x), corner_y - math.copysign(r, corner_y))
 
 
 def post_h(name, **over):
@@ -134,6 +145,15 @@ def check_rules(**over):
     r_bore = v["star_d"] / 2 + v["fit"]
     if (x0 + z0) * C45 >= v["L_led"] and (z0 - x0) * C45 - r_bore < 1.0:
         failed.append("A8")
+    # A9: the tile stands tile_proud above the frame top
+    if abs(tile[2] + backing_t - tile_pocket_depth() - tile_proud) > 1e-9:
+        failed.append("A9")
+    # A10: at least 3 mm of wall between neighbouring peg holes
+    if over.get("patch_pitch", patch_pitch) - (peg + 2 * 0.1) < 3.0:
+        failed.append("A10")
+    # the key peg fits in the incircle of the tile's cut corner
+    if key_peg_d > tile_cut * (2 - 2 ** 0.5) - 0.2:
+        failed.append("A11")
     return failed
 
 

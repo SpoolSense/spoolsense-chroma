@@ -1,0 +1,36 @@
+"""Shuttle: a sleeve that guides the head up and down, with an arm that ends in
+one square peg. The sleeve and arm sit on the frame top (z = 0). Body: Shuttle."""
+import params as P
+import scb
+from parts import head
+
+SLEEVE_H = 12.0
+SLEEVE_WALL = 3.0
+ARM_W, ARM_T = 10.0, 4.0
+
+
+def build(s=None):
+    s = s or scb.Script()
+    hx, hy, _ = head.head_size()
+    ix, iy = hx + 2 * P.fit, hy + 2 * P.fit
+    ox, oy = ix + 2 * SLEEVE_WALL, iy + 2 * SLEEVE_WALL
+    s.box("Sleeve", body_name="Shuttle", length=ox, width=oy, height=SLEEVE_H,
+          center=[0, 0, SLEEVE_H / 2])
+    s.box("SleeveBore", length=ix, width=iy, height=SLEEVE_H + 2, center=[0, 0, SLEEVE_H / 2],
+          operation="cut", targets=["Shuttle"])
+    px, py = P.peg_offset
+    y0, y1 = -oy / 2 + 1.0, py - P.peg / 2 - 2.0
+    s.box("Arm", length=ARM_W, width=y0 - y1, height=ARM_T, center=[px, (y0 + y1) / 2, ARM_T / 2],
+          operation="join", targets=["Shuttle"])
+    s.box("Peg", length=P.peg, width=P.peg, height=P.peg_len + 0.5,
+          center=[px, py, -(P.peg_len - 0.5) / 2], operation="join", targets=["Shuttle"])
+    s.cmd("solid.chamfer", edges=[[px, py - P.peg / 2, -P.peg_len]], distance=0.5, body="Shuttle",
+          name="PegTip")
+    return s
+
+
+def fit_head_script():
+    s = build()
+    head.build(s)
+    s.cmd("inspect.interference", against=["Shuttle"])
+    return s
