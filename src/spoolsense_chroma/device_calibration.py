@@ -14,7 +14,18 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from .calibration import TD, RGBHex
 from .colors import delta_e_2000, hex_to_lab, hex_to_srgb, srgb_to_hex
-from .measurements import Label
+from .measurements import Label, Measurement
+
+
+def _check_profile_size(profile):
+    # Reserve half the ledger's raw-data budget for samples and capture context.
+    if (
+        len(json.dumps(profile, allow_nan=False, separators=(",", ":")).encode())
+        > 32768
+    ):
+        raise ValueError(
+            "Calibration profile exceeds 32 KiB; shorten reference labels or notes"
+        )
 
 
 class ReferenceSample(BaseModel):
@@ -215,11 +226,13 @@ def build_profile(body: DeviceCalibrationInput, *, simulated: bool) -> dict:
     profile["id"] = hashlib.sha256(
         json.dumps(profile, sort_keys=True, allow_nan=False).encode()
     ).hexdigest()
+    _check_profile_size(profile)
     return profile
 
 
 def apply_profile(result: dict, profile: dict) -> dict:
     """Correct the aggregate once; retain device output and profile with the reading."""
+    _check_profile_size(profile)
     if "device_calibration" in result.get("raw_data", {}):
         raise ValueError("This reading already has a host correction")
     if (
@@ -237,6 +250,7 @@ def apply_profile(result: dict, profile: dict) -> dict:
         "td_mm": result["td_mm"],
         "stability": result["stability"],
     }
+    Measurement.bound_raw_data(output["raw_data"])
     return output
 
 
@@ -263,6 +277,7 @@ class DeviceCalibrationStore:
         return next((p for p in self.list() if p["id"] == identifier), None)
 
     def save(self, profile):
+        _check_profile_size(profile)
         if not profile["eligible"]:
             raise ValueError(
                 "Validation error increased; revise references before saving"

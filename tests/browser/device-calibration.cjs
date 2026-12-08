@@ -1,5 +1,7 @@
 // Run against a temporary CHROMA_DB with CHROMA_SCANNER_SIMULATED=1.
 const assert = require("node:assert/strict");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
 const { chromium } = require("playwright");
 const url = process.env.CHROMA_BROWSER_URL || "http://127.0.0.1:8013";
 
@@ -50,7 +52,7 @@ const url = process.env.CHROMA_BROWSER_URL || "http://127.0.0.1:8013";
     await page.waitForFunction(() => document.querySelector("#device-calibration-status").textContent.includes("Profile saved"));
     const profileId = await page.locator("#device-calibration-saved").inputValue();
     assert.match(profileId, /^[a-f0-9]{64}$/);
-    await page.screenshot({ path: "/private/tmp/chroma-device-calibration-desktop.png" });
+    await page.screenshot({ path: join(tmpdir(), "chroma-device-calibration-desktop.png") });
     await page.getByRole("button", { name: "Close device calibration" }).click();
     await page.getByRole("button", { name: "Close hardware settings" }).click();
     await page.getByRole("button", { name: /^Edit slot 1,/ }).click();
@@ -65,6 +67,39 @@ const url = process.env.CHROMA_BROWSER_URL || "http://127.0.0.1:8013";
     await page.getByRole("button", { name: "Save measurement and use color" }).waitFor();
     assert.equal(await page.locator("#scanner-td").textContent(), "6.84 mm");
     assert.match(await page.locator("#scanner-correction").textContent(), /device reported.*3.42 mm/);
+    // A failed correction must allow a new capture without closing the dialog.
+    await page.getByRole("button", { name: "Discard and change profile" }).click();
+    assert.equal(await page.locator("#scanner-calibration").isEnabled(), true);
+    assert.equal(await page.locator("#scanner-calibration").inputValue(), "");
+    await page.locator("#scanner-calibration").selectOption(profileId);
+    await page.locator("#scanner-calibration-confirm").check();
+    const failing = async (route) => {
+      const response = await route.fetch();
+      const snapshot = await response.json();
+      if (snapshot.state === "complete" && snapshot.result) {
+        snapshot.result.stability = "unknown";
+        snapshot.result.raw_data.calibration_error = "Reading is outside the fitted reference range; capture without this profile";
+      }
+      await route.fulfill({ response, json: snapshot });
+    };
+    await page.route("**/api/scanner/captures/*", failing);
+    await page.getByRole("button", { name: "Start capture", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector("#scanner-correction").textContent.includes("Correction unavailable"));
+    assert.equal(await page.getByRole("button", { name: "Save measurement and use color" }).isVisible(), false);
+    await page.unroute("**/api/scanner/captures/*", failing);
+    await page.getByRole("button", { name: "Discard and change profile" }).click();
+    assert.equal(await page.locator("#scanner-calibration-confirm").isChecked(), false);
+    const nextRequest = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/api/scanner/captures"));
+    await page.getByRole("button", { name: "Start capture", exact: true }).click();
+    assert.equal((await nextRequest).postDataJSON().calibration_id, undefined);
+    await page.getByRole("button", { name: "Save measurement and use color" }).waitFor();
+    assert.equal(await page.locator("#scanner-td").textContent(), "3.42 mm");
+    await page.getByRole("button", { name: "Discard and change profile" }).click();
+    await page.locator("#scanner-calibration").selectOption(profileId);
+    await page.locator("#scanner-calibration-confirm").check();
+    await page.getByRole("button", { name: "Start capture", exact: true }).click();
+    await page.getByRole("button", { name: "Save measurement and use color" }).waitFor();
+    assert.equal(await page.locator("#scanner-td").textContent(), "6.84 mm");
     await page.getByRole("button", { name: "Save measurement and use color" }).click();
     await page.waitForFunction(() => !document.querySelector("#scanner-dialog").open);
     await page.reload();
@@ -72,7 +107,7 @@ const url = process.env.CHROMA_BROWSER_URL || "http://127.0.0.1:8013";
     await page.getByRole("button", { name: "Hardware", exact: true }).click();
     await page.getByRole("button", { name: "Device calibration", exact: true }).click();
     await page.waitForFunction((id) => [...document.querySelector("#device-calibration-saved").options].some((o) => o.value === id), profileId);
-    await page.screenshot({ path: "/private/tmp/chroma-device-calibration-mobile.png" });
+    await page.screenshot({ path: join(tmpdir(), "chroma-device-calibration-mobile.png") });
     assert.deepEqual(errors, []);
     console.log("PASS: reference capture, preview, explicit save, device-profile confirmation, corrected measurement approval, retained original values, profile reload, desktop/mobile page rendering.");
   } finally { await browser.close(); }

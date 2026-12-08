@@ -31,6 +31,10 @@ host's database. Back up this sidecar with the database. Profiles have immutable
 content IDs; saving the same profile twice does not create another version.
 The JSON export includes the references, coefficients and validation results.
 There is no profile-import UI yet. A correction is never automatically selected.
+Profiles are limited to 32 KiB to leave room for the original samples within a
+measurement's 64 KiB provenance budget. Shorten labels or notes if a profile is
+too large. After a completed capture, **Discard and change profile** clears the
+unsaved capture and lets you choose another profile or use device-reported values.
 
 The first method fits independent gain/offset corrections in linear-light sRGB
 and an optional independent TD gain/offset. It does not fit cross-channel effects,

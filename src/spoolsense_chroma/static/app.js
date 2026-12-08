@@ -1583,6 +1583,8 @@ function renderScanner(session) {
   byId("scanner-close").disabled = session.pending === "saving";
   byId("scanner-cancel").hidden = !running;
   byId("scanner-cancel").disabled = busy;
+  byId("scanner-discard").hidden = !result;
+  byId("scanner-discard").disabled = busy;
   scannerStart.hidden = running;
   scannerStart.disabled = busy || !scannerDevice.value || (!session.inline && !spool && !scannerSpool.value.trim());
   scannerStart.textContent = session.capture ? "Rescan" : "Start capture";
@@ -1677,6 +1679,19 @@ byId("reference-download").addEventListener("click", () => {
   const session = scannerSession;
   if (!scannerSessionIsCurrent(session) || !session.referenceReport) return;
   downloadBlob(new Blob([JSON.stringify(session.referenceReport, null, 2)], { type: "application/json" }), "chroma-reference-check.json");
+});
+
+byId("scanner-discard").addEventListener("click", () => {
+  const session = scannerSession;
+  if (!scannerSessionIsCurrent(session) || session.pending || session.capture?.snapshot.state !== "complete") return;
+  clearScannerPoll(session);
+  session.capture = undefined;
+  session.error = "";
+  const calibration = byId("scanner-calibration");
+  calibration.value = "";
+  calibration.dispatchEvent(new Event("change"));
+  renderScanner(session);
+  calibration.focus();
 });
 
 function captureRequest(capture, action = "", keepalive = false) {

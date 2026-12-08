@@ -232,3 +232,38 @@ def test_reference_check_remains_device_reported_with_a_correction(tmp_path):
         assert checked.status_code == 200, checked.text
         assert checked.json()["observed"]["td_mm"] == 3
         assert checked.json()["comparison"]["td_difference_mm"] == 0
+
+
+def test_oversized_unicode_profile_is_rejected_before_storage(tmp_path):
+    body = inputs(color=False)
+    body["samples"] = [
+        {
+            "label": chr(0x4E00 + i) * 256,
+            "role": "validation" if i == 23 else "fit",
+            "observed_hex": "#808080",
+            "observed_td_mm": 10.5 if i == 23 else i,
+            "reference_td_mm": 21 if i == 23 else i * 2,
+        }
+        for i in range(24)
+    ]
+    with TestClient(
+        create_app(tmp_path / "data.sqlite3", scanner_service=FakeScanner()),
+        base_url="http://localhost",
+    ) as client:
+        for endpoint in ("/preview", ""):
+            response = client.post("/api/scanner/calibrations" + endpoint, json=body)
+            assert response.status_code == 400
+            assert "32 KiB" in response.json()["detail"]
+        assert client.get("/api/scanner/calibrations").json() == []
+    assert not list(tmp_path.glob("*.device-calibration.sqlite3"))
+
+
+def test_combined_capture_provenance_respects_ledger_size_limit():
+    profile = build_profile(DeviceCalibrationInput(**inputs()), simulated=False)
+    result = captured([("#456789", 3)] * 3)
+    result["device"] = "test-device"
+    result["raw_data"]["padding"] = "x" * 64000
+    Measurement.bound_raw_data(result["raw_data"])
+    with pytest.raises(ValueError, match="raw_data exceeds 64 KiB"):
+        apply_profile(result, profile)
+    assert "device_calibration" not in result["raw_data"]
