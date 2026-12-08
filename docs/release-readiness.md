@@ -234,8 +234,8 @@ redistribution rights remain unknown; original fixtures cover format regression.
 The code now covers #19 test swatch export and #22 mapping/material warnings.
 #21 per-row recipe overrides are implemented and tested. #25's original two-extra-slot limit
 was superseded by 16-slot palette support. Printer inventory now preserves
-physical positions; unsupported or unresolved layouts require manual configuration. #29 has licensing/docs prepared,
-and the repository is public. Release packaging and final validation remain open.
+physical positions; unsupported or unresolved layouts require manual configuration. #29 is closed: licensing, publication and baseline documentation are complete.
+Release packaging and final validation remain separate work.
 
 Following the user's request to close completed, tested issues, #5, #6, #7, #8,
 #9, #11, #13, #19, #22 and #31 were closed against the existing implementation and passing CI.
@@ -246,3 +246,13 @@ Review follow-ups #40–47 and integration follow-ups #51 remain open. These inc
 conversion edge cases, calibration/provenance handling, catalogue scheduling,
 browser CI and Spoolman concurrent-write behavior. Do not describe the beta as
 free of known issues.
+
+Issue cleanup on December 8, 2026: #1 and #3 were closed as superseded by the
+original conversion fixtures; #2 was closed because the Bambu format research is
+documented; #29 was closed because licensing, documentation and repository
+publication are complete. #20, #24 and #30 now name their remaining validation
+work explicitly. No 1.0.0 release is implied by these closures.
+
+The device-correction review fixes passed 626 Python tests, Ruff and the updated
+simulated browser workflow. Coverage includes oversized Unicode profiles, total
+provenance size and discarding a failed correction to capture without a profile.
