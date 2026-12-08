@@ -77,6 +77,31 @@ class CartridgeTest(unittest.TestCase):
         self.assertEqual(bodies, {"Cartridge", "Cap"})
 
 
+class HeadTest(unittest.TestCase):
+    def test_socket_floor_puts_sensor_at_h_sensor(self):
+        import params
+        from parts import head
+        self.assertAlmostEqual(head.socket_floor_z + params.h_face, params.H_sensor)
+
+    def test_head_size(self):
+        from parts import head
+        x, y, z = head.head_size()
+        self.assertAlmostEqual(x, 66.0)
+        self.assertAlmostEqual(y, 36.0)
+        self.assertAlmostEqual(z, 49.1)
+
+    def test_led_bore_near_socket_breaks_a8(self):
+        import params
+        self.assertIn("A8", params.check_rules(L_led=26.0, star_d=26.0))
+
+    def test_build_makes_head_body(self):
+        from parts import head, led_cap
+        bodies = {c["params"].get("body_name") for c in head.build().commands} - {None}
+        self.assertEqual(bodies, {"Head"})
+        bodies = {c["params"].get("body_name") for c in led_cap.build().commands} - {None}
+        self.assertEqual(bodies, {"LedRetainer"})
+
+
 class ScriptTest(unittest.TestCase):
     def test_repeated_feature_name_is_refused(self):
         import scb

@@ -24,18 +24,23 @@ OUT = HERE / "out"
 TOL = 0.5
 SKIN_LAYERS = ("soldermask", "silkscreen", "paste")
 
-from parts import cartridge  # noqa: E402
+from parts import cartridge, head, led_cap  # noqa: E402
 
 # name: (generator returning scb.Script, expected bbox size or None, expected volume or None)
 PARTS = {
     f"cartridge_{n}": (lambda n=n: cartridge.build(n), (params.cart_w, params.cart_w, params.cart_h + params.cap_t), None)
     for n in params.BOARDS
 }
+PARTS["head"] = (head.build, head.head_size(), None)
+PARTS["led_retainer"] = (led_cap.build, None, None)
 # name: (generator returning scb.Script that ends with inspect.interference)
 INTERFERENCE = {
     f"fit_cartridge_{n}": (lambda n=n: cartridge.fit_script(n))
     for n in params.BOARDS
 }
+for _n in params.BOARDS:
+    INTERFERENCE[f"fit_head_{_n}"] = (lambda n=_n: head.fit_cartridge_script(n))
+INTERFERENCE["fit_head_leds"] = head.fit_leds_script
 
 
 def run_script(name, script, export=True):

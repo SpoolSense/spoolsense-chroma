@@ -68,6 +68,14 @@ slot_w = 8.0               # cable slot width
 cap_t, lip_w, lip_d = 1.6, 1.2, 1.5
 key_chamfer = 3.0
 
+# Head
+head_w = 66.0              # along X (LED axis)
+wall_s = 3.2               # socket wall
+pocket_depth = 2.0         # LED star seat depth past the star face plane
+tube_d = 8.0               # baffle tube bore
+ring_d = 5.5               # baffle ring bore
+retainer_len = 20.0
+
 
 def post_h(name, **over):
     v = dict(DEFAULTS, **over)
@@ -120,6 +128,12 @@ def check_rules(**over):
     faces = [v["cart_floor"] + post_h(n, **over) - b["protrusion"] for n, b in BOARDS.items()]
     if max(faces) - min(faces) >= 0.05:
         failed.append("A7")
+    # A8: the LED bore stays 1 mm clear of the cartridge socket wall
+    x0 = v["cart_w"] / 2 + v["fit"] + wall_s
+    z0 = v["H_sensor"] - v["h_face"]
+    r_bore = v["star_d"] / 2 + v["fit"]
+    if (x0 + z0) * C45 >= v["L_led"] and (z0 - x0) * C45 - r_bore < 1.0:
+        failed.append("A8")
     return failed
 
 
