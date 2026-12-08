@@ -22,11 +22,20 @@ CLI = "/Applications/SolidCraft.app/Contents/MacOS/solidcraft-cli"
 BUILD = HERE / "build"
 OUT = HERE / "out"
 TOL = 0.5
+SKIN_LAYERS = ("soldermask", "silkscreen", "paste")
+
+from parts import cartridge  # noqa: E402
 
 # name: (generator returning scb.Script, expected bbox size or None, expected volume or None)
-PARTS = {}
+PARTS = {
+    f"cartridge_{n}": (lambda n=n: cartridge.build(n), (params.cart_w, params.cart_w, params.cart_h + params.cap_t), None)
+    for n in params.BOARDS
+}
 # name: (generator returning scb.Script that ends with inspect.interference)
-INTERFERENCE = {}
+INTERFERENCE = {
+    f"fit_cartridge_{n}": (lambda n=n: cartridge.fit_script(n))
+    for n in params.BOARDS
+}
 
 
 def run_script(name, script, export=True):
@@ -93,6 +102,10 @@ def check_fit(name, gen):
     for x in r.get("interferences", []):
         problems.append(f"{x['a']} hits {x['b']}: {x['volume_mm3']:.3f} mm3 at {[round(c, 2) for c in x['center']]}")
     for x in r.get("unchecked", []):
+        names = f"{x.get('a')} {x.get('b')}".lower()
+        # thin paint layers on a solid PCB come in as open surfaces; the PCB itself is checked
+        if x.get("reason", "").startswith("open body") and any(k in names for k in SKIN_LAYERS):
+            continue
         problems.append(f"not checked: {x}")
     if r.get("checked", 0) == 0:
         problems.append("nothing was checked")

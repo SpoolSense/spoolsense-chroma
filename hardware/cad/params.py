@@ -47,13 +47,31 @@ chart_rows, chart_cols = 4, 6
 
 # Sensor boards (from vendor/README.md; the fit checks use the real STEP models)
 BOARDS = {
+    # holes: (x, y) in the cartridge frame (board face-down, sensor at the origin)
     "opt4048": dict(pcb=(25.40, 17.78), pcb_t=1.57, protrusion=0.60, hole_d=2.5,
-                    hole_inset=2.54, tallest_under=2.96, pilot_d=2.1,
-                    step="adafruit-opt4048.step"),
+                    tallest_under=2.96, pilot_d=2.1, post_od=4.0,
+                    holes=[(-10.16, 6.34), (10.16, 6.34), (-10.16, -6.36), (10.16, -6.36)],
+                    step="adafruit-opt4048.step",
+                    sensor_face_step=(12.70, 8.88, 2.17)),
     "as7343": dict(pcb=(25.40, 25.40), pcb_t=1.51, protrusion=1.19, hole_d=3.1,
-                   hole_inset=2.54, tallest_under=3.04, pilot_d=2.5,
-                   step="sparkfun-as7343.step"),
+                   tallest_under=3.04, pilot_d=2.5, post_od=5.0,
+                   holes=[(-10.16, 10.16), (10.16, 10.16), (-10.16, -10.16), (10.16, -10.16)],
+                   step="sparkfun-as7343.step",
+                   sensor_face_step=(0.0, 0.0, 2.70)),
 }
+
+# Cartridge details
+wall = 1.6
+collar_id, collar_od = 3.6, 5.2
+collar_gap = 0.4           # collar top below the sensor face
+slot_w = 8.0               # cable slot width
+cap_t, lip_w, lip_d = 1.6, 1.2, 1.5
+key_chamfer = 3.0
+
+
+def post_h(name, **over):
+    v = dict(DEFAULTS, **over)
+    return v["h_face"] - v["cart_floor"] + BOARDS[name]["protrusion"]
 
 
 def derive(**over):
@@ -95,6 +113,13 @@ def check_rules(**over):
     r_pocket = v["star_d"] / 2 + v["fit"]
     if (v["L_led"] - r_pocket) * C45 < v["r_view_bottom"] + 2.0:
         failed.append("A5")
+    # A6: posts leave room for the tallest part under each board
+    if any(post_h(n, **over) < b["tallest_under"] + 0.3 for n, b in BOARDS.items()):
+        failed.append("A6")
+    # A7: both cartridges put the sensor face at the same height
+    faces = [v["cart_floor"] + post_h(n, **over) - b["protrusion"] for n, b in BOARDS.items()]
+    if max(faces) - min(faces) >= 0.05:
+        failed.append("A7")
     return failed
 
 

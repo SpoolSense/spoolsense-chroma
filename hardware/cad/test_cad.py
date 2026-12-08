@@ -49,6 +49,34 @@ class ParamsTest(unittest.TestCase):
         self.assertIn("A2", self.p.check_rules(r_beam_spot=7.0))
 
 
+class CartridgeTest(unittest.TestCase):
+    def test_short_posts_break_a6(self):
+        import params
+        self.assertIn("A6", params.check_rules(h_face=4.0))
+
+    def test_post_heights_put_both_sensors_at_h_face(self):
+        import params
+        self.assertAlmostEqual(params.post_h("opt4048"), 3.50, places=2)
+        self.assertAlmostEqual(params.post_h("as7343"), 4.09, places=2)
+
+    def test_board_matrix_puts_sensor_face_at_h_face(self):
+        import params
+        from parts import cartridge
+        for name, face in (("opt4048", (12.70, 8.88, 2.17)), ("as7343", (0.0, 0.0, 2.70))):
+            m = cartridge.board_matrix(name)
+            x, y, z = face
+            out = [m[r * 4] * x + m[r * 4 + 1] * y + m[r * 4 + 2] * z + m[r * 4 + 3] for r in range(3)]
+            self.assertAlmostEqual(out[0], 0.0, places=2)
+            self.assertAlmostEqual(out[1], 0.0, places=2)
+            self.assertAlmostEqual(out[2], params.h_face, places=2)
+
+    def test_build_makes_cartridge_and_cap_bodies(self):
+        from parts import cartridge
+        s = cartridge.build("opt4048")
+        bodies = {c["params"].get("body_name") for c in s.commands} - {None}
+        self.assertEqual(bodies, {"Cartridge", "Cap"})
+
+
 class ScriptTest(unittest.TestCase):
     def test_repeated_feature_name_is_refused(self):
         import scb
