@@ -64,6 +64,14 @@ def _target(record: Measurement) -> tuple[str, int]:
 
 
 def _values(record: Measurement) -> dict:
+    correction = (
+        record.raw_data.get("device_calibration")
+        if isinstance(record.raw_data, dict)
+        else None
+    )
+    source = record.source
+    if isinstance(correction, dict) and isinstance(correction.get("id"), str):
+        source += ";chroma-calibration:" + correction["id"]
     return {
         "chroma_measurement_id": str(record.id),
         "chroma_hex": record.hex,
@@ -71,7 +79,7 @@ def _values(record: Measurement) -> dict:
         "chroma_lab": json.dumps(record.lab) if record.lab is not None else None,
         "chroma_lab_provenance": record.lab_provenance,
         "chroma_measured_at": record.measured_at.isoformat(timespec="microseconds"),
-        "chroma_source": record.source,
+        "chroma_source": source,
         "chroma_sample_count": record.sample_count,
     }
 
