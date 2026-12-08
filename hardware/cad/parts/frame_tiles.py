@@ -51,7 +51,13 @@ def build(s=None):
 
 def fit_script():
     """Frame with backing, tile and key peg seated at station T, 0 degree position."""
-    s = build()
+    s = fit_script_body(scb.Script())
+    s.cmd("inspect.interference", against=["FrameTiles", "Tile"])
+    return s
+
+
+def fit_script_body(s):
+    build(s)
     depth = P.tile_pocket_depth()
     inserts.backing(s, "SeatBacking", "SeatBacking", 0.0)
     s.cmd("solid.move", bodies=["SeatBacking"], translate=[0, 0, -depth])
@@ -61,5 +67,4 @@ def fit_script():
     kx, ky = P.key_peg_xy(-pw / 2, -pw / 2)
     s.cylinder("SeatKeyPeg", body_name="SeatKeyPeg", diameter=P.key_peg_d,
                height=inserts.key_peg_len(), base=[round(kx, 4), round(ky, 4), -depth - 3.0])
-    s.cmd("inspect.interference", against=["FrameTiles", "Tile"])
     return s

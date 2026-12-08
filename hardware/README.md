@@ -5,5 +5,5 @@ A low-cost USB device that measures the color of printed swatch sidewalls
 Python package. Nothing here changes Chroma's code or behaviour.
 
 - Design: [`docs/2026-12-08-swatch-scanner-design.md`](docs/2026-12-08-swatch-scanner-design.md)
-- Fixture CAD (OpenSCAD): `cad/` (in progress)
+- Fixture CAD (SolidCraft): [`cad/`](cad/README.md)
 - Vendor board models: run `cad/vendor/fetch.sh` (files are not committed)

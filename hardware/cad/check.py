@@ -17,6 +17,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import params  # noqa: E402
+import prints  # noqa: E402
 
 CLI = "/Applications/SolidCraft.app/Contents/MacOS/solidcraft-cli"
 BUILD = HERE / "build"
@@ -24,7 +25,7 @@ OUT = HERE / "out"
 TOL = 0.5
 SKIN_LAYERS = ("soldermask", "silkscreen", "paste")
 
-from parts import cartridge, frame_chart, frame_tiles, head, inserts, led_cap, shuttle, tile  # noqa: E402
+from parts import assembly, cartridge, frame_chart, frame_tiles, head, inserts, led_cap, shuttle, tile  # noqa: E402
 
 # name: (generator returning scb.Script, expected bbox size or None, expected volume or None)
 PARTS = {
@@ -48,6 +49,7 @@ for _n in params.BOARDS:
 INTERFERENCE["fit_head_leds"] = head.fit_leds_script
 INTERFERENCE["fit_shuttle_head"] = shuttle.fit_head_script
 INTERFERENCE["fit_tile_frame"] = frame_tiles.fit_script
+INTERFERENCE["fit_assembly"] = assembly.fit_script
 
 
 def run_script(name, script, export=True):
@@ -58,7 +60,7 @@ def run_script(name, script, export=True):
     script.save(path)
     cmd = [CLI, "run", str(path), "--results", "--quiet"]
     if export:
-        cmd += ["--save", str(BUILD / f"{name}.sc"), "--out", str(OUT / f"{name}.3mf")]
+        cmd += ["--save", str(BUILD / f"{name}.sc")]
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     try:
         results = json.loads(p.stdout) if p.stdout.strip() else None
@@ -75,8 +77,15 @@ def results_list(results):
 
 def check_part(name, gen, bbox, volume):
     script = gen()
+    bodies_made = sorted({c["params"].get("body_name") for c in script.commands} - {None})
+    for b in bodies_made:
+        script.cmd("body.print_face", body=b, point=prints.PRINT_FACES[b])
+    script.cmd("body.print_faces", bodies=bodies_made)
+    (OUT / "print").mkdir(parents=True, exist_ok=True)
+    script.cmd("file.export", path=str(OUT / "print" / f"{name}.3mf"), bodies=bodies_made,
+               lay_on_print_faces=True)
     script.cmd("inspect.measure")
-    ok, results, err = run_script(name, script)
+    ok, results, err = run_script(name, script, export=True)
     problems = []
     if not ok:
         return [f"build failed: {err.strip()[-800:]}"]
@@ -84,6 +93,9 @@ def check_part(name, gen, bbox, volume):
     for i, r in enumerate(steps):
         if isinstance(r, dict) and r.get("warning"):
             problems.append(f"step {i} warning: {r['warning']}")
+    faces = next((r for r in steps if isinstance(r, dict) and "all_set" in r), None)
+    if not faces or not faces["all_set"]:
+        problems.append(f"print faces not all set: {faces}")
     m = steps[-1] if steps else {}
     bodies = m.get("bodies", []) if isinstance(m, dict) else []
     if not bodies:

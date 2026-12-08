@@ -136,9 +136,38 @@ class HoldersTest(unittest.TestCase):
                                "BackingWhite", "KeyPeg", "Tile"})
 
 
+def head_half_depth():
+    from parts import head
+    return head.head_d / 2 + 0.2
+
+
 def params_tile_half():
     import params
     return params.tile[1] / 2
+
+
+class PrintTest(unittest.TestCase):
+    def test_every_printed_body_has_a_print_face(self):
+        import check
+        import prints
+        for name, (gen, _, _) in check.PARTS.items():
+            bodies = {c["params"].get("body_name") for c in gen().commands} - {None}
+            missing = bodies - set(prints.PRINT_FACES)
+            self.assertFalse(missing, f"{name}: no print face for {missing}")
+
+    def test_shuttle_prints_on_its_top_so_the_peg_points_up(self):
+        import prints
+        from parts import shuttle
+        self.assertAlmostEqual(prints.PRINT_FACES["Shuttle"][2], shuttle.SLEEVE_H)
+        # the point must be on the sleeve wall, not in its bore
+        self.assertGreater(abs(prints.PRINT_FACES["Shuttle"][1]), head_half_depth())
+        self.assertAlmostEqual(shuttle.ARM_T, shuttle.SLEEVE_H)
+
+    def test_assembly_has_every_part(self):
+        from parts import assembly
+        bodies = {c["params"].get("body_name") for c in assembly.build().commands} - {None}
+        for b in ("Head", "Cartridge", "Cap", "Shuttle", "FrameTiles", "Tile", "StarL", "StarR"):
+            self.assertIn(b, bodies)
 
 
 class ScriptTest(unittest.TestCase):

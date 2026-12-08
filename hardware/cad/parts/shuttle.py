@@ -6,7 +6,8 @@ from parts import head
 
 SLEEVE_H = 12.0
 SLEEVE_WALL = 3.0
-ARM_W, ARM_T = 10.0, 4.0
+ARM_W = 10.0
+ARM_T = SLEEVE_H  # full height, so the shuttle prints on its top with the peg up
 
 
 def build(s=None):
