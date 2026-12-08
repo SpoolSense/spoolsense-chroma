@@ -14,12 +14,16 @@ slot_lo_z = socket_floor_z + P.cart_floor
 slot_x1 = socket_w / 2 + P.wall_s + 2.0   # the cable leaves upwards, 2 mm past the socket wall
 
 
+EBOX_BOTTOM_Z = 13.0   # above the shuttle sleeve and its rear arm (12 tall)
+
+
 def ebox_matrix():
     """Electronics box frame to head frame: turned -90 deg about X, so the box floor
-    lies on the head's back face (+Y), centred at half height."""
+    lies on the head's back face (+Y), its lower edge at EBOX_BOTTOM_Z."""
+    from parts import ebox
     return [1, 0, 0, 0.0,
             0, 0, 1, head_d / 2,
-            0, -1, 0, head_h / 2]
+            0, -1, 0, EBOX_BOTTOM_Z + ebox.OUTER[1] / 2]
 
 
 def ebox_screws_world():

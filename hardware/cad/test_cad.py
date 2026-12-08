@@ -197,6 +197,13 @@ class ReviewFixTest(unittest.TestCase):
         self.assertNotEqual(check.main(["haed"]), 0)
 
 
+class EboxTest(unittest.TestCase):
+    def test_box_on_the_head_clears_the_shuttle_and_fits_the_head(self):
+        from parts import ebox, head, shuttle
+        self.assertGreaterEqual(head.EBOX_BOTTOM_Z, shuttle.SLEEVE_H + 0.5)
+        self.assertLessEqual(head.EBOX_BOTTOM_Z + ebox.OUTER[1], head.head_h)
+
+
 class ScriptTest(unittest.TestCase):
     def test_repeated_feature_name_is_refused(self):
         import scb
