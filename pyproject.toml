@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spoolsense-chroma"
-version = "0.1.0"
+version = "0.99.0"
 description = "Convert multicolor 3MF projects to mixed filaments."
 readme = "README.md"
 requires-python = ">=3.12"

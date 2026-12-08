@@ -1,37 +1,74 @@
 # SpoolSense Chroma
 
-Convert a multicolor 3MF into a project using plain or mixed filaments from up to
-16 physical slots (including nine-slot palettes). Use catalogue colors or your
-own measured colors, regardless of brand.
+SpoolSense Chroma converts multicolor 3MF models into recipes for the filaments
+you have loaded. Run it alongside Klipper on your Raspberry Pi, or in Docker on
+your local computer or home server, then use it through a browser.
 
-Targets: Bambu Studio and OrcaSlicer. Runs as a local application or a
-server-hosted demo. Uploaded models are processed by that server and discarded
-after the response; no model storage or public download links are created.
+**[Start here: Raspberry Pi and Docker setup](docs/start-here.md)**
 
-Status: working color-planning demo with an embedded 3MF viewer, uploads, linked
-original/predicted views, editable one-to-16-filament palettes, recipe search
-and slicer-specific conversion downloads. Selectable, locally cached Open Filament
-Database and filamentcolors.xyz catalogues provide filament colors; SQLite stores
-manual measurements separately.
-The default prediction uses an experimental Yule–Nielsen layer model. It estimates
-sidewall appearance and is not calibrated for your own filaments or printer.
-See [color prediction and validation](docs/color-prediction.md) and
-[release readiness](docs/release-readiness.md) for the remaining print checks.
-See [docs/project-brief.md](docs/project-brief.md) and the GitHub issues/milestones.
+Current version: **0.99.0 prerelease** on `dev`.
+[Changelog](CHANGELOG.md) · [Setup guide](docs/start-here.md)
+
+Compare the original model with its predicted colors, choose filaments from a
+catalogue or measure your own, and download a converted 3MF for OrcaSlicer or
+Bambu Studio. Palettes support 1–16 physical slots. Spoolman, SpoolSense printer
+inventory and TD1S measurements are optional; manual palettes work on their own.
+
+Models are processed on your Chroma host and discarded after the response.
+Chroma does not slice models or send commands to a printer. Open the download in
+your slicer to check the settings, slice and print.
+
+Color prediction is experimental. The default layer model estimates the vertical
+faces of a print, and needs checking with your actual spools and print settings.
+See [color prediction](docs/color-prediction.md) and
+[validation status](docs/release-readiness.md).
 
 ![Chroma workbench showing linked original and estimated model views](docs/images/workbench.png)
 
-## Run the demo
+The workbench above uses the built-in 16-color reference and example filaments.
+
+## Install and run
+
+The application currently lives on the `dev` branch. Start from that branch:
+
+```sh
+git clone --branch dev https://github.com/SpoolSense/spoolsense-chroma.git
+cd spoolsense-chroma
+```
+
+For **Docker on a local computer or server**, install Docker with Compose, then:
+
+```sh
+docker compose up -d --build
+```
+
+Open <http://127.0.0.1:8000> on that machine. The Compose volume keeps catalogues,
+approved measurements and connection settings across container restarts.
+
+For a **Pi running Klipper**, use the dedicated Python environment and systemd
+service in [Start here](docs/start-here.md#raspberry-pi-with-klipper). The service
+limits Chroma to one CPU's worth of time, one conversion job and low scheduling
+priority. Check resource use with the printer idle before running conversions
+during a print. Physical Pi performance is still awaiting validation.
+
+For a native desktop install with [uv](https://docs.astral.sh/uv/):
 
 ```sh
 uv sync --locked --python 3.12
 uv run spoolsense-chroma
 ```
 
+Both deployment paths default to localhost. Follow the guide for SSH access or
+deliberate LAN exposure. Chroma has no login; local-mode settings and integrations
+are shared with anyone who can reach it.
+
+## First conversion
+
 Open <http://127.0.0.1:8000>. The built-in 16-color reference loads automatically.
 Drag either model to orbit both views; scroll to zoom. Upload a `.3mf`, edit the
 physical palette, compare the original with the predicted converted colors, and
-download the recipe plan. The example filament colors are synthetic. Enter
+download the converted 3MF. Replace the synthetic example palette with your
+actual filaments in physical slot order before printing. Enter
 measured Lab values in the filament editor to use your own measurements.
 Editing the hex value clears existing Lab measurements so the newly entered
 color is used. The editor identifies the active source of the prediction.
@@ -151,27 +188,51 @@ metadata and does not change the mixing prediction.
 In local mode, open **Spoolman**, enter your server URL and any required bearer
 token, then choose **Save settings**. Open a palette slot and choose **Choose from
 Spoolman** to search your physical spools. You can use a spool's color or measure
-that spool with a TD1S. Spoolman access is read-only. Approved readings are saved
-to Chroma's local ledger.
+that spool with a TD1S. Approval first saves the reading to Chroma's local ledger.
+To send it to Spoolman, open **Integrations → Approved Spoolman measurements**,
+review the target spool and explicitly save. Missing custom fields require your
+consent. Chroma writes measurements on that spool without replacing its catalogue
+color or editing the shared filament record.
 [Spoolman setup and measurement workflow](docs/inventory.md)
 
-## TD1S scanner
+**Integrations** also configures Klipper slot inventory through SpoolSense
+middleware, Bambu tray inventory through Home Assistant, and an optional desk
+RFID reader. Inline TD1S capture requires a mapped, verified loaded spool.
+Desk capture can use a manual spool selection or a separate reader that is not
+assigned a printer action. [Connections and workflows](docs/integration-plan.md)
 
-The Hardware dialog links the maker's calibration instructions. After capture,
-**Reference check** shows repeatability and optional differences against known
-HEX/TD values, with a JSON report download. These checks do not establish device
-accuracy or adjust measurements. [Calibration and reference guide](docs/td1s-calibration.md)
+## TD1S scanner
 
 Install the optional USB dependencies with `uv sync --locked --extra scanner`
 and start `uv run --extra scanner spoolsense-chroma`. Use **Hardware** to discover
 and select a device, then **Measure filament** from a palette editor. Review the
 capture and explicitly save it before applying its color. Scanned hex-derived
 Lab stays labeled as an estimate; TD is metadata, not a new mixing model.
+Connect the TD1S to the Chroma host. Docker needs optional dependencies and USB
+passthrough; see [scanner setup](docs/scanner.md#docker-scanner-setup).
+
+![Filament capture review with explicitly labeled simulated readings](docs/images/filament-measurement.png)
+
+This screenshot uses the simulator. Physical TD1S discovery and repeated captures
+have been exercised on macOS. That establishes basic communication, not absolute
+color accuracy or compatibility with every host. The remaining hardware checks
+are listed in the [scanner guide](docs/scanner.md#hardware-acceptance-checklist).
+
+After capture, **Reference check** reports repeatability and differences against
+known hex/TD values. It does not adjust readings. **Hardware → Device calibration**
+builds an optional software correction from independently known reference samples
+and separate validation samples. Profiles stay on the Chroma host; corrected
+measurements retain the original readings and applied profile. Device firmware
+calibration still uses the manufacturer's tools. Catalogue colors and photograph
+pixels are not calibration references.
+[Calibration and reference guide](docs/td1s-calibration.md)
+
+![Chroma software correction setup using a simulated device](docs/images/device-calibration.png)
 
 No device yet? Run `spoolsense-chroma scanner capture --simulate`, or start the
 server with `CHROMA_SCANNER_SIMULATED=1` for the browser workflow. Simulated
-readings are labeled and kept separate from real spool measurements. Physical
-TD1S compatibility remains unverified. Public mode disables host scanner access.
+readings are labeled and kept separate from real spool measurements.
+Public mode disables host scanner access.
 See [setup and hardware test checklist](docs/scanner.md).
 
 ## Conversion targets
@@ -213,7 +274,10 @@ color groups and supported Bambu filament paint. Large previews are simplified
 while target areas use full geometry. Unsupported features produce explicit
 warnings. See [preview support and limits](docs/3mf-preview.md).
 
-## Public hosting
+## Optional public hosting
+
+Self-hosted local use is the primary setup. A public instance can offer model
+uploads and conversion without exposing the host's measurement and inventory tools.
 
 ```sh
 CHROMA_PUBLIC=1 uv run spoolsense-chroma --host 0.0.0.0 --port 8000
@@ -244,15 +308,17 @@ concurrency, see [Raspberry Pi setup](docs/raspberry-pi.md). See also
 Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 
 ```sh
-uv sync --locked --python 3.12
-uv run ruff check .
-uv run pytest
+uv sync --locked --python 3.12 --extra scanner --extra rfid
+uv run --no-sync ruff check .
+uv run --no-sync pytest
 ```
 
 The GitHub Actions workflow runs lint and tests on Python 3.12.
-The optional [browser smoke test](tests/browser/workbench.cjs) checks palette
+Browser suites currently run separately from CI. The [workbench test](tests/browser/workbench.cjs) checks palette
 editing, downloads, swatch selection and a narrow viewport; its header gives
-the invocation and browser prerequisites.
+the invocation and browser prerequisites. The [device correction test](tests/browser/device-calibration.cjs)
+uses an isolated database and simulated scanner to exercise profile creation,
+approval and retention of original readings.
 
 ## Python API
 

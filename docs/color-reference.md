@@ -78,7 +78,8 @@ to identify samples without relying on red/green distinctions.
 For quantitative calibration, separately print known single-filament controls
 and fixed-ratio blends, measure their sidewall Lab values, and reserve samples
 for validation. The universal reference alone does not fit a calibration model.
-No physical print of this reference revision has yet been verified.
+Initial Bambu reference prints have been reviewed visually. Controlled sidewall
+measurements and validation across printers and spools remain outstanding.
 
 ## Reproducibility
 

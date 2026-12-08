@@ -3,6 +3,8 @@
 Run Chroma as a native systemd service on a Pi that also runs Klipper. Use
 Docker Compose on a separate Linux host, including a dedicated Pi. Connect
 the TD1S to the host running Chroma.
+For a guided first installation and conversion, see [Start here](start-here.md).
+The application currently lives on `dev`; use that branch for these instructions.
 
 ## Native service on the printer Pi
 
@@ -17,7 +19,7 @@ account and source checkout. These paths match the supplied unit.
 sudo useradd --system --user-group --create-home \
   --home-dir /var/lib/spoolsense-chroma --shell /usr/sbin/nologin spoolsense-chroma
 sudo install -d -o spoolsense-chroma -g spoolsense-chroma /opt/spoolsense-chroma
-sudo -u spoolsense-chroma -H git clone https://github.com/SpoolSense/spoolsense-chroma.git /opt/spoolsense-chroma
+sudo -u spoolsense-chroma -H git clone --branch dev https://github.com/SpoolSense/spoolsense-chroma.git /opt/spoolsense-chroma
 cd /opt/spoolsense-chroma
 sudo install -D -m 0755 "$(command -v uv)" /opt/spoolsense-chroma/.local/bin/uv
 sudo -u spoolsense-chroma -H .local/bin/uv sync --locked --python 3.12 --managed-python --no-dev
@@ -118,7 +120,7 @@ configure `FORWARDED_ALLOW_IPS` for the proxy peer Chroma sees inside the
 container. [HTTPS proxy setup](deployment.md#https-reverse-proxy)
 Apply settings with `docker compose up -d`.
 
-Public visitors can select and search either downloaded catalogue. Populate both with `docker compose exec web spoolsense-chroma sync --source ofd` and `docker compose exec web spoolsense-chroma sync --source filamentcolors`. For daily refreshes, schedule both commands with `exec -T` from the checkout in an account that can run Docker, such as from host cron or a systemd timer. Both database files live in the same persistent volume.
+Public visitors can select and search either downloaded catalogue. Populate both with `docker compose exec web spoolsense-chroma sync --source ofd` and `docker compose exec web spoolsense-chroma sync --source filamentcolors`. Schedule both cache checks hourly with `exec -T`; their daily freshness limit bounds downloads. Run them from the checkout in an account that can run Docker, such as from host cron or a systemd timer. Both database files live in the same persistent volume.
 
 ## Enable Bambu Studio project export
 

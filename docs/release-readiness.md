@@ -5,6 +5,10 @@ The first release should be described as an experimental color-planning and
 printer compatibility. Remaining work is prioritized below; feature ideas do
 not all block a beta.
 
+Primary deployment is a native service beside Klipper on a Raspberry Pi, or
+Docker on a local computer or server. [Start here](start-here.md) covers both.
+The repository is public; the application is on `dev`, with no release on `main` yet.
+
 ## Implemented for the beta
 
 - Original/estimated 3MF previews, uploads, one-to-16 physical slots, two
@@ -31,6 +35,10 @@ not all block a beta.
 - Recipe CLI with table/JSON output using the same planner as the web workbench.
 - Optional Spoolman connection, inventory search and selection, typed
   optical-field reads and local measurement association with verified spool IDs.
+- Reviewed direct Spoolman spool-field saves, Klipper and Home Assistant inventory,
+  desk RFID identity and verified-slot inline capture.
+- Optional host-side device correction profiles with independent validation,
+  explicit selection and retention of original device readings.
 
 ## Required before claiming validated print results
 
@@ -47,7 +55,27 @@ not all block a beta.
 3. Exercise a representative model on physical Raspberry Pi hardware and
    observe latency and peak memory. ARM64 Linux VM checks are not Pi timings.
 
-## Candidate checks
+## Current hardware evidence
+
+Basic TD1S USB discovery and repeated captures have been exercised on macOS.
+Two Sky Blue captures returned TD 3.3 mm and nearby hex colors; an unstable
+fluorescent sample was rejected. No known-reference correction accuracy has been
+established. Initial Bambu reference prints have been reviewed visually; controlled
+sidewall measurements, portable Orca slicing and physical Pi checks remain open.
+
+## Recorded software checks
+
+The dated entries below describe what ran at that time. Their test counts and
+hardware limitations are historical, not the current feature inventory.
+
+Checks for host-side device correction on December 8, 2026:
+
+- Locked scanner dependency sync and Ruff passed; 624 Python tests passed.
+- Simulated browser checks covered reference capture, profile preview/save,
+  explicit selection, corrected approval, raw-reading retention and reload.
+- Fresh documentation screenshots used an isolated database and simulated scanner.
+  They contain no personal device identifiers or inventory settings.
+
 
 Checks after printed calibration, advisor and shared-filament planning on
 December 6, 2026:
@@ -165,8 +193,7 @@ Earlier checks on December 6, before these reference/capacity changes:
   exception; that was fixed before the successful build.
 
 The earlier reference/export commit passed remote CI. No new slicer GUI
-validation, physical print or physical-Pi benchmark was performed for these changes. There is no
-repository `AGENTS.md` or `CLAUDE.md`; the supplied standing instructions applied.
+validation, physical print or physical-Pi benchmark was performed for those changes.
 
 ## Public deployment and publication
 
@@ -177,7 +204,8 @@ is containment, not a promise that every allowed geometry fits within it.
 
 Review and commit the candidate on a work branch; run CI, then explicitly
 authorize pushing/merging, creating a tag and changing repository visibility.
-This work does not publish a package, image or website, or make GitHub public.
+The GitHub repository is already public. Updating `dev` does not publish a
+package, container image, release tag or hosted website.
 Ship the matching source and license notices with distributions.
 
 ## Follow-up features
@@ -205,10 +233,26 @@ redistribution rights remain unknown; original fixtures cover format regression.
 
 The code now covers #19 test swatch export and #22 mapping/material warnings.
 #21 per-row recipe overrides are implemented and tested. #25's original two-extra-slot limit
-was superseded by the user's 16-slot capacity request; printer-derived capacity
-is still part of future printer integration. #29 has licensing/docs prepared,
-but repository publication has not been performed.
+was superseded by 16-slot palette support. Printer inventory now preserves
+physical positions; unsupported or unresolved layouts require manual configuration. #29 is closed: licensing, publication and baseline documentation are complete.
+Release packaging and final validation remain separate work.
 
 Following the user's request to close completed, tested issues, #5, #6, #7, #8,
 #9, #11, #13, #19, #22 and #31 were closed against the existing implementation and passing CI.
 Hardware-dependent issues remain open until their physical checks are recorded.
+
+HueForge filament-library import is planned in [#53](https://github.com/SpoolSense/spoolsense-chroma/issues/53).
+Review follow-ups #40–47 and integration follow-ups #51 remain open. These include
+conversion edge cases, calibration/provenance handling, catalogue scheduling,
+browser CI and Spoolman concurrent-write behavior. Do not describe the beta as
+free of known issues.
+
+Issue cleanup on December 8, 2026: #1 and #3 were closed as superseded by the
+original conversion fixtures; #2 was closed because the Bambu format research is
+documented; #29 was closed because licensing, documentation and repository
+publication are complete. #20, #24 and #30 now name their remaining validation
+work explicitly. No 1.0.0 release is implied by these closures.
+
+The device-correction review fixes passed 626 Python tests, Ruff and the updated
+simulated browser workflow. Coverage includes oversized Unicode profiles, total
+provenance size and discarding a failed correction to capture without a profile.

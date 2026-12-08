@@ -132,7 +132,7 @@ records are unchanged. Chroma sends no printer or tag command.
 | `chroma_lab` | text | JSON array of Lab coordinates |
 | `chroma_lab_provenance` | text | `measured` or `derived` |
 | `chroma_measured_at` | datetime | UTC capture time |
-| `chroma_source` | text | Measurement source |
+| `chroma_source` | text | Measurement source; corrected readings append `;chroma-calibration:<profile-id>` |
 | `chroma_sample_count` | integer | Accepted samples |
 
 Each extra value is a JSON-encoded string; the Lab text contains an encoded

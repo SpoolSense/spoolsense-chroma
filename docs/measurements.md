@@ -12,6 +12,17 @@ Opening an older database upgrades its schema to version 2 in one transaction,
 preserving catalogue data and existing manual overrides. Catalogue refreshes
 never modify measurement records. Public catalogue endpoints do not expose them.
 
+When a Chroma device correction is selected, the approved record retains the
+original aggregate in `raw_data.device_reported`, the applied profile in
+`raw_data.device_calibration`, and the original samples. Saved correction profiles
+live separately in `<database filename>.device-calibration.sqlite3`. Back up that
+sidecar too; exporting the measurement ledger is not a backup of every saved
+profile. [Device correction](td1s-calibration.md)
+
+HueForge library export import is planned in
+[issue #53](https://github.com/SpoolSense/spoolsense-chroma/issues/53). The JSON
+import below accepts Chroma measurement bundles, not arbitrary HueForge exports.
+
 ## Import, export and select
 
 Importing is an explicit local approval action. Review the file before import.

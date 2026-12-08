@@ -1,4 +1,8 @@
-# Running the demo as a service
+# Running Chroma as a service
+
+For the first installation, follow [Start here](start-here.md). It covers a
+printer Pi and Docker on a local computer or server. This guide covers access,
+catalogue maintenance and optional public hosting.
 
 Use the native systemd service on the printer Pi or Docker Compose on a
 separate host. Both bind to localhost by default. Chroma has no login. Any
@@ -57,7 +61,7 @@ expanded geometry; the 25 MiB upload limit is not a per-job memory budget. Set a
 timeout appropriate for the host, and run the application
 under a supervisor with a memory limit and process restart policy. Avoid adding
 workers without budgeting for two simultaneous geometry jobs per worker. This
-demo uses a bounded in-process thread pool rather than an isolated job queue.
+application uses a bounded in-process thread pool rather than an isolated job queue.
 
 The frontend assets are included in the Python package. There are no external
 JavaScript, font, analytics or model-rendering services. The catalogue credit
@@ -67,12 +71,14 @@ refreshes contact the provider from the server, while searches use SQLite.
 ## Catalogue maintenance
 
 Run `spoolsense-chroma sync --source ofd` and
-`spoolsense-chroma sync --source filamentcolors` once after installation and schedule them daily as the
-same user that owns the database. A host cron entry can use absolute paths:
+`spoolsense-chroma sync --source filamentcolors` once after installation. Schedule hourly cache checks as the user that owns
+the database; the 24-hour freshness limit still bounds actual downloads. A task
+run exactly once daily can miss its refresh if the previous fetch finished
+slightly later. A host cron entry can use absolute paths:
 
 ```cron
-0 4 * * * /path/to/project/.venv/bin/spoolsense-chroma sync --source ofd --db /path/to/data/colors.sqlite3 >> /path/to/catalogue-sync.log 2>&1
-15 4 * * * /path/to/project/.venv/bin/spoolsense-chroma sync --source filamentcolors --db /path/to/data/colors.sqlite3 >> /path/to/catalogue-sync.log 2>&1
+0 * * * * /path/to/project/.venv/bin/spoolsense-chroma sync --source ofd --db /path/to/data/colors.sqlite3 >> /path/to/catalogue-sync.log 2>&1
+15 * * * * /path/to/project/.venv/bin/spoolsense-chroma sync --source filamentcolors --db /path/to/data/colors.sqlite3 >> /path/to/catalogue-sync.log 2>&1
 ```
 
 The regular command respects the 24-hour cache and failure cooldown. Failed
@@ -88,7 +94,7 @@ with a one-CPU quota. The supplied Compose configuration defaults to one compute
 job, two concurrent uploads and a two-CPU quota. The environment limits apply
 per process. [Resource controls and verification](raspberry-pi.md)
 
-For conversion downloads, provision the official Bambu Studio 2.9.2.62
+For Bambu conversion downloads, provision the official Bambu Studio 2.9.2.62
 `resources/profiles/BBL` directory as a read-only asset and set
 `CHROMA_BAMBU_PROFILES` to its location. Preserve the complete directory hierarchy
 because printer, process and filament presets inherit other profiles. The app

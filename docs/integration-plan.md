@@ -5,7 +5,8 @@ checking the scanner and middleware dev branches. All five decisions are
 accepted. Chroma now implements the private connection controls, direct RFID
 identity, inline/desk capture, reviewed Spoolman writes and deployment profiles.
 Klipper requires middleware's versioned companion endpoint; older middleware is
-reported unavailable. Physical printer, TD1S, RFID and Pi acceptance remains open.
+reported unavailable. Basic TD1S captures have been exercised on macOS; full
+printer, scanner, RFID and Pi acceptance remains outstanding.
 See [setup](scanner.md) and [Spoolman save schema](inventory.md).
 
 ## Decision 1 Printer and slot inventory
@@ -386,7 +387,8 @@ Keep Compose bound to the host loopback interface by default:
 `CHROMA_ALLOWED_HOSTS=localhost,127.0.0.1,[::1]`. To expose it deliberately to the
 LAN, set `CHROMA_BIND` and include the chosen host name/IP in
 `CHROMA_ALLOWED_HOSTS`. Keep application data and private connection settings in
-persistent storage. HTTPS proxy trust remains tracked separately in #39.
+persistent storage. HTTPS proxy trust handling is implemented; see
+[deployment instructions](deployment.md#https-reverse-proxy).
 
 ### Access control for both deployments
 
@@ -399,10 +401,10 @@ choice. Allowed-host checks do not authenticate users. Public mode disables
 host integrations and is not a substitute for authentication. Keep secrets and
 real device identifiers out of tracked examples.
 
-The systemd unit, printer-Pi profile, scanner-enabled Docker build and commented
-USB examples are implementation work in
-[#37](https://github.com/SpoolSense/spoolsense-chroma/issues/37). Existing
-instructions remain subject to their stated limitations until that work lands.
+The systemd unit, printer-Pi resource profile, optional scanner build and USB
+examples are implemented. Physical Pi and USB deployment acceptance remains in
+[#37](https://github.com/SpoolSense/spoolsense-chroma/issues/37). Follow
+[Start here](start-here.md) for installation.
 
 ## Accepted decision summary
 
