@@ -1,11 +1,64 @@
 # TD1S calibration and reference checks
 
-Use HueForge or the AJAX TD1 Interface Tool to calibrate the connected device.
+Use **Hardware → Device calibration** to build a software correction stored on
+the Chroma host. Use HueForge or the AJAX TD1 Interface Tool for calibration
+stored on the connected device itself.
 Use Chroma's **Reference check** to record what that device reads from a particular
 piece of filament. To check the color of a printed recipe, measure its printed
 sidewall under known conditions. Each answers a different question.
 
-## Calibrate the device
+## Calibrate in Chroma
+
+1. Open **Hardware → Device calibration**, choose the device, and record its
+   firmware, hardware calibration state, reference source and measurement conditions.
+2. Capture at least three distinct color fit samples spanning dark to light in
+   every RGB channel, or two fit samples for TD alone. Enter independently known
+   reference values for those same physical samples. Photograph pixels and
+   catalogue swatches do not establish a calibrated reference.
+3. Reserve at least one separate sample for **Validation**, not fitting. Prefer
+   several varied colors and TDs. Validation values must be within the fitted
+   ranges and must not duplicate a fit observation.
+4. Choose **Preview correction** and inspect the before/after errors. Saving is
+   blocked if mean validation error increases for either enabled property.
+   Passing this check does not establish accuracy beyond the tested references.
+5. Choose **Save reviewed profile**. Export a copy with **Download profile**.
+6. In **Measure filament**, select the saved Chroma device calibration and confirm
+   that the device setup still matches. Review the original and corrected readings
+   before approving a measurement. Selecting **None** captures device-reported values.
+
+Profiles persist in `<catalogue database>.device-calibration.sqlite3` beside the
+host's database. Back up this sidecar with the database. Profiles have immutable
+content IDs; saving the same profile twice does not create another version.
+The JSON export includes the references, coefficients and validation results.
+There is no profile-import UI yet. A correction is never automatically selected.
+
+The first method fits independent gain/offset corrections in linear-light sRGB
+and an optional independent TD gain/offset. It does not fit cross-channel effects,
+spectra or printer behavior. Color differences use hex-derived D65/2° Lab, not
+directly measured Lab. TD is left untouched unless TD correction was selected.
+Color gain/offset fitting is bounded to avoid output clipping within the reference
+range. Readings outside any fitted range cannot be saved using that profile;
+capture again without it or build a wider reference set.
+
+Every approved corrected measurement retains device-reported samples, the
+uncorrected aggregate, and the complete applied profile in `raw_data`.
+Repeatability still describes the original device samples. Reference checks also
+use those original readings. No corrected value is fed back through the correction.
+The device may already apply its own firmware calibration; “device-reported” means
+unmodified by Chroma, not unprocessed sensor output.
+
+Profiles are bound to the discovered device identity and simulation mode. With the
+current TD1S driver that identity includes the serial port, so moving ports can
+require a new profile. Firmware or hardware calibration changes are not detected
+automatically: build a new profile after either changes. Reference captures do not
+save spool measurements or contact printers. Public sites cannot access this page's
+scanner APIs. Simulated profiles are only software fixtures, not physical calibration.
+
+The correction layer is independent of the scanner driver. Future hardware can
+provide readings through the driver interface and add a new versioned correction
+method if it exposes richer measurements. This does not implement a new device driver.
+
+## Calibrate the device firmware
 
 Connect the TD1S with a USB data cable and give the vendor tool exclusive access
 to it. Close Chroma's active capture before starting. Look up the device's firmware

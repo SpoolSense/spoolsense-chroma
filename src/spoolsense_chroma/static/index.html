@@ -11,6 +11,7 @@
   <script src="/static/integrations.js" defer></script>
   <script src="/static/reader.js" defer></script>
   <script src="/static/inline.js" defer></script>
+  <script src="/static/device-calibration.js" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -359,14 +360,40 @@
       <label for="hardware-device">TD1S scanner</label>
       <select id="hardware-device" class="scanner-device" aria-describedby="hardware-status" disabled></select>
       <p id="hardware-status" class="form-help" role="status"></p>
+      <button type="button" id="device-calibration-open" class="button secondary">Device calibration</button>
       <details class="scanner-calibration-guide">
         <summary>TD1S calibration and reference checks</summary>
-        <p>Use the maker's current instructions to calibrate the device in HueForge or the AJAX standalone tool. Close that program before capturing in Chroma.</p>
+        <p>Device calibration in Chroma builds a software correction from known reference samples. It preserves the device's reported values and does not change its firmware. Hardware calibration in HueForge or the AJAX tool is separate; rebuild Chroma profiles after changing it.</p>
         <p><a href="https://ajax-3d.com/td1-td1s-color-calibration-guide/" target="_blank" rel="noopener noreferrer">AJAX calibration guide</a> · <a href="https://ajax-3d.com/resources/" target="_blank" rel="noopener noreferrer">AJAX tools and resources</a></p>
         <p>To check readings, edit a filament slot, choose Measure filament, capture a sample, then open Reference check. Compare numbers against a reference for that physical sample. Catalogue colors and TD values may differ from your spool.</p>
-        <p>A repeatable reading does not prove accuracy. Chroma's reference check reports differences and exports the readings; device calibration and printed-color calibration are separate steps.</p>
+        <p>A repeatable reading does not prove accuracy. Chroma's reference check reports differences without correcting readings. Software device calibration and printed-color calibration are separate steps.</p>
       </details>
       <div class="dialog-actions"><button type="button" id="hardware-refresh" class="button secondary">Refresh devices</button></div>
+    </div>
+  </dialog>
+  <dialog id="device-calibration-dialog" aria-labelledby="device-calibration-heading">
+    <div class="dialog-head"><h2 id="device-calibration-heading">Device calibration</h2><button type="button" id="device-calibration-close" class="button secondary" aria-label="Close device calibration">×</button></div>
+    <div class="dialog-body">
+      <p>Build a Chroma software correction using independently known references for the same physical samples. Catalogue swatches and colors sampled from photographs are not calibrated references. This does not change the device.</p>
+      <p>Use at least three fit samples spanning dark to light in every RGB channel (two for TD only), plus a separate validation sample. Use varied colors to check color accuracy. Validation must fall within the fitted range. A saved profile is selected explicitly when measuring a filament.</p>
+      <form id="device-calibration-form">
+        <fieldset id="device-calibration-fields">
+          <label>Device <select id="device-calibration-device" required></select></label>
+          <label>Profile name <input id="device-calibration-name" maxlength="256" required></label>
+          <label>Device setup (firmware and hardware calibration state) <input id="device-calibration-setup" maxlength="256" required></label>
+          <label>Reference source and measurement conditions <input id="device-calibration-source" maxlength="256" required></label>
+          <label class="checkbox"><input type="checkbox" id="device-calibration-color" checked> Correct color</label>
+          <label class="checkbox"><input type="checkbox" id="device-calibration-td"> Correct transmission distance</label>
+          <div id="device-calibration-samples"></div>
+          <button type="button" id="device-calibration-add" class="button secondary">Add reference sample</button>
+          <button type="submit" class="button secondary">Preview correction</button>
+        </fieldset>
+      </form>
+      <p id="device-calibration-status" role="status"></p>
+      <div id="device-calibration-results"></div>
+      <button type="button" id="device-calibration-save" class="button primary" disabled>Save reviewed profile</button>
+      <label>Saved device profiles <select id="device-calibration-saved"><option value="">Select a profile to export</option></select></label>
+      <button type="button" id="device-calibration-export" class="button secondary" disabled>Download profile</button>
     </div>
   </dialog>
   <dialog id="scanner-dialog" aria-labelledby="scanner-heading">
@@ -387,6 +414,9 @@
           <button type="button" id="scanner-refresh" class="button secondary">Refresh devices</button>
         </div>
         <p id="scanner-status" class="form-help" role="status"></p>
+        <label>Chroma device calibration <select id="scanner-calibration"><option value="">None: use device-reported readings</option></select></label>
+        <p id="scanner-calibration-setup" class="form-help"></p>
+        <label class="checkbox" id="scanner-calibration-confirm-row" hidden><input type="checkbox" id="scanner-calibration-confirm"> Device firmware, hardware calibration and measurement setup still match this profile</label>
         <div id="scanner-progress" class="scanner-progress" hidden>
           <label for="scanner-samples">Samples collected</label>
           <progress id="scanner-samples"></progress>
@@ -401,6 +431,7 @@
             <dt>Transmission distance</dt><dd id="scanner-td"></dd>
             <dt>CIELAB (derived from hex)</dt><dd id="scanner-lab"></dd>
             <dt>Source</dt><dd id="scanner-source"></dd>
+            <dt>Chroma correction</dt><dd id="scanner-correction"></dd>
             <dt>Spool identity</dt><dd id="scanner-scope"></dd>
             <dt>Sample count</dt><dd id="scanner-review-samples"></dd>
           </dl>

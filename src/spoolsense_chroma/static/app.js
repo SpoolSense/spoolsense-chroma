@@ -1508,6 +1508,7 @@ async function discoverScanners(prefix) {
       delete refresh.dataset.loading;
       refresh.disabled = false;
       if (prefix === "scanner") renderScanner(scannerSession);
+      document.dispatchEvent(new Event("scanner-devices-updated"));
     }
   }
 }
@@ -1565,6 +1566,8 @@ function renderScanner(session) {
   const busy = Boolean(session.pending);
   renderReferenceCheck(session, result, busy);
   const captureActive = busy || running || Boolean(result);
+  byId("scanner-calibration").disabled = captureActive;
+  byId("scanner-calibration-confirm").disabled = captureActive;
   const spool = capture?.inventory_spool ?? (session.inline ? null : session.inventory);
   byId("scanner-local-spool").hidden = Boolean(spool) || session.inline;
   byId("scanner-inline").checked = Boolean(session.inline);
@@ -1600,11 +1603,17 @@ function renderScanner(session) {
     byId("scanner-td").textContent = Number.isFinite(result.td_mm) ? `${result.td_mm} mm` : "Unavailable";
     byId("scanner-lab").textContent = result.lab?.map((value) => value.toFixed(2)).join(", ") ?? "Unavailable";
     byId("scanner-source").textContent = capture.simulated ? "Simulated TD1S reading" : "TD1S raw filament";
+    const correction = result.raw_data?.device_calibration;
+    const original = result.raw_data?.device_reported;
+    const calibrationError = result.raw_data?.calibration_error;
+    byId("scanner-correction").textContent = calibrationError ? `Correction unavailable: ${calibrationError}` : correction
+      ? `${correction.input.name}: device reported ${original.hex}, ${original.td_mm} mm; corrected values shown above. Device repeatability is unchanged.`
+      : "None. Values reported by the device; its firmware may already apply hardware calibration.";
     byId("scanner-scope").textContent = capture.scope_id;
     byId("scanner-review-samples").textContent = result.sample_count;
-    byId("scanner-review-help").textContent = canSave
+    byId("scanner-review-help").textContent = calibrationError || (canSave
       ? "Saving records this reading in Chroma's local measurement ledger and loads the color into the editor. Select Use filament there to update the palette."
-      : "This reading was unstable. Reposition the filament and rescan.";
+      : "This reading was unstable. Reposition the filament and rescan.");
   }
   const pendingMessages = { starting: "Starting capture…", cancelling: "Cancelling capture…", saving: "Saving measurement…" };
   const status = byId("scanner-capture-status");
@@ -1777,7 +1786,12 @@ scannerForm.addEventListener("submit", async (event) => {
       inventory_spool_id: session.inventory.spool_id,
       inventory_scope_id: session.inventory.spool_scope_id,
     } : { scope_id: `local:${session.spoolLabel}` };
-    const snapshot = await postJSON("/api/scanner/captures", { device_id: scannerDevice.value, ...identity });
+    const calibrationId = byId("scanner-calibration").value;
+    if (calibrationId && !byId("scanner-calibration-confirm").checked) throw new Error("Confirm the device setup before using this calibration.");
+    const snapshot = await postJSON("/api/scanner/captures", {
+      device_id: scannerDevice.value, ...identity,
+      ...(calibrationId ? { calibration_id: calibrationId, calibration_confirmed: true } : {}),
+    });
     const capture = { token: snapshot.token, snapshot };
     if (!scannerSessionIsCurrent(session)) {
       cancelDetachedScanner(capture);

@@ -250,3 +250,10 @@ fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 12px 0; pa
 .integration-connection input:not([type="checkbox"]), .integration-connection select,
 .integration-connection textarea, #rfid-settings-form input:not([type="checkbox"]) { width: 100%; }
 .integration-connection textarea { min-height: 6em; font: inherit; }
+#device-calibration-dialog { width: min(760px, calc(100vw - 32px)); }
+#device-calibration-dialog label { display: block; margin-top: 10px; }
+#device-calibration-dialog select, #scanner-calibration { display: block; width: 100%; margin-top: 4px; padding: 7px 9px; min-height: 35px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); font: inherit; }
+#device-calibration-dialog fieldset { min-width: 0; }
+#device-calibration-dialog p { margin-bottom: 12px; }
+#device-calibration-dialog button { margin-top: 8px; }
+#device-calibration-results { overflow-x: auto; }

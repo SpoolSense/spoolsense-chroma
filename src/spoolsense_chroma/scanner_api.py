@@ -1,6 +1,7 @@
 """Private capture and explicit approval endpoints for a host-owned scanner."""
 
 import secrets
+import sqlite3
 from pathlib import Path
 from threading import Lock
 from time import monotonic
@@ -18,6 +19,12 @@ from pydantic import (
 
 from .calibration import ReferenceInput, reference_check
 from .colors import hex_to_lab
+from .device_calibration import (
+    DeviceCalibrationInput,
+    DeviceCalibrationStore,
+    apply_profile,
+    build_profile,
+)
 from .inline_settings import InlineSettings, InlineSettingsError, InlineSettingsStore
 from .measurements import Measurement, MeasurementBundle, MeasurementStore
 from .printer_api import InlineAssignmentChanged
@@ -32,6 +39,8 @@ class CaptureInput(BaseModel):
     inventory_spool_id: int | None = Field(default=None, ge=1, strict=True)
     inventory_scope_id: str | None = Field(default=None, min_length=3, max_length=230)
     inline: StrictBool = False
+    calibration_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    calibration_confirmed: StrictBool = False
 
     @model_validator(mode="after")
     def one_identity(self):
@@ -86,6 +95,7 @@ def scanner_router(
     lock = Lock()
     captures = {}
     mapping_store = InlineSettingsStore(db_path)
+    calibration_store = DeviceCalibrationStore(db_path.resolve())
     retention_seconds = 600
     max_captures = 16
 
@@ -107,6 +117,10 @@ def scanner_router(
             raise HTTPException(503, str(exc)) from exc
         except InlineSettingsError as exc:
             raise HTTPException(503, str(exc)) from exc
+        except (sqlite3.Error, OSError) as exc:
+            raise HTTPException(
+                503, "Could not access device calibration storage"
+            ) from exc
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
@@ -136,12 +150,49 @@ def scanner_router(
         if context.get("inline_binding"):
             state["inline_binding"] = context["inline_binding"]
         if state.get("result"):
+            if profile := context.get("calibration"):
+                try:
+                    state["result"] = apply_profile(state["result"], profile)
+                except ValueError as exc:
+                    state["result"] = {
+                        **state["result"],
+                        "stability": "unknown",
+                        "raw_data": {
+                            **state["result"]["raw_data"],
+                            "calibration_error": str(exc),
+                        },
+                    }
+                    state["message"] = str(exc)
             state["result"] = {
                 **state["result"],
                 "lab": hex_to_lab(state["result"]["hex"]),
                 "lab_provenance": "derived",
             }
         return state
+
+    @router.get("/calibrations")
+    def calibrations():
+        enabled()
+        return call(calibration_store.list)
+
+    def candidate(body):
+        devices = call(enabled().discover)
+        device = next((d for d in devices if d["id"] == body.device_id), None)
+        if device is None:
+            raise HTTPException(
+                409, "Connect the profile's device before building a calibration"
+            )
+        return call(build_profile, body, simulated=device["simulated"])
+
+    @router.post("/calibrations/preview")
+    def preview_calibration(body: DeviceCalibrationInput):
+        return candidate(body)
+
+    @router.post("/calibrations")
+    def save_calibration(body: DeviceCalibrationInput):
+        profile = candidate(body)
+        call(calibration_store.save, profile)
+        return profile
 
     @router.get("/settings")
     def settings():
@@ -227,6 +278,20 @@ def scanner_router(
                     409, "Inventory changed. Select the spool again before measuring."
                 )
         with lock:
+            calibration = None
+            if body.calibration_id is not None:
+                if not body.calibration_confirmed:
+                    raise HTTPException(
+                        409, "Confirm the device setup before using its calibration"
+                    )
+                calibration = call(calibration_store.get, body.calibration_id)
+                if (
+                    calibration is None
+                    or calibration["input"]["device_id"] != body.device_id
+                ):
+                    raise HTTPException(
+                        409, "Choose a saved calibration for this device"
+                    )
             binding = None
             inline_binding = None
             if body.inline:
@@ -254,6 +319,7 @@ def scanner_router(
                 "inline_binding": inline_binding,
                 "spool_scope_id": spool["spool_scope_id"] if spool else None,
                 "inventory_spool": spool,
+                "calibration": calibration,
             }
             while len(captures) > max_captures:
                 captures.pop(next(iter(captures)))
@@ -291,7 +357,11 @@ def scanner_router(
                 raise HTTPException(
                     409, "Complete a fresh capture before checking a reference"
                 )
-            report = call(reference_check, state["result"], **body.model_dump())
+            # Reference checks always use the device output, never a host correction.
+            raw_result = call(
+                enabled().capture_status, capture_id, owner=context["owner"]
+            )["result"]
+            report = call(reference_check, raw_result, **body.model_dump())
             return {**report, "capture_id": capture_id, "scope_id": context["scope_id"]}
 
     @router.post("/captures/{capture_id}/save")
@@ -305,6 +375,8 @@ def scanner_router(
                 return context["approved"]
             state = snapshot(capture_id, context)
             result = state.get("result")
+            if result and result.get("raw_data", {}).get("calibration_error"):
+                raise HTTPException(409, result["raw_data"]["calibration_error"])
             if (
                 state["state"] != "complete"
                 or not result
