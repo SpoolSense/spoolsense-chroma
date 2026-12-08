@@ -16,7 +16,7 @@ LEDGE_H = 3.0                        # QT Py sits on ledges, clear of its unders
 QTPY = dict(w=17.78, l=20.70, t=1.57, usb_c=(8.89, 17.72), usb_z=(0.57, 4.77), usb_tip_y=21.67)
 DRV = dict(w=30.0, d=20.0, t=1.6, post_h=4.0)
 LIP_FIT = 0.1
-SCREWS = [(-6.3, -5.0), (-6.3, 5.0)]   # M3 to the head, in the gap between QT Py and driver board
+SCREWS = [(-6.3, -4.0), (-6.3, 4.0)]   # M3 to the head, in the gap between QT Py and driver board
 LID_SCREWS = [(-6.3, -10.3), (-6.3, 10.3)]   # M2.5 lid screws, bosses merged into the side walls
 WIRE_HOLE_L_AT = (-(INNER[0] / 2 + WALL / 2), 8.0, 13.0)   # left LED wires, beside the USB hole
 
@@ -100,12 +100,14 @@ def build(p, s=None):
     s.cylinder(f"{p}WireHoleL", diameter=4.5, height=WALL + 2, base=[wx + WALL / 2 + 1, wy, wz],
                axis=[-1, 0, 0], operation="cut", targets=[box])
     # lid screw bosses (M2.5 self-tapping), merged into the side walls
+    import params as P
     boss_top = oz - 1.85
+    ins = P.INSERTS["M2.5"]
     for i, (bx, by) in enumerate(LID_SCREWS, 1):
-        s.cylinder(f"{p}LidBoss{i}", diameter=5.0, height=boss_top - FLOOR + 0.5, base=[bx, by, FLOOR - 0.5],
+        s.cylinder(f"{p}LidBoss{i}", diameter=6.0, height=boss_top - FLOOR + 0.5, base=[bx, by, FLOOR - 0.5],
                    operation="join", targets=[box])
-        s.cylinder(f"{p}LidPilot{i}", diameter=2.1, height=8.0, base=[bx, by, boss_top - 7.5],
-                   operation="cut", targets=[box])
+        s.cylinder(f"{p}LidInsert{i}", diameter=ins["hole"], height=ins["depth"] + 0.5,
+                   base=[bx, by, boss_top - ins["depth"]], operation="cut", targets=[box])
     # right cable exit (sensor cable + right LED wires) in the +X wall, with zip-tie holes in the floor
     s.box(f"{p}CableExit", length=WALL + 2, width=10.0, height=6.0, center=[ox / 2 - WALL / 2, 0, FLOOR + 3.0],
           operation="cut", targets=[box])

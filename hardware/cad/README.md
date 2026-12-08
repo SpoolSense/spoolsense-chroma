@@ -55,22 +55,27 @@ no supports. The print files are already laid on the right face.
 | Inserts | `inserts.3mf` | flat | backings and key peg |
 | Tile | `tile.3mf` | its −Y edge | standing up, so the measuring face is a sidewall |
 
-## Screws and parts
+## Screws, inserts and parts
 
-All screws are pan-head self-tapping screws for plastic (they cut their own
-thread in the printed pilot hole). An M2/M2.5/M3 assortment box covers them all.
+Heat-set inserts (brass, pressed in with a soldering iron) go where a screw is
+taken out often or goes into the head. Everywhere else, self-tapping screws cut
+their own thread in the printed pilot hole.
 
-| Qty | Screw | Holds |
+| Qty | Part | Holds |
 |---|---|---|
-| 4 | M3 × 10 | electronics box to the head (2), wire clips (2) |
-| 2 | M3 × 8 | cartridge cap to the head top |
-| 4 | M3 × 6 | AS7343 board in its cartridge |
-| 4 | M2.5 × 6 | OPT4048 board in its cartridge |
-| 2 | M2.5 × 8 | electronics box lid |
-| 4 | M2 × 5 | LED driver board in the box |
+| 4 | M3 heat-set insert (hole Ø4.0, 5.7 long) | head top (cartridge cap, 2), head back (box, 2) |
+| 2 | M2.5 heat-set insert (hole Ø3.6, 4 long) | box lid posts |
+| 2 | M3 × 6 machine screw | cartridge cap → head inserts |
+| 2 | M3 × 8 machine screw | box → head inserts |
+| 2 | M2.5 × 8 machine screw | box lid → inserts |
+| 2 | M3 × 10 self-tapping | wire clips |
+| 4 | M2.5 × 6 self-tapping | OPT4048 board in its cartridge |
+| 4 | M3 × 6 self-tapping | AS7343 board in its cartridge |
+| 4 | M2 × 5 self-tapping | LED driver board in the box |
 
-`python3 -c "import hardware; print(hardware.bom())"` (run in `hardware/cad`)
-prints this list from the model.
+Insert hole sizes are typical (Ruthex); check the pack you buy and change
+`INSERTS` in `params.py` if it differs. `python3 -c "import hardware; print(hardware.bom())"`
+(run in `hardware/cad`) prints this list from the model.
 
 Other parts:
 - 1–2 small zip ties: cables at the box's cable exit

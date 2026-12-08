@@ -228,17 +228,27 @@ class HardwareTest(unittest.TestCase):
         names = {c["params"].get("name") for c in cartridge.build("opt4048").commands}
         self.assertTrue({"CapScrewHole1", "CapScrewHole2", "CapCableNotch"} <= names)
         names = {c["params"].get("name") for c in head.build().commands}
-        self.assertTrue({"CapPilot1", "CapPilot2"} <= names)
+        self.assertTrue({"CapInsert1", "CapInsert2"} <= names)
 
     def test_hardware_list_counts(self):
         import hardware
-        counts = hardware.bom()
-        self.assertEqual(counts["M3 x 10 pan head, self-tapping for plastic"], 4)
-        self.assertEqual(counts["M3 x 8 pan head, self-tapping for plastic"], 2)
-        self.assertEqual(counts["M2.5 x 8 pan head, self-tapping for plastic"], 2)
-        self.assertEqual(counts["M2.5 x 6 pan head, self-tapping for plastic"], 4)
-        self.assertEqual(counts["M3 x 6 pan head, self-tapping for plastic"], 4)
-        self.assertEqual(counts["M2 x 5 pan head, self-tapping for plastic"], 4)
+        c = hardware.bom()
+        self.assertEqual(c["M3 x 10 pan head, self-tapping for plastic"], 2)      # clips
+        self.assertEqual(c["M3 x 8 pan head machine screw"], 2)                   # box to head
+        self.assertEqual(c["M3 x 6 pan head machine screw"], 2)                   # cartridge cap
+        self.assertEqual(c["M2.5 x 8 pan head machine screw"], 2)                 # box lid
+        self.assertEqual(c["M2.5 x 6 pan head, self-tapping for plastic"], 4)     # OPT4048
+        self.assertEqual(c["M3 x 6 pan head, self-tapping for plastic"], 4)       # AS7343
+        self.assertEqual(c["M2 x 5 pan head, self-tapping for plastic"], 4)       # driver board
+        self.assertEqual(c["M3 heat-set insert"], 4)
+        self.assertEqual(c["M2.5 heat-set insert"], 2)
+
+    def test_insert_holes_in_head_and_box(self):
+        from parts import ebox, head
+        names = {c["params"].get("name") for c in head.build().commands}
+        self.assertTrue({"CapInsert1", "CapInsert2", "EboxInsert1", "EboxInsert2"} <= names)
+        names = {c["params"].get("name") for c in ebox.build("E").commands}
+        self.assertTrue({"ELidInsert1", "ELidInsert2"} <= names)
 
 
 class ScriptTest(unittest.TestCase):

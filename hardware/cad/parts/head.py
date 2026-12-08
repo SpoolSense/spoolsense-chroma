@@ -100,9 +100,10 @@ def build(s=None):
           center=[(x0 + slot_x1) / 2, 0, slot_lo_z + (head_h - slot_lo_z + 1) / 2],
           operation="cut", targets=["Head"])
     # cartridge cap: two M3 pilots in the head top
+    ins = P.INSERTS["M3"]
     for i, (sx, sy) in enumerate(P.cap_screws, 1):
-        s.cylinder(f"CapPilot{i}", diameter=2.5, height=8.5, base=[sx, sy, head_h - 8.0],
-                   operation="cut", targets=["Head"])
+        s.cylinder(f"CapInsert{i}", diameter=ins["hole"], height=ins["depth"] + 0.5,
+                   base=[sx, sy, head_h - ins["depth"]], operation="cut", targets=["Head"])
     # wire clips on both sides: one M3 pilot each
     from parts import clips
     cy, cz = clips.screw_yz()
@@ -111,8 +112,8 @@ def build(s=None):
                    axis=[-sx, 0, 0], operation="cut", targets=["Head"])
     # electronics box on the back (+Y): two M3 pilot holes
     for i, (wx, wz) in enumerate(ebox_screws_world(), 1):
-        s.cylinder(f"EboxPilot{i}", diameter=2.5, height=9.0, base=[wx, head_d / 2 + 0.5, wz],
-                   axis=[0, -1, 0], operation="cut", targets=["Head"])
+        s.cylinder(f"EboxInsert{i}", diameter=ins["hole"], height=ins["depth"] + 0.5,
+                   base=[wx, head_d / 2 + 0.5, wz], axis=[0, -1, 0], operation="cut", targets=["Head"])
     return s
 
 

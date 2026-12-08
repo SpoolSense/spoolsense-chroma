@@ -73,6 +73,10 @@ slot_w = 8.0               # cable slot width
 cap_t, lip_w, lip_d = 1.6, 1.2, 1.5
 cap_size = (50.0, 36.0)    # cap covers the socket and screws to the head top
 cap_screws = [(-23.0, 0.0), (23.0, 0.0)]   # M3, clear of the cable slot and LED bores
+
+# Heat-set inserts (typical Ruthex sizes; check the pack you buy). hole = printed hole
+INSERTS = {"M3": dict(hole=4.0, length=5.7, depth=6.5),
+           "M2.5": dict(hole=3.6, length=4.0, depth=5.0)}
 key_chamfer = 3.0
 
 # LED: Nichia NVSW519A, R9080 rank (Ra >= 90, R9 >= 80), sm503 = 5000 K (Shane's choice)
