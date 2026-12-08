@@ -1,0 +1,114 @@
+"""All fixture dimensions (mm) and the optical rules they must meet.
+
+Sample plane is z = 0, the view axis is the z axis, the LED axes lie in the
+XZ plane at 45 degrees. Values marked MEASURE are estimates: measure the real
+part before printing the part that uses it.
+"""
+import math
+
+C45 = math.cos(math.radians(45))
+
+DEFAULTS = dict(
+    # optics
+    D_view=8.0,          # viewed spot on the sample (spec)
+    H_sensor=42.0,       # sensor face height above the sample
+    z_stop=14.0,         # field-stop height; the LED beams pass under it
+    sensor_active=1.5,   # active sensor width, conservative for both sensors
+    r_view_bottom=5.0,   # view void radius at the sample
+    r_view_top=2.6,      # view void radius just under the stop
+    L_led=32.0,          # LED emitting face to sample centre, along the 45 deg axis
+    r_beam_led=2.5,      # beam void radius at the LED
+    r_beam_spot=5.5,     # beam void radius at the sample, perpendicular to the axis
+    star_d=20.0,         # LED star board diameter        MEASURE
+    star_t=1.6,          # LED star board thickness       MEASURE
+    # fits and cartridges
+    fit=0.2,             # clearance per side for sliding fits
+    cart_w=29.2,         # cartridge outer width (square)
+    cart_h=12.0,         # cartridge outer height
+    cart_floor=2.0,      # cartridge floor thickness
+    h_face=4.9,          # sensor face above the cartridge floor bottom (both variants)
+)
+
+globals().update(DEFAULTS)
+
+# Shuttle and frames
+peg = 5.0                  # square locating peg, side
+peg_len = 4.0
+peg_offset = (0.0, -70.0)  # peg position relative to the view axis
+tile = (25.0, 25.0, 3.0)
+tile_cut = 4.0             # corner cut on the tile
+backing_t = 1.0
+tile_proud = 0.2           # tile top stands this far above the frame top
+ptfe_d = 20.0              # MEASURE
+ptfe_t = 2.0               # MEASURE
+chart_card = (57.2, 82.6, 1.0)  # ColorChecker Classic Mini card   MEASURE
+patch_pitch = 13.0              # MEASURE
+chart_rows, chart_cols = 4, 6
+
+# Sensor boards (from vendor/README.md; the fit checks use the real STEP models)
+BOARDS = {
+    "opt4048": dict(pcb=(25.40, 17.78), pcb_t=1.57, protrusion=0.60, hole_d=2.5,
+                    hole_inset=2.54, tallest_under=2.96, pilot_d=2.1,
+                    step="adafruit-opt4048.step"),
+    "as7343": dict(pcb=(25.40, 25.40), pcb_t=1.51, protrusion=1.19, hole_d=3.1,
+                   hole_inset=2.54, tallest_under=3.04, pilot_d=2.5,
+                   step="sparkfun-as7343.step"),
+}
+
+
+def derive(**over):
+    """Derived values for the defaults, or for the defaults with overrides."""
+    v = dict(DEFAULTS, **over)
+    H, zs, sa = v["H_sensor"], v["z_stop"], v["sensor_active"]
+    v["D_stop"] = (v["D_view"] - sa * zs / (H - zs)) * (H - zs) / H
+    v["D_view_core"] = v["D_stop"] * H / (H - zs) + sa * zs / (H - zs)
+    v["lit_x"] = 2 * v["r_beam_spot"] / C45
+    return v
+
+
+def _beam_r(v, s):
+    return v["r_beam_spot"] + (v["r_beam_led"] - v["r_beam_spot"]) * s / v["L_led"]
+
+
+def check_rules(**over):
+    """Names of the rules that fail (empty list: all pass)."""
+    v = derive(**over)
+    failed = []
+    # A1: the stop aperture gives the wanted view spot
+    if abs(v["D_view_core"] - v["D_view"]) >= 0.05:
+        failed.append("A1")
+    # A2: lit spot along the LED axis is 14-16 mm
+    if not 14.0 <= v["lit_x"] <= 16.0:
+        failed.append("A2")
+    # A3: at the stop height, the beam void is at least 2 mm from the view void
+    zs = v["z_stop"]
+    s = zs / C45
+    x_inner = zs - _beam_r(v, s) / C45
+    if x_inner - v["r_view_top"] < 2.0:
+        failed.append("A3")
+    # A4: specular reflection (45 deg, plus beam spread) cannot reach the sensor
+    accept = math.degrees(math.atan((v["D_stop"] + v["sensor_active"]) / 2 / (v["H_sensor"] - zs)))
+    spread = math.degrees(math.atan((v["r_beam_spot"] - v["r_beam_led"]) / v["L_led"]))
+    if accept >= 45.0 - spread:
+        failed.append("A4")
+    # A5: the LED pocket stays at least 2 mm outside the widest part of the view void
+    r_pocket = v["star_d"] / 2 + v["fit"]
+    if (v["L_led"] - r_pocket) * C45 < v["r_view_bottom"] + 2.0:
+        failed.append("A5")
+    return failed
+
+
+_d = derive()
+D_stop = _d["D_stop"]
+D_view_core = _d["D_view_core"]
+lit_x = _d["lit_x"]
+
+
+def beam_r(s):
+    """Beam void radius at distance s from the sample centre, along the LED axis."""
+    return _beam_r(DEFAULTS, s)
+
+
+def led_axis(side):
+    """Unit vector from the sample centre to the LED; side is -1 or +1."""
+    return (side * C45, 0, C45)

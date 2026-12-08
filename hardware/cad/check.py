@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Build every fixture part headless and check it.
+
+  python3 hardware/cad/check.py            all parts and fit checks
+  python3 hardware/cad/check.py head ...   only the named entries
+
+A part passes when its script builds with no feature warning, every body is
+closed, and the bounding box matches. A fit check passes when
+inspect.interference against the real vendor STEP boards finds nothing.
+"""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import params  # noqa: E402
+
+CLI = "/Applications/SolidCraft.app/Contents/MacOS/solidcraft-cli"
+BUILD = HERE / "build"
+OUT = HERE / "out"
+TOL = 0.5
+
+# name: (generator returning scb.Script, expected bbox size or None, expected volume or None)
+PARTS = {}
+# name: (generator returning scb.Script that ends with inspect.interference)
+INTERFERENCE = {}
+
+
+def run_script(name, script, export=True):
+    """Save the script, run it headless, return (ok, results, stderr)."""
+    BUILD.mkdir(exist_ok=True)
+    OUT.mkdir(exist_ok=True)
+    path = BUILD / f"{name}.json"
+    script.save(path)
+    cmd = [CLI, "run", str(path), "--results", "--quiet"]
+    if export:
+        cmd += ["--save", str(BUILD / f"{name}.sc"), "--out", str(OUT / f"{name}.3mf")]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    try:
+        results = json.loads(p.stdout) if p.stdout.strip() else None
+    except json.JSONDecodeError:
+        results = None
+    return p.returncode == 0, results, p.stderr
+
+
+def results_list(results):
+    if isinstance(results, dict):
+        return results.get("results", [])
+    return results or []
+
+
+def check_part(name, gen, bbox, volume):
+    script = gen()
+    script.cmd("inspect.measure")
+    ok, results, err = run_script(name, script)
+    problems = []
+    if not ok:
+        return [f"build failed: {err.strip()[-800:]}"]
+    steps = results_list(results)
+    for i, r in enumerate(steps):
+        if isinstance(r, dict) and r.get("warning"):
+            problems.append(f"step {i} warning: {r['warning']}")
+    m = steps[-1] if steps else {}
+    bodies = m.get("bodies", []) if isinstance(m, dict) else []
+    if not bodies:
+        problems.append("no bodies measured")
+    for b in bodies:
+        if b.get("closed") is False:
+            problems.append(f"body {b.get('name')} is not closed")
+    if bbox is not None and bodies:
+        lo = [min(b["bbox"]["min"][k] for b in bodies) for k in range(3)]
+        hi = [max(b["bbox"]["max"][k] for b in bodies) for k in range(3)]
+        size = [hi[k] - lo[k] for k in range(3)]
+        for k, axis in enumerate("xyz"):
+            if bbox[k] is not None and abs(size[k] - bbox[k]) > TOL:
+                problems.append(f"bbox {axis} {size[k]:.2f}, expected {bbox[k]:.2f}")
+    if volume is not None and bodies:
+        v = sum(b.get("volume_mm3", 0) for b in bodies)
+        if abs(v - volume) > max(1.0, volume * 0.002):
+            problems.append(f"volume {v:.1f}, expected {volume:.1f}")
+    return problems
+
+
+def check_fit(name, gen):
+    ok, results, err = run_script(name, gen(), export=False)
+    if not ok:
+        return [f"build failed: {err.strip()[-800:]}"]
+    r = results_list(results)[-1]
+    problems = []
+    for x in r.get("interferences", []):
+        problems.append(f"{x['a']} hits {x['b']}: {x['volume_mm3']:.3f} mm3 at {[round(c, 2) for c in x['center']]}")
+    for x in r.get("unchecked", []):
+        problems.append(f"not checked: {x}")
+    if r.get("checked", 0) == 0:
+        problems.append("nothing was checked")
+    return problems
+
+
+def main(names):
+    failed = 0
+    rules = params.check_rules()
+    print(f"rules: D_stop={params.D_stop:.2f} lit_x={params.lit_x:.2f}")
+    for rule in rules:
+        print(f"FAIL rule {rule}")
+        failed += 1
+    for name, (gen, bbox, volume) in PARTS.items():
+        if names and name not in names:
+            continue
+        problems = check_part(name, gen, bbox, volume)
+        print(("FAIL " if problems else "ok   ") + f"part {name}")
+        for p in problems:
+            print(f"     {p}")
+        failed += bool(problems)
+    for name, gen in INTERFERENCE.items():
+        if names and name not in names:
+            continue
+        problems = check_fit(name, gen)
+        print(("FAIL " if problems else "ok   ") + f"fit  {name}")
+        for p in problems:
+            print(f"     {p}")
+        failed += bool(problems)
+    print("PASS" if not failed else f"{failed} FAILED")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
