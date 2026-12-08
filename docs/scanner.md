@@ -1,9 +1,11 @@
-# TD1S setup and first-device test
+# TD1S setup and measurement
 
 Chroma includes an optional, host-owned BIQU TD1S reader, a simulated device,
 and local capture/approval controls. The simulator and serial replay paths are
-tested. Physical TD1S compatibility, USB hotplug on each operating system, and
-DIY TD-1 compatibility have **not** been verified. No firmware changes are made.
+tested. Physical discovery and repeated captures have also been exercised on
+macOS. USB hotplug across platforms, Raspberry Pi operation, DIY TD-1
+compatibility and absolute measurement accuracy remain unverified.
+No firmware changes are made. [Install Chroma](start-here.md)
 
 For device calibration, follow the [TD1S calibration and reference-check guide](td1s-calibration.md).
 The Hardware dialog links the maker's current tools and instructions. After a
@@ -47,7 +49,7 @@ and remove the environment setting before testing real hardware (`unset
 CHROMA_SCANNER_SIMULATED` in a POSIX shell, or `Remove-Item
 Env:CHROMA_SCANNER_SIMULATED` in PowerShell).
 
-## When the TD1S arrives
+## Connect a TD1S
 
 Use a native host installation for the first test, with a data-capable USB cable.
 Connect the TD1S to the machine running Chroma, not necessarily the machine whose
@@ -192,7 +194,7 @@ inline TD1S to the intended physical slot again before capturing a reading.
 | Setup | Available now |
 | --- | --- |
 | Chroma alone | Manual/catalogue palette, conversion, measurement ledger, scanner simulation. |
-| Chroma + TD1S | Local capture, review, explicit ledger save and editor update; physical verification pending. |
+| Chroma + TD1S | Local capture, review, explicit ledger save and editor update; basic macOS captures exercised, broader hardware acceptance outstanding. |
 | Chroma + Spoolman | Search and select physical spools. Save TD1S readings under the selected spool identity in the local ledger. Remote saves require a separate review in Integrations. |
 | Chroma + SpoolSense middleware | Versioned Klipper slot inventory, one connection per printer; requires the companion API. |
 | Chroma + SpoolSense RFID scanner | Direct tag identity via MQTT, or HTTP polling without a broker. |
@@ -252,9 +254,19 @@ unique serial numbers or private inventory identifiers:
    then apply it to a palette and convert the reference model.
 8. Repeat on physical Raspberry Pi hardware and check permissions and resource use.
 
-These checks remain open in #30. RFID identification, remote inventory updates
-and full-stack acceptance remain open in #33–37. Automated serial fixtures are
-synthetic and do not replace device tests.
+Basic macOS discovery and repeated captures were exercised with a physical TD1S
+on December 8, 2026. Two Sky Blue captures returned TD 3.3 mm with nearby colors
+`#5AC3FF` and `#5BC4FF`; a fluorescent sample was rejected as unstable. These
+observations check communication and repeatability, not calibrated accuracy.
+The complete checklist remains tracked in #30. The integration implementation
+issues #32–35 are closed; deployment acceptance remains in #37 and device
+calibration checks in #38. Automated serial fixtures do not replace device tests.
+
+**Hardware → Device calibration** provides an optional host-side correction.
+It requires independently known references, separate validation samples and an
+explicit profile selection for each measurement. Original readings remain in
+the approved record. This does not calibrate the firmware; see the
+[correction workflow](td1s-calibration.md).
 
 To include MQTT support in Docker, set `CHROMA_INSTALL_RFID=1` when building,
 independently of `CHROMA_INSTALL_SCANNER=1`. Both default off. HTTP RFID status

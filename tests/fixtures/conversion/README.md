@@ -11,3 +11,10 @@ The JSON files record the expected exports for the fixed recipes in
 profile data used in that test is synthetic. See the
 [conversion fixture guide](../../../docs/conversion-fixtures.md) for the expected
 slot assignments and checks.
+
+From the repository root, run `uv run pytest -q tests/test_conversion_goldens.py`.
+The tests cover Bambu project settings and Orca published metadata, geometry,
+paint remapping and removal of cached toolpaths. They need no installed slicer.
+Review format changes before replacing expected JSON values; these fixtures do
+not establish successful slicing or printed-color accuracy. For a printable
+reference, use [the color test](../../../examples/color-test/README.md).

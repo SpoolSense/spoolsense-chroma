@@ -10,11 +10,19 @@ The towers form a 4 × 4 grid on one 80 × 80 × 1.2 mm white base, with raised
 black numbers. Each tower is 6 mm high; overall height is 7.2 mm.
 The legacy `chroma-cmykw-test-rack.3mf` filename contains the same updated model.
 
-Upload the model to Chroma and convert it with your actual physical palette.
+The workbench loads this reference automatically. **Load color test** returns to
+it after an upload; **Download reference 3MF** downloads the unconverted model.
+For installation, follow [Start here](../../docs/start-here.md).
+
+Convert the model with your actual physical palette in slot order.
 Inspect the upright faces after printing; the top surface alone does not show
 the alternating sublayers. This custom screening model is not a certified color
-standard and has not yet been physically validated. See
+standard. Initial Bambu prints have been reviewed visually; controlled sidewall
+measurements and validation across printers and spools remain outstanding. See
 [design rationale and use](../../docs/color-reference.md).
 
-Regenerate the source archive and keys with
-`.venv/bin/python tools/generate_reference.py`.
+From the repository root, regenerate the source archive and keys with
+`uv run python tools/generate_reference.py`. The source colors, geometry and keys
+come from `src/spoolsense_chroma/reference.py`; keep them together when updating.
+**Download test swatches** is a separate workflow that exports already converted
+recipes and their exact color key. Do not convert those swatches a second time.

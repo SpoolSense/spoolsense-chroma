@@ -1,0 +1,204 @@
+# Start here
+
+Chroma runs on your own machine and opens in a browser. It converts a multicolor
+3MF into filament recipes, then downloads a new 3MF for your slicer. It does not
+control your printer. Spoolman, SpoolSense and a TD1S are optional.
+
+Choose a setup:
+
+| Where Chroma will run | Use |
+| --- | --- |
+| Raspberry Pi alongside Klipper or a similar printer stack | [Native service](#raspberry-pi-with-klipper), with a separate Python environment and resource limits |
+| Local computer, home server or dedicated Pi | [Docker Compose](#docker-on-a-local-computer-or-server), with persistent storage |
+
+The application is currently on `dev`. These instructions deliberately check out
+that branch; `main` does not yet contain the application. This is a development
+build. Color predictions still need checking against printed samples.
+
+## Raspberry Pi with Klipper
+
+Use a 64-bit Linux installation and a free port 8000. These commands target
+Raspberry Pi OS with systemd. Run `uname -m`: a 64-bit ARM system reports
+`aarch64`. Install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/)
+before continuing; `git --version` and `uv --version` should both work.
+
+Chroma needs Python 3.12 or newer. `uv` installs a separate managed Python 3.12,
+so Bookworm's system Python 3.11 can stay as it is. Do not use Klipper's or
+middleware's virtual environment.
+
+### Install the service
+
+These commands are for a new installation. They create a dedicated service
+account, source directory and Python environment:
+
+```sh
+sudo useradd --system --user-group --create-home \
+  --home-dir /var/lib/spoolsense-chroma --shell /usr/sbin/nologin spoolsense-chroma
+sudo install -d -o spoolsense-chroma -g spoolsense-chroma /opt/spoolsense-chroma
+sudo -u spoolsense-chroma -H git clone --branch dev \
+  https://github.com/SpoolSense/spoolsense-chroma.git /opt/spoolsense-chroma
+cd /opt/spoolsense-chroma
+sudo install -D -m 0755 "$(command -v uv)" /opt/spoolsense-chroma/.local/bin/uv
+sudo -u spoolsense-chroma -H .local/bin/uv sync \
+  --locked --python 3.12 --managed-python --no-dev
+sudo install -m 0644 deploy/spoolsense-chroma.service /etc/systemd/system/spoolsense-chroma.service
+sudo systemd-analyze verify /etc/systemd/system/spoolsense-chroma.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now spoolsense-chroma.service
+systemctl status spoolsense-chroma.service
+curl -fsS http://127.0.0.1:8000/ >/dev/null
+```
+
+The service should show `active (running)` and the final command should exit
+successfully. If it fails, inspect `sudo journalctl -u spoolsense-chroma.service -n 50`.
+Check for a port conflict with `sudo ss -ltnp`.
+
+The supplied service sets `Nice=10`, `CPUQuota=100%`, one compute job, one upload
+at a time, and one BLAS/OpenMP thread. The quota permits one logical CPU's worth
+of time across Chroma's threads. It does not reserve a dedicated core or guarantee
+Klipper timing. Try conversions with the printer idle first. Physical Pi load
+testing remains outstanding. [Resource checks](raspberry-pi.md#native-service-on-the-printer-pi)
+
+### Open it from your computer
+
+The service listens only on the Pi's localhost address by default. On your
+computer, open an SSH tunnel, replacing the example user and host:
+
+```sh
+ssh -N -L 8000:127.0.0.1:8000 pi-user@chroma.example.com
+```
+
+Leave that terminal open and visit <http://127.0.0.1:8000> on your computer.
+If local port 8000 is occupied, use `-L 8001:127.0.0.1:8000` and open port 8001.
+
+For direct access on a trusted LAN instead, run
+`sudo systemctl edit spoolsense-chroma.service` on the Pi and add:
+
+```ini
+[Service]
+ExecStart=
+ExecStart=/opt/spoolsense-chroma/.venv/bin/spoolsense-chroma --host 0.0.0.0 --port 8000
+Environment=CHROMA_ALLOWED_HOSTS=localhost,127.0.0.1,chroma.example.com
+```
+
+Replace `chroma.example.com` with the Pi's actual name or IP, then run:
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl restart spoolsense-chroma.service
+```
+
+Open `http://chroma.example.com:8000` using the same name you configured. Chroma
+has no login. Anyone who can reach this instance can use its shared settings and
+integrations, including approved measurement saves. Keep it on a trusted network.
+
+## Docker on a local computer or server
+
+Install Git and Docker with Compose. Linux hosts can use Docker Engine;
+macOS and Windows can use Docker Desktop. Verify `docker compose version` works.
+No Python installation is needed on the host.
+
+```sh
+git clone --branch dev https://github.com/SpoolSense/spoolsense-chroma.git
+cd spoolsense-chroma
+docker compose up -d --build
+docker compose ps
+```
+
+Open <http://127.0.0.1:8000> on the Docker host. If the page does not open, inspect
+`docker compose logs --tail 50 web` and check that port 8000 is free. For a remote
+host, use the SSH tunnel above or enable LAN access explicitly.
+
+For a different local port, put `CHROMA_PORT=8001` in a local `.env` file next to
+`compose.yaml`, run `docker compose up -d`, and open <http://127.0.0.1:8001>.
+
+For LAN access, add the following to `.env`, replacing the example host:
+
+```dotenv
+CHROMA_BIND=0.0.0.0
+CHROMA_ALLOWED_HOSTS=localhost,127.0.0.1,chroma.example.com
+```
+
+Apply it with `docker compose up -d` and open `http://chroma.example.com:8000`.
+The same no-login limitation applies. Do not expose local mode to the internet.
+[Public hosting](deployment.md) uses a separate restricted mode.
+
+The named `catalogue` volume stores catalogues, measurements, correction profiles
+and connection settings. `docker compose down` preserves it; `docker compose down -v`
+deletes it. Keep private `.env` files and device mappings out of Git.
+
+### Optional TD1S in Docker
+
+On a Linux Docker host, set `CHROMA_INSTALL_SCANNER=1` in `.env`, identify the TD1S
+device node, and enable the `devices` and `group_add` examples in `compose.yaml`
+using that node and its numeric group. Rebuild with `docker compose up -d --build`.
+[USB setup and permissions](scanner.md#docker-scanner-setup)
+
+Docker Desktop runs Linux inside a VM; the Linux device mapping alone does not
+provide macOS or Windows USB access. For a TD1S on those systems, use a
+[native installation](../README.md#install-and-run) with the scanner extra,
+or connect it to a Linux Chroma host.
+
+## Your first conversion
+
+1. The page opens with a numbered 16-color reference. Set the physical palette to
+   the filaments actually loaded, in the same slot order as your printer. Remove
+   unused example slots. The starting palette is synthetic.
+2. Edit a slot and select a catalogue. Choose **Download catalogue**, then search
+   by name, brand or material. You can also enter a hex color or measured Lab.
+   Do not treat catalogue hex values as measurements of your own spool.
+3. Compare the original and converted previews. Drag either view to rotate both.
+   Numbers and recipe percentages identify colors without relying on red/green
+   distinctions. The conversion predicts sidewall appearance.
+4. Choose your slicer and **Download converted 3MF**. OrcaSlicer needs no profile
+   bundle on the server. Bambu export needs the stock BBL profiles described below.
+5. Open the file in the supported slicer, check your printer, physical slot
+   mapping, nozzle, layer height and bed placement, then slice. Check a small
+   print before converting a large model. Judge the vertical faces, not just tops.
+
+For **OrcaSlicer 2.5.3**, apply the published color settings to your own printer
+and process. The file carries no printer preset. [Orca instructions](orca-export.md)
+
+For **Bambu Studio 2.9.2.62**, the current export targets P3C with 0.4 mm nozzles
+and the 0.20 mm Standard process. Supply its `resources/profiles/BBL` bundle on
+the Chroma host. For Docker, copy it to `profiles/BBL`, set
+`CHROMA_PROFILE_SOURCE=./profiles/BBL` in `.env`, and recreate the service with
+`docker compose up -d`. Native hosts use `CHROMA_BAMBU_PROFILES` or macOS app
+detection. [Bambu profiles and limits](bambu-3mf-format.md)
+
+## Add measurements and inventory when needed
+
+- **TD1S on the Pi:** install the `scanner` extra in the service environment and
+  grant its service user serial access, then restart. The commands and device
+  checks are in [Pi setup](raspberry-pi.md#native-service-on-the-printer-pi).
+  Use **Hardware**, then **Measure filament** from a palette slot. Review and
+  save the capture explicitly. [Measurement workflow](scanner.md)
+- **Spoolman:** open **Spoolman**, enter the URL reachable from the Chroma host,
+  test the connection and save. A container's `localhost` refers to that container,
+  not another service. Use the appropriate LAN or container-network address.
+  Select a spool before measuring it. Approval saves locally; sending it to
+  Spoolman requires a second review under **Integrations**. [Setup](inventory.md)
+- **Printer slots and RFID:** **Integrations** connects Klipper inventory through
+  SpoolSense middleware and Bambu trays through Home Assistant. Desk RFID uses a
+  separate reader; inline measurement requires a verified loaded spool.
+  MQTT needs the `rfid` extra, or `CHROMA_INSTALL_RFID=1` for Docker.
+  [Integration plan](integration-plan.md)
+- **Calibration:** device firmware calibration, Chroma software correction and
+  measured printed recipes are different steps. Start with device-reported
+  readings unless you have known references for a correction profile.
+  [Device correction](td1s-calibration.md) · [Printed recipes](print-calibration.md)
+
+## Keep your data
+
+The Pi service stores data in `/var/lib/spoolsense-chroma`; Docker uses `/data`
+inside the `catalogue` volume. Back up the whole data directory with Chroma stopped
+for a consistent copy, including SQLite sidecars and private settings files.
+Keep those backups private because connection settings can contain credentials.
+The browser palette and exported print-calibration JSON need their own copies.
+Uploaded models are discarded after processing; keep the originals and downloads.
+
+For later updates, back up first and keep any installed extras. In the source
+checkout, use `git pull --ff-only origin dev`. On the Pi, run it as the service
+account, stop the service before `uv sync`, and restart afterward. For Docker,
+run `docker compose up -d --build` after updating. A Git conflict should be reviewed
+before continuing; do not reset away local settings or work.
