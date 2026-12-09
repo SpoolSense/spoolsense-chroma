@@ -19,8 +19,14 @@ build. Color predictions still need checking against printed samples.
 
 Use 64-bit Raspberry Pi OS or Debian with systemd and a free port, normally
 8000. Run `uname -m`: a 64-bit ARM system reports `aarch64`. Install Git first;
-`git --version` should work. The installer sets up everything else, including a
-separate uv-managed Python 3.12 for Chroma. It does not change the system
+`git --version` should work. The installer also needs curl, sudo, iproute2
+(for `ss`) and the systemd tools (`systemctl`, `systemd-analyze`), which
+`sudo apt install git curl sudo iproute2` covers along with Git; Debian and
+Raspberry Pi OS already provide the rest it checks (`dpkg`, `getent`, `stat`,
+`tar`, `sha256sum`, `install`). It names anything missing and stops. The
+installer then sets up everything else it provisions: the pinned uv download,
+a separate uv-managed Python 3.12 for Chroma, the locked dependencies, the
+service account, folders and service. It does not change the system
 Python or the Klipper, Moonraker and middleware environments.
 
 ### Install the service

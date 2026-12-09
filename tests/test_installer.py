@@ -317,6 +317,39 @@ def test_administrator_address_override_is_reported(host):
     assert override.read_text() == kept
 
 
+def test_dropin_sorting_after_installer_file_still_takes_priority(host):
+    code, out, _ = host.run(["y", "chroma.example.com", "", "", "", "y"])
+    assert code == 0, out
+    assert host.dropin.exists()
+    late = host.dropin_dir / "20-late.conf"
+    kept = "[Service]\nEnvironment=CHROMA_ALLOWED_HOSTS=localhost,192.0.2.9\n"
+    late.write_text(kept)
+    code, out, _ = host.run(["", "", "", "", "", "y"], STUB_PASSWD=host.passwd, STUB_ACTIVE="0")
+    assert code == 0, out
+    assert str(late) in out
+    assert "takes priority over the answers given here" in out
+    assert "sorts before" not in out
+    assert late.read_text() == kept
+
+
+def test_dropin_sorting_before_installer_file_is_overridden(host):
+    code, out, _ = host.run(["y", "chroma.example.com", "", "", "", "y"])
+    assert code == 0, out
+    assert host.dropin.exists()
+    early = host.dropin_dir / "00-early.conf"
+    kept = (
+        "[Service]\nExecStart=\n"
+        "ExecStart=/opt/spoolsense-chroma/.venv/bin/spoolsense-chroma --port 9000\n"
+    )
+    early.write_text(kept)
+    code, out, _ = host.run(["", "", "", "", "", "y"], STUB_PASSWD=host.passwd, STUB_ACTIVE="0")
+    assert code == 0, out
+    assert str(early) in out
+    assert "sorts before" in out
+    assert "takes priority over the answers given here" not in out
+    assert early.read_text() == kept
+
+
 def test_port_conflict_stops_before_any_change(host):
     code, out, calls = host.run(YES, STUB_SS="LISTEN 0 128 0.0.0.0:8000")
     assert code != 0

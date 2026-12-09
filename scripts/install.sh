@@ -361,7 +361,13 @@ install_service() {
   for file in "$DROPIN_DIR"/*.conf; do
     if [ -f "$file" ] && [ "$file" != "$DROPIN" ] \
       && grep -Eq '^(ExecStart=|Environment=CHROMA_ALLOWED_HOSTS=)' "$file" 2> /dev/null; then
-      say "Note: $file also sets the address or allowed hosts. It was left unchanged and takes priority over the answers given here."
+      # systemd merges drop-ins in filename order, so a file that sorts before
+      # this one loses the values it shares with it.
+      if [ -f "$DROPIN" ] && [[ "${file##*/}" < "${DROPIN##*/}" ]]; then
+        say "Note: $file also sets the address or allowed hosts, but it sorts before $DROPIN, so the values given here take priority over it. It was left unchanged."
+      else
+        say "Note: $file also sets the address or allowed hosts. It was left unchanged and takes priority over the answers given here."
+      fi
     fi
   done
   sudo systemd-analyze verify "$UNIT"
