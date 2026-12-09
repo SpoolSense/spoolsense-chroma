@@ -466,3 +466,33 @@ def test_saved_choices_are_never_run_as_shell(host):
     assert "No changes were made." in out
     assert not marker.exists()
     assert privileged(calls) == []
+
+
+def test_guides_describe_the_installer():
+    script = INSTALLER.read_text()
+    start = (ROOT / "docs/start-here.md").read_text()
+    pi = start.split("\n## Raspberry Pi with Klipper\n")[1].split("\n## Docker")[0]
+    for text in (
+        "./scripts/install.sh",
+        "/etc/spoolsense-chroma/installer.conf",
+        "10-spoolsense-installer.conf",
+        "raspberry-pi.md#native-service-on-the-printer-pi",
+        "ssh -N -L 8000:127.0.0.1:8000",
+    ):
+        assert text in pi
+    for question in (
+        "Allow other devices on your network to open Chroma?",
+        "Install TD1S scanner support?",
+        "Install MQTT support for an RFID reader?",
+    ):
+        assert question in pi
+        assert question in script
+    for text in ("etc/spoolsense-chroma/installer.conf", "10-spoolsense-installer.conf"):
+        assert text in script
+    assert "sudo useradd" not in start
+    assert "update.sh" not in start and "--update" not in start
+    manual = (ROOT / "docs/raspberry-pi.md").read_text()
+    assert "sudo useradd --system --user-group --create-home" in manual
+    assert "start-here.md#raspberry-pi-with-klipper" in manual
+    assert "./scripts/install.sh" in manual
+    assert "update.sh" not in manual and "--update" not in manual
