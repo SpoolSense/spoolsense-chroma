@@ -364,7 +364,18 @@ install_service() {
       # systemd merges drop-ins in filename order, so a file that sorts before
       # this one loses the values it shares with it.
       if [ -f "$DROPIN" ] && [[ "${file##*/}" < "${DROPIN##*/}" ]]; then
-        say "Note: $file also sets the address or allowed hosts, but it sorts before $DROPIN, so the values given here take priority over it. It was left unchanged."
+        overrides=""
+        if [ "$ACCESS" = lan ] && grep -Eq '^Environment=CHROMA_ALLOWED_HOSTS=' "$file"; then
+          overrides="allowed hosts"
+          if grep -Eq '^ExecStart=' "$file"; then overrides="address and allowed hosts"; fi
+        elif grep -Eq '^ExecStart=' "$file"; then
+          overrides="address"
+        fi
+        if [ -z "$overrides" ]; then
+          say "Note: $file sets CHROMA_ALLOWED_HOSTS, but it sorts before $DROPIN and this installer does not write an allowed hosts value, so the value in $file stays in effect. It was left unchanged."
+        else
+          say "Note: $file also sets the address or allowed hosts, but it sorts before $DROPIN, so the values given here take priority over its $overrides. It was left unchanged."
+        fi
       else
         say "Note: $file also sets the address or allowed hosts. It was left unchanged and takes priority over the answers given here."
       fi

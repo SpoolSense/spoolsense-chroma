@@ -350,6 +350,63 @@ def test_dropin_sorting_before_installer_file_is_overridden(host):
     assert early.read_text() == kept
 
 
+@pytest.mark.parametrize(
+    ("answers", "name", "body", "expected", "unexpected"),
+    [
+        (
+            ["", "8100", "", "", "y"],
+            "00-allowed.conf",
+            "[Service]\nEnvironment=CHROMA_ALLOWED_HOSTS=localhost,192.0.2.7\n",
+            "does not write an allowed hosts value, so the value in",
+            "take priority over its",
+        ),
+        (
+            ["", "8100", "", "", "y"],
+            "00-address.conf",
+            (
+                "[Service]\nExecStart=\n"
+                "ExecStart=/opt/spoolsense-chroma/.venv/bin/spoolsense-chroma --port 9000\n"
+            ),
+            "take priority over its address",
+            "its allowed hosts",
+        ),
+        (
+            ["y", "chroma.example.com", "", "", "", "y"],
+            "00-both.conf",
+            (
+                "[Service]\nExecStart=\n"
+                "ExecStart=/opt/spoolsense-chroma/.venv/bin/spoolsense-chroma --port 9000\n"
+                "Environment=CHROMA_ALLOWED_HOSTS=localhost,192.0.2.7\n"
+            ),
+            "take priority over its address and allowed hosts",
+            "",
+        ),
+        (
+            ["y", "chroma.example.com", "", "", "", "y"],
+            "00-allowed.conf",
+            "[Service]\nEnvironment=CHROMA_ALLOWED_HOSTS=localhost,192.0.2.7\n",
+            "take priority over its allowed hosts",
+            "its address",
+        ),
+    ],
+)
+def test_dropin_sorting_before_installer_file_names_only_written_settings(
+    host, answers, name, body, expected, unexpected
+):
+    host.dropin_dir.mkdir(parents=True)
+    early = host.dropin_dir / name
+    early.write_text(body)
+    code, out, _ = host.run(answers)
+    assert code == 0, out
+    assert host.dropin.exists()
+    assert str(early) in out
+    assert "sorts before" in out
+    assert expected in out
+    if unexpected:
+        assert unexpected not in out
+    assert early.read_text() == body
+
+
 def test_port_conflict_stops_before_any_change(host):
     code, out, calls = host.run(YES, STUB_SS="LISTEN 0 128 0.0.0.0:8000")
     assert code != 0
