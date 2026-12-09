@@ -1,14 +1,27 @@
 import configparser
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
+
+from spoolsense_chroma.app import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
+OVERRIDE_EXAMPLE = (
+    "services:\n"
+    "  web:\n"
+    "    devices:\n"
+    '      - "/dev/ttyACM0:/dev/ttyACM0"\n'
+    "    group_add:\n"
+    '      - "20"'
+)
+IN_PLACE_EDIT = re.compile(r"`group_add`[^.]*in `compose\.yaml`")
 
 
 def test_printer_pi_service_profile():
@@ -109,3 +122,56 @@ def test_compose_forwards_device_build_arguments(scanner, rfid):
     args = json.loads(result.stdout)["services"]["web"]["build"]["args"]
     assert args["CHROMA_INSTALL_SCANNER"] == (scanner or "0")
     assert args["CHROMA_INSTALL_RFID"] == (rfid or "0")
+
+
+@pytest.mark.parametrize(
+    ("allowed_hosts", "address", "expected_status"),
+    [
+        (None, "http://127.0.0.1:8000", 200),
+        (None, "http://192.168.1.50:8000", 400),
+        ("localhost,127.0.0.1,192.168.1.50", "http://192.168.1.50:8000", 200),
+        ("localhost,127.0.0.1,192.168.1.50", "http://192.168.1.50:8001", 200),
+        ("localhost,127.0.0.1,192.168.1.50", "http://192.168.1.51:8000", 400),
+        ("localhost,127.0.0.1,192.168.1.50", "http://chroma.example.com:8000", 400),
+    ],
+)
+def test_lan_address_must_be_listed_in_allowed_hosts(
+    tmp_path, monkeypatch, allowed_hosts, address, expected_status
+):
+    if allowed_hosts is None:
+        monkeypatch.delenv("CHROMA_ALLOWED_HOSTS", raising=False)
+    else:
+        monkeypatch.setenv("CHROMA_ALLOWED_HOSTS", allowed_hosts)
+    app = create_app(tmp_path / "catalogue.sqlite3", public=False)
+    with TestClient(app, base_url=address) as http:
+        response = http.get("/")
+    assert response.status_code == expected_status
+    if expected_status == 400:
+        assert response.text == "Invalid host header"
+
+
+def test_docker_guide_shows_ip_access_and_host_error():
+    guide = (ROOT / "docs/start-here.md").read_text()
+    assert "CHROMA_ALLOWED_HOSTS=localhost,127.0.0.1,192.168.1.50" in guide
+    assert "`Invalid host header`" in guide
+
+
+def test_gitignore_lists_override_file_directly_after_env():
+    lines = (ROOT / ".gitignore").read_text().splitlines()
+    index = lines.index("compose.override.yaml")
+    assert lines[index - 1] == ".env"
+
+
+def test_td1s_mapping_uses_an_ignored_override_file():
+    assert "compose.override.yaml" in (ROOT / ".gitignore").read_text().splitlines()
+    compose = (ROOT / "compose.yaml").read_text().splitlines()
+    assert not {"devices:", "group_add:"} & {line.strip() for line in compose}
+    assert any("compose.override.yaml" in line for line in compose)
+    for line in OVERRIDE_EXAMPLE.splitlines()[2:]:
+        assert f"    # {line[4:]}" in compose
+    for name in ("start-here.md", "scanner.md", "raspberry-pi.md"):
+        guide = (ROOT / "docs" / name).read_text()
+        assert "compose.override.yaml" in guide
+        assert not IN_PLACE_EDIT.search(guide)
+        if name != "raspberry-pi.md":
+            assert f"```yaml\n{OVERRIDE_EXAMPLE}\n```" in guide
