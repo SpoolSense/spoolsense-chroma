@@ -156,6 +156,12 @@ def test_docker_guide_shows_ip_access_and_host_error():
     assert "`Invalid host header`" in guide
 
 
+def test_gitignore_lists_override_file_directly_after_env():
+    lines = (ROOT / ".gitignore").read_text().splitlines()
+    index = lines.index("compose.override.yaml")
+    assert lines[index - 1] == ".env"
+
+
 def test_td1s_mapping_uses_an_ignored_override_file():
     assert "compose.override.yaml" in (ROOT / ".gitignore").read_text().splitlines()
     compose = (ROOT / "compose.yaml").read_text().splitlines()
