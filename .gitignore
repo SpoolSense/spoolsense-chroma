@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 venv/
 .env
+compose.override.yaml
 *.egg-info/
 dist/
 build/

@@ -25,8 +25,10 @@ services:
     volumes:
       - catalogue:/data
       - "${CHROMA_PROFILE_SOURCE:-profiles}:/profiles/BBL:ro"
-    # Optional TD1S on a Linux Docker host. Set CHROMA_INSTALL_SCANNER=1 and
-    # adapt these examples to the real device node and its numeric host group.
+    # Optional TD1S on a Linux Docker host. Leave these lines commented. Set
+    # CHROMA_INSTALL_SCANNER=1 in .env and copy them under services.web in a
+    # local compose.override.yaml, using the real device node and its numeric
+    # host group. See docs/scanner.md.
     # devices:
     #   - "/dev/ttyACM0:/dev/ttyACM0"
     # group_add:

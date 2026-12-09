@@ -112,9 +112,15 @@ steps by hand, follow the [manual instructions](raspberry-pi.md#native-service-o
 
 ## Docker on a local computer or server
 
-Install Git and Docker with Compose. Linux hosts can use Docker Engine;
-macOS and Windows can use Docker Desktop. Verify `docker compose version` works.
-No Python installation is needed on the host.
+Install Git and Docker with Compose. Linux hosts can use
+[Docker Engine](https://docs.docker.com/engine/install/); macOS and Windows can
+use [Docker Desktop](https://docs.docker.com/desktop/). Verify
+`docker compose version` works. No Python installation is needed on the host.
+
+On Linux, Docker commands need `sudo` unless your user is in the `docker` group.
+Either put `sudo` in front of each `docker` command in this guide, or follow
+Docker's [post-installation steps](https://docs.docker.com/engine/install/linux-postinstall/)
+to add your user to that group. Membership gives root-level access to the host.
 
 ```sh
 git clone --branch dev https://github.com/SpoolSense/spoolsense-chroma.git
@@ -130,26 +136,45 @@ host, use the SSH tunnel above or enable LAN access explicitly.
 For a different local port, put `CHROMA_PORT=8001` in a local `.env` file next to
 `compose.yaml`, run `docker compose up -d`, and open <http://127.0.0.1:8001>.
 
-For LAN access, add the following to `.env`, replacing the example host:
+For LAN access, add the following to `.env`. Replace `192.168.1.50` with the
+Docker host's actual name or IP, exactly as you will type it in the browser,
+without the port:
 
 ```dotenv
 CHROMA_BIND=0.0.0.0
-CHROMA_ALLOWED_HOSTS=localhost,127.0.0.1,chroma.example.com
+CHROMA_ALLOWED_HOSTS=localhost,127.0.0.1,192.168.1.50
 ```
 
-Apply it with `docker compose up -d` and open `http://chroma.example.com:8000`.
+Apply it with `docker compose up -d` and open `http://192.168.1.50:8000`. To use
+a host name as well, add it to the same comma-separated list, for example
+`localhost,127.0.0.1,192.168.1.50,chroma.example.com`. If the browser shows
+`Invalid host header` (HTTP 400), the name or IP in the address bar is missing
+from `CHROMA_ALLOWED_HOSTS`. Add it and run `docker compose up -d` again.
 The same no-login limitation applies. Do not expose local mode to the internet.
 [Public hosting](deployment.md) uses a separate restricted mode.
 
 The named `catalogue` volume stores catalogues, measurements, correction profiles
 and connection settings. `docker compose down` preserves it; `docker compose down -v`
-deletes it. Keep private `.env` files and device mappings out of Git.
+deletes it. Keep local settings in `.env` and `compose.override.yaml`. Git ignores
+both, so they stay private and later updates still pull cleanly.
 
 ### Optional TD1S in Docker
 
-On a Linux Docker host, set `CHROMA_INSTALL_SCANNER=1` in `.env`, identify the TD1S
-device node, and enable the `devices` and `group_add` examples in `compose.yaml`
-using that node and its numeric group. Rebuild with `docker compose up -d --build`.
+On a Linux Docker host, set `CHROMA_INSTALL_SCANNER=1` in `.env` and identify the
+TD1S device node and its numeric group. Leave `compose.yaml` unchanged. Create a
+`compose.override.yaml` next to it with that node and group:
+
+```yaml
+services:
+  web:
+    devices:
+      - "/dev/ttyACM0:/dev/ttyACM0"
+    group_add:
+      - "20"
+```
+
+Docker Compose merges this file with `compose.yaml` automatically. Rebuild with
+`docker compose up -d --build`.
 [USB setup and permissions](scanner.md#docker-scanner-setup)
 
 Docker Desktop runs Linux inside a VM; the Linux device mapping alone does not
@@ -179,12 +204,24 @@ and process. The file carries no printer preset. [Orca instructions](orca-export
 
 For **Bambu Studio 2.9.2.62**, the current export targets P3C with 0.4 mm nozzles
 and the 0.20 mm Standard process. Supply its `resources/profiles/BBL` bundle on
-the Chroma host. For Docker, copy it to `profiles/BBL`, set
+the Chroma host. The bundle ships inside Bambu Studio. On macOS it is
+`/Applications/BambuStudio.app/Contents/Resources/profiles/BBL`. On Windows and
+Linux, look for `resources/profiles/BBL` in the Bambu Studio installation folder.
+For Docker, copy that `BBL` folder to `profiles/BBL` in the checkout, set
 `CHROMA_PROFILE_SOURCE=./profiles/BBL` in `.env`, and recreate the service with
 `docker compose up -d`. Native hosts use `CHROMA_BAMBU_PROFILES` or macOS app
 detection. [Bambu profiles and limits](bambu-3mf-format.md)
 
 ## Add measurements and inventory when needed
+
+Enter each integration address as the Chroma host reaches it. When Chroma runs in
+Docker, `localhost` and `127.0.0.1` mean the Chroma container itself, not the
+Docker host or another service. This applies to every address you enter: the
+Spoolman URL, the SpoolSense middleware URL (port 5001), Home Assistant, the
+scanner HTTP API and the MQTT broker. Use the LAN IP or name of the machine that
+runs the service. If Chroma runs in Docker on the same Pi as the service, use
+that Pi's LAN IP, for example `http://192.168.1.50:5001` for middleware. The
+service must listen on that address, not only on its own localhost.
 
 - **TD1S on the Pi:** run `./scripts/install.sh` again and answer yes to TD1S
   scanner support. The manual commands and device checks are in
@@ -192,10 +229,9 @@ detection. [Bambu profiles and limits](bambu-3mf-format.md)
   Use **Hardware**, then **Measure filament** from a palette slot. Review and
   save the capture explicitly. [Measurement workflow](scanner.md)
 - **Spoolman:** open **Spoolman**, enter the URL reachable from the Chroma host,
-  test the connection and save. A container's `localhost` refers to that container,
-  not another service. Use the appropriate LAN or container-network address.
-  Select a spool before measuring it. Approval saves locally; sending it to
-  Spoolman requires a second review under **Integrations**. [Setup](inventory.md)
+  test the connection and save. Select a spool before measuring it. Approval
+  saves locally; sending it to Spoolman requires a second review under
+  **Integrations**. [Setup](inventory.md)
 - **Printer slots and RFID:** **Integrations** connects Klipper inventory through
   SpoolSense middleware and Bambu trays through Home Assistant. Desk RFID uses a
   separate reader; inline measurement requires a verified loaded spool.
@@ -222,5 +258,9 @@ checkout, use `git pull --ff-only origin dev`. On the Pi, update
 `uv sync`, pass `--extra scanner` or `--extra rfid` when
 `/etc/spoolsense-chroma/installer.conf` shows them as `1`, and restart afterward.
 Running the installer again does not update Chroma. For Docker,
-run `docker compose up -d --build` after updating. A Git conflict should be reviewed
-before continuing; do not reset away local settings or work.
+run `docker compose up -d --build` after updating. Local Docker settings belong
+in `.env` and `compose.override.yaml`, which Git ignores, so the pull stays
+clean. If you edited `compose.yaml` for a TD1S earlier, move those lines to
+`compose.override.yaml` first, then run `git restore compose.yaml`. A Git
+conflict should be reviewed before continuing; do not reset away local settings
+or work.

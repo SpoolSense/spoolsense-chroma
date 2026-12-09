@@ -156,8 +156,20 @@ Check the numeric group and the mode of the detected tty. This command uses
 stat -c '%a %g %n' /dev/ttyACM0
 ```
 
-Enable the `devices` and `group_add` examples in `compose.yaml` or add the
-equivalent settings in a local `compose.override.yaml`. Map the actual tty
+Leave `compose.yaml` unchanged. Create a local `compose.override.yaml` next to
+it with the device and group:
+
+```yaml
+services:
+  web:
+    devices:
+      - "/dev/ttyACM0:/dev/ttyACM0"
+    group_add:
+      - "20"
+```
+
+Docker Compose merges this file with `compose.yaml` automatically. Git ignores
+it, so `git pull --ff-only origin dev` keeps working. Map the actual tty
 at the same path inside the container so Linux serial discovery can match
 it to USB metadata. Replace the example group number with the one printed by
 `stat` and ensure that group has read/write permission on the host node. The
