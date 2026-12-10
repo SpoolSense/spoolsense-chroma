@@ -17,41 +17,54 @@ build. Color predictions still need checking against printed samples.
 
 ## Raspberry Pi with Klipper
 
-Use a 64-bit Linux installation and a free port 8000. These commands target
-Raspberry Pi OS with systemd. Run `uname -m`: a 64-bit ARM system reports
-`aarch64`. Install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/)
-before continuing; `git --version` and `uv --version` should both work.
-
-Chroma needs Python 3.12 or newer. `uv` installs a separate managed Python 3.12,
-so Bookworm's system Python 3.11 can stay as it is. Do not use Klipper's or
-middleware's virtual environment.
+Use 64-bit Raspberry Pi OS or Debian with systemd and a free port, normally
+8000. Run `uname -m`: a 64-bit ARM system reports `aarch64`. Install Git first;
+`git --version` should work. The installer also needs curl, sudo, iproute2
+(for `ss`) and the systemd tools (`systemctl`, `systemd-analyze`), which
+`sudo apt install git curl sudo iproute2` covers along with Git; Debian and
+Raspberry Pi OS already provide the rest it checks (`dpkg`, `getent`, `stat`,
+`tar`, `sha256sum`, `install`). It names anything missing and stops. The
+installer then sets up everything else it provisions: the pinned uv download,
+a separate uv-managed Python 3.12 for Chroma, the locked dependencies, the
+service account, folders and service. It does not change the system
+Python or the Klipper, Moonraker and middleware environments.
 
 ### Install the service
 
-These commands are for a new installation. They create a dedicated service
-account, source directory and Python environment:
+Run these as your normal login user, not as root. The installer asks for `sudo`
+when it creates the service account, folders and service.
 
 ```sh
-sudo useradd --system --user-group --create-home \
-  --home-dir /var/lib/spoolsense-chroma --shell /usr/sbin/nologin spoolsense-chroma
-sudo install -d -o spoolsense-chroma -g spoolsense-chroma /opt/spoolsense-chroma
-sudo -u spoolsense-chroma -H git clone --branch dev \
-  https://github.com/SpoolSense/spoolsense-chroma.git /opt/spoolsense-chroma
-cd /opt/spoolsense-chroma
-sudo install -D -m 0755 "$(command -v uv)" /opt/spoolsense-chroma/.local/bin/uv
-sudo -u spoolsense-chroma -H .local/bin/uv sync \
-  --locked --python 3.12 --managed-python --no-dev
-sudo install -m 0644 deploy/spoolsense-chroma.service /etc/systemd/system/spoolsense-chroma.service
-sudo systemd-analyze verify /etc/systemd/system/spoolsense-chroma.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now spoolsense-chroma.service
-systemctl status spoolsense-chroma.service
-curl -fsS http://127.0.0.1:8000/ >/dev/null
+git clone --branch dev https://github.com/SpoolSense/spoolsense-chroma.git
+cd spoolsense-chroma
+./scripts/install.sh
 ```
 
-The service should show `active (running)` and the final command should exit
-successfully. If it fails, inspect `sudo journalctl -u spoolsense-chroma.service -n 50`.
-Check for a port conflict with `sudo ss -ltnp`.
+It checks the system, then asks four questions:
+
+1. **Allow other devices on your network to open Chroma?** The default is no,
+   which keeps Chroma on the Pi's localhost address. If you answer yes, enter
+   the names or IPv4 addresses you will type in the browser, such as
+   `chroma.example.com`. Wildcards are not accepted.
+2. **Port.** Press Enter for 8000.
+3. **Install TD1S scanner support?** Adds the `scanner` extra and gives the
+   service account serial access. The TD1S does not need to be connected.
+4. **Install MQTT support for an RFID reader?** Adds the `rfid` extra. Spoolman
+   and scanners that connect over HTTP work without it.
+
+The installer lists what it will set up and waits for you to confirm. Nothing
+changes before that. It creates:
+
+| What | Where |
+| --- | --- |
+| Program and its Python environment | `/opt/spoolsense-chroma` |
+| Databases, measurements and connection settings | `/var/lib/spoolsense-chroma` |
+| Service and its account | `spoolsense-chroma.service`, `spoolsense-chroma` |
+| Your installer answers | `/etc/spoolsense-chroma/installer.conf` |
+
+When it finishes it prints the address to open and the status and log commands.
+Set up printers, Spoolman, Home Assistant and scanners afterwards in the web
+page; the installer does not ask for them.
 
 The supplied service sets `Nice=10`, `CPUQuota=100%`, one compute job, one upload
 at a time, and one BLAS/OpenMP thread. The quota permits one logical CPU's worth
@@ -61,8 +74,8 @@ testing remains outstanding. [Resource checks](raspberry-pi.md#native-service-on
 
 ### Open it from your computer
 
-The service listens only on the Pi's localhost address by default. On your
-computer, open an SSH tunnel, replacing the example user and host:
+With the default answer, the service listens only on the Pi's localhost address.
+On your computer, open an SSH tunnel, replacing the example user and host:
 
 ```sh
 ssh -N -L 8000:127.0.0.1:8000 pi-user@chroma.example.com
@@ -71,26 +84,37 @@ ssh -N -L 8000:127.0.0.1:8000 pi-user@chroma.example.com
 Leave that terminal open and visit <http://127.0.0.1:8000> on your computer.
 If local port 8000 is occupied, use `-L 8001:127.0.0.1:8000` and open port 8001.
 
-For direct access on a trusted LAN instead, run
-`sudo systemctl edit spoolsense-chroma.service` on the Pi and add:
+If you allowed network access, open `http://chroma.example.com:8000` using one of
+the names you entered. Chroma has no login. Anyone who can reach this instance
+can use its shared settings and integrations, including approved measurement
+saves. Keep it on a trusted network.
 
-```ini
-[Service]
-ExecStart=
-ExecStart=/opt/spoolsense-chroma/.venv/bin/spoolsense-chroma --host 0.0.0.0 --port 8000
-Environment=CHROMA_ALLOWED_HOSTS=localhost,127.0.0.1,chroma.example.com
-```
+### Change your answers or repair the service
 
-Replace `chroma.example.com` with the Pi's actual name or IP, then run:
+Run `./scripts/install.sh` again at any time. Your previous answers are the
+defaults, so pressing Enter keeps the current access, port and extras. A repeat
+run keeps everything in `/var/lib/spoolsense-chroma`, restarts only Chroma and
+does not download a newer Chroma. To update, see [Keep your data](#keep-your-data).
+
+The installer writes the address, port and allowed hosts to
+`/etc/systemd/system/spoolsense-chroma.service.d/10-spoolsense-installer.conf`.
+It replaces only that file and the base unit. Drop-ins you add with
+`sudo systemctl edit spoolsense-chroma.service` are left alone and take priority.
+
+### If setup stops
+
+The installer names the step that failed and says whether anything was changed.
+Useful checks:
 
 ```sh
-sudo systemctl daemon-reload
-sudo systemctl restart spoolsense-chroma.service
+systemctl status spoolsense-chroma.service
+sudo journalctl -u spoolsense-chroma.service -n 50
+sudo ss -ltnp
 ```
 
-Open `http://chroma.example.com:8000` using the same name you configured. Chroma
-has no login. Anyone who can reach this instance can use its shared settings and
-integrations, including approved measurement saves. Keep it on a trusted network.
+Fix the cause and run the installer again. It stops instead of taking over an
+existing `spoolsense-chroma` account or folder it does not recognise. To do the
+steps by hand, follow the [manual instructions](raspberry-pi.md#native-service-on-the-printer-pi).
 
 ## Docker on a local computer or server
 
@@ -205,9 +229,9 @@ runs the service. If Chroma runs in Docker on the same Pi as the service, use
 that Pi's LAN IP, for example `http://192.168.1.50:5001` for middleware. The
 service must listen on that address, not only on its own localhost.
 
-- **TD1S on the Pi:** install the `scanner` extra in the service environment and
-  grant its service user serial access, then restart. The commands and device
-  checks are in [Pi setup](raspberry-pi.md#native-service-on-the-printer-pi).
+- **TD1S on the Pi:** run `./scripts/install.sh` again and answer yes to TD1S
+  scanner support. The manual commands and device checks are in
+  [Pi setup](raspberry-pi.md#native-service-on-the-printer-pi).
   Use **Hardware**, then **Measure filament** from a palette slot. Review and
   save the capture explicitly. [Measurement workflow](scanner.md)
 - **Spoolman:** open **Spoolman**, enter the URL reachable from the Chroma host,
@@ -217,7 +241,8 @@ service must listen on that address, not only on its own localhost.
 - **Printer slots and RFID:** **Integrations** connects Klipper inventory through
   SpoolSense middleware and Bambu trays through Home Assistant. Desk RFID uses a
   separate reader; inline measurement requires a verified loaded spool.
-  MQTT needs the `rfid` extra, or `CHROMA_INSTALL_RFID=1` for Docker.
+  MQTT needs the `rfid` extra: answer yes to MQTT support in the Pi installer,
+  or set `CHROMA_INSTALL_RFID=1` for Docker.
   [Integration plan](integration-plan.md)
 - **Calibration:** device firmware calibration, Chroma software correction and
   measured printed recipes are different steps. Start with device-reported
@@ -234,8 +259,11 @@ The browser palette and exported print-calibration JSON need their own copies.
 Uploaded models are discarded after processing; keep the originals and downloads.
 
 For later updates, back up first and keep any installed extras. In the source
-checkout, use `git pull --ff-only origin dev`. On the Pi, run it as the service
-account, stop the service before `uv sync`, and restart afterward. For Docker,
+checkout, use `git pull --ff-only origin dev`. On the Pi, update
+`/opt/spoolsense-chroma` as the service account, stop the service before
+`uv sync`, pass `--extra scanner` or `--extra rfid` when
+`/etc/spoolsense-chroma/installer.conf` shows them as `1`, and restart afterward.
+Running the installer again does not update Chroma. For Docker,
 run `docker compose up -d --build` after updating. Local Docker settings belong
 in `.env` and `compose.override.yaml`, which Git ignores, so the pull stays
 clean. If you edited `compose.yaml` for a TD1S earlier, move those lines to

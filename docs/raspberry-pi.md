@@ -8,12 +8,20 @@ The application currently lives on `dev`; use that branch for these instructions
 
 ## Native service on the printer Pi
 
+The [guided installer](start-here.md#raspberry-pi-with-klipper) performs the
+steps in this section: run `./scripts/install.sh` from a cloned checkout. Use
+the manual commands below to troubleshoot, or on a system the installer does
+not support. The installer records its answers in
+`/etc/spoolsense-chroma/installer.conf` and writes access settings to the
+`10-spoolsense-installer.conf` drop-in. It leaves other drop-ins alone.
+
 Use 64-bit Raspberry Pi OS. Check `uname -m` for `aarch64` and `sudo ss -ltnp`
 for a free port. Chroma defaults to port 8000. The usual Moonraker port is
 7125, middleware REST port is 5001, and Mainsail/Fluidd HTTP port is 80.
 
-With Git and `uv` available to the installer, create the dedicated service
-account and source checkout. These paths match the supplied unit.
+With Git and [uv](https://docs.astral.sh/uv/getting-started/installation/)
+installed, create the dedicated service account and source checkout. These
+paths match the supplied unit.
 
 ```sh
 sudo useradd --system --user-group --create-home \
@@ -39,6 +47,9 @@ sudo -u spoolsense-chroma -H .local/bin/uv sync --locked --python 3.12 --managed
 sudo usermod -aG dialout spoolsense-chroma
 sudo -u spoolsense-chroma -H .venv/bin/spoolsense-chroma scanner discover
 ```
+
+For an MQTT RFID reader, add `--extra rfid` to the same sync command. Keep
+every extra you use on each later sync.
 
 Install the unit and check it before starting Chroma.
 
