@@ -209,8 +209,10 @@ def swatch_bundle(
     target: str,
     warnings: list[str],
     mix_model: str,
+    prediction: dict | None = None,
     calibration: dict | None = None,
     print_context: dict | None = None,
+    response_profile: dict | None = None,
 ) -> bytes:
     """Return an exported slicer project and numbered text/JSON recipe keys."""
     if calibration is not None:
@@ -220,12 +222,16 @@ def swatch_bundle(
             "measured predictions; Bambu exports start with P3C/0.4 mm/0.20 mm presets."
         )]
     source = swatch_3mf(targets)
-    converted = convert_3mf(source, filaments, recipes, targets, target=target)
+    converted = convert_3mf(
+        source, filaments, recipes, targets, target=target, prediction=prediction,
+        mix_model=mix_model, response_profile=response_profile, print_context=print_context,
+    )
     columns = min(6, len(targets))
     rows = math.ceil(len(targets) / columns)
     key = {
         "slicer": target,
         "mix_model": mix_model,
+        "prediction": prediction,
         "filaments": [{"slot": i + 1, **f} for i, f in enumerate(filaments)],
         "tiles": [
             {
@@ -240,6 +246,8 @@ def swatch_bundle(
     }
     if calibration is not None:
         key.update(calibration=calibration, print_context=print_context)
+    if response_profile is not None:
+        key.update(response_profile=response_profile, print_context=print_context)
     lines = [
         "Chroma recipe test tiles",
         "",
@@ -262,7 +270,7 @@ def swatch_bundle(
         "Physical slots:",
         *[f"{i + 1}: {f['name']} ({f['hex']})" for i, f in enumerate(filaments)],
         "",
-        "Tile | Target | Prediction | Estimated delta E 2000 | Recipe",
+        "Tile | Target | Prediction | Estimated delta E 2000 | Recipe | Prediction source",
     ]
     for tile in key["tiles"]:
         mix = " + ".join(
@@ -271,9 +279,12 @@ def swatch_bundle(
         )
         lines.append(
             f"{tile['number']:02d} | {tile['target_hex']} | {tile['predicted_hex']} | "
-            f"{tile['delta_e']:.2f} | {mix}"
+            f"{tile['delta_e']:.2f} | {mix} | {tile.get('prediction_source', mix_model)}"
         )
     lines.extend(["", *warnings, ""])
+    if prediction is not None:
+        lines.extend(["Prediction settings: " + json.dumps(prediction),
+                      "These settings do not configure slicer geometry.", ""])
     output = io.BytesIO()
     with ZipFile(output, "w") as archive:
         for name, data in [

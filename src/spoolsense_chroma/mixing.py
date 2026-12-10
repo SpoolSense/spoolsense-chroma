@@ -15,6 +15,12 @@ class MixingModel(Protocol):
         ...
 
 
+class IndexedMixingModel(Protocol):
+    def predict_recipe(self, filaments: list[Lab], indices, ratios) -> Lab:
+        """Predict using selected colors and properties keyed by physical slot."""
+        ...
+
+
 def _normalized_weights(filaments: list[Lab], ratios: list[float]) -> list[float]:
     if not filaments or len(filaments) != len(ratios):
         raise ValueError("supply one ratio per filament and at least one filament")

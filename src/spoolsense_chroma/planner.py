@@ -25,7 +25,9 @@ from .print_calibration import (
     PrintContext,
     build_lookup,
 )
+from .response_profile import PrintedResponseMixingModel, PrintedResponseProfile
 from .solver import evaluate_recipe, solve_recipe_plan
+from .td_mixing import PredictionSettings, TDSidewallMixingModel
 
 
 class FilamentInput(BaseModel):
@@ -113,7 +115,9 @@ class SolveInput(BaseModel):
     )
     overrides: dict[str, RecipeOverride] = Field(default_factory=dict, max_length=256)
     calibration: PrintCalibrationProfile | None = None
+    response_profile: PrintedResponseProfile | None = None
     print_context: PrintContext | None = None
+    prediction: PredictionSettings = Field(default_factory=PredictionSettings)
     _calibration_lookup: MeasuredRecipeLookup | None = PrivateAttr(default=None)
 
     @field_validator("targets")
@@ -152,7 +156,15 @@ class SolveInput(BaseModel):
 
     @model_validator(mode="after")
     def valid_calibration(self):
-        if (self.calibration is None) != (self.print_context is None):
+        if (self.prediction.mode == "spool-response") != (self.response_profile is not None):
+            raise ValueError("Choose spool-response prediction with a printed response profile")
+        if self.response_profile is not None:
+            if self.print_context is None:
+                raise ValueError("Confirm the active print context for the response profile")
+            self.response_profile.check_binding(
+                [f.model_dump(mode="json") for f in self.filaments], self.print_context
+            )
+        elif (self.calibration is None) != (self.print_context is None):
             raise ValueError(
                 "Supply both the calibration profile and active print context"
             )
@@ -190,7 +202,29 @@ def _solve(body: SolveInput) -> dict:
         Lab(*f.lab) if f.lab_provenance == "measured" else hex_to_lab(f.hex)
         for f in body.filaments
     ]
-    model = YuleNielsenMixingModel()
+    baseline = YuleNielsenMixingModel()
+    model = baseline
+    if body.response_profile is not None:
+        model = PrintedResponseMixingModel(body.response_profile)
+        mix_model = body.response_profile.model + ("+measured-lookup" if lookup else "")
+        warnings[0] = (
+            "Sidewall predictions use photo-derived endpoints and optical factors "
+            "for the confirmed spools and print process."
+        )
+        if lookup is not None:
+            warnings.append("Exact measured printed recipes take precedence over photo estimates.")
+    elif body.prediction.mode == "td-experimental":
+        model = TDSidewallMixingModel([f.td_mm for f in body.filaments], body.prediction)
+        mix_model = "td-neighbor-v1" + ("+measured-lookup" if lookup else "")
+        warnings[0] = (
+            "Experimental TD sensitivity model; accuracy has not been validated. "
+            "Effective optical path and cross-band fraction are trial assumptions, "
+            "not measured geometry or slicer settings."
+        )
+        if lookup is not None:
+            warnings.append("Exact measured printed recipes take precedence over the TD hypothesis.")
+        if any(f.td_mm is None for f in body.filaments):
+            warnings.append("Recipes with any missing TD use color-only predictions. This mixes prediction methods during recipe selection.")
     automatic_recipes, baseline_slots = solve_recipe_plan(
         [hex_to_lab(target) for target in body.targets if target not in body.overrides],
         labs,
@@ -220,12 +254,24 @@ def _solve(body: SolveInput) -> dict:
                 model=model,
                 measured_lookup=lookup,
             )
-        recipes.append({**recipe, "overridden": override is not None})
+        source = body.prediction.mode
+        if recipe.get("calibrated"):
+            source = "measured-recipe"
+        elif isinstance(model, TDSidewallMixingModel):
+            source = model.source(recipe["indices"], recipe["ratios"])
+        comparison = evaluate_recipe(
+            hex_to_lab(target), labs, recipe["indices"], recipe["ratios"], model=baseline
+        )
+        recipes.append({**recipe, "overridden": override is not None,
+                        "prediction_source": source,
+                        "color_only_comparison": {key: comparison[key] for key in
+                            ("predicted_hex", "predicted_lab", "delta_e")}})
     used_slots = sorted(
         {index + 1 for recipe in recipes for index in recipe["indices"]}
     )
     result = {
         "mix_model": mix_model,
+        "prediction": body.prediction.model_dump(mode="json"),
         "recipes": recipes,
         "warnings": warnings,
         "filament_usage": {
@@ -236,6 +282,9 @@ def _solve(body: SolveInput) -> dict:
             "preference_enabled": body.prefer_fewer_filaments,
         },
     }
+    if body.response_profile is not None:
+        result["response_profile"] = body.response_profile.model_dump(mode="json")
+        result["print_context"] = body.print_context.model_dump(mode="json")
     if lookup is not None:
         result["calibration_summary"] = {
             "name": body.calibration.name,
