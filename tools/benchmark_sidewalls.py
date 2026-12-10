@@ -469,6 +469,8 @@ def main() -> None:
             args.white_slot,
             args.black_slot,
         )
+        if args.output.exists() and args.output.samefile(args.input):
+            raise ValueError("output must be a different file from input")
         report["input_sha256"] = sha256(contents).hexdigest()
         args.output.write_text(
             json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8"

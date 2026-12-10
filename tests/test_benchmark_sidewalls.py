@@ -278,3 +278,40 @@ def test_cli_report_identifies_the_dataset_and_source(
     assert report["statistic"] == "channel_median"
     assert report["views"][0]["source_sha256"] == sha256(b"photo").hexdigest()
     assert "Mean of plates" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("alias", ["same path", "symlink", "hard link"])
+def test_cli_preserves_input_when_output_aliases_it(
+    dataset, tmp_path, monkeypatch, capsys, alias
+):
+    input_path = tmp_path / "camera.json"
+    output_path = tmp_path / "comparison.json"
+    contents = json.dumps(dataset).encode()
+    input_path.write_bytes(contents)
+    if alias == "same path":
+        output_path = input_path
+    elif alias == "symlink":
+        output_path.symlink_to(input_path)
+    else:
+        output_path.hardlink_to(input_path)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            str(BENCHMARK_PATH),
+            str(input_path),
+            "--output",
+            str(output_path),
+            "--white-slot",
+            "3",
+            "--black-slot",
+            "1",
+        ],
+    )
+
+    with pytest.raises(SystemExit) as error:
+        benchmark_tools["main"]()
+
+    assert error.value.code == 2
+    assert "output must be a different file from input" in capsys.readouterr().err
+    assert input_path.read_bytes() == contents
