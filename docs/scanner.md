@@ -1,5 +1,10 @@
 # TD1S setup and measurement
 
+The filament editor accepts TD separately from color. An approved capture can
+apply both values or TD alone while retaining the full reading in the local
+ledger. See [experimental TD prediction](td-prediction.md) for how the optional
+prediction mode uses TD and what remains unverified.
+
 Chroma includes an optional, host-owned BIQU TD1S reader, a simulated device,
 and local capture/approval controls. The simulator and serial replay paths are
 tested. Physical discovery and repeated captures have also been exercised on

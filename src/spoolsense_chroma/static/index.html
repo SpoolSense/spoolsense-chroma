@@ -77,6 +77,18 @@
           <p class="table-note" id="conversion-note" role="status">Checking slicer availability…</p>
           <p class="table-note" id="conversion-warning" hidden>Slicer color previews may differ from the printed result. <span id="conversion-warning-bambu" hidden>In Bambu Studio, check the filament mapping in the Send print job dialog.</span></p>
           <div class="recipe-preference">
+            <label>Prediction method <select id="prediction-mode"><option value="color-only">Color only</option><option value="td-experimental">Color + TD (experimental)</option><option value="spool-response" id="response-mode-option" disabled>Printed response (experimental)</option></select></label>
+          </div>
+          <button type="button" id="response-profile-open" class="button secondary" aria-haspopup="dialog">Printed response profile</button>
+          <p id="response-profile-active" class="table-note" role="status" hidden></p>
+          <fieldset id="td-prediction-options" hidden>
+            <legend>TD sensitivity experiment</legend>
+            <label>Assumed optical path (mm) <input id="td-path" type="number" min="0.001" max="5" step="any" value="0.2"></label>
+            <label>Assumed cross-band fraction (0–1) <input id="td-cross-band" type="number" min="0" max="1" step="any" value="0.5"></label>
+            <p class="form-help">Trial assumptions, not measured geometry or slicer layer height. This model has not been validated against printed colors. Missing TD uses the color-only model for that recipe. The comparison below uses the same recipe in both models.</p>
+          </fieldset>
+          <p id="prediction-settings-error" class="form-error" role="alert" hidden></p>
+          <div class="recipe-preference">
             <label class="checkbox"><input type="checkbox" id="prefer-fewer-filaments"> Prefer fewer filament slots</label>
             <label id="filament-tolerance-option" hidden>Maximum extra ΔE₀₀ per automatic color <input type="number" id="filament-tolerance" min="0" max="5" step="any" value="2" aria-describedby="filament-tolerance-help filament-tolerance-error"></label>
           </div>
@@ -154,6 +166,29 @@
       </div>
     </form>
   </dialog>
+  <dialog id="response-profile-dialog" aria-labelledby="response-profile-heading">
+    <div class="dialog-head"><h2 id="response-profile-heading">Printed response profile</h2><button type="button" id="response-profile-close" class="button secondary" aria-label="Close printed response">×</button></div>
+    <div class="dialog-body">
+      <p>Experimental estimates from printed sidewalls. A profile uses separate printed-color estimates and optical strength factors for its recorded spools and print settings. It does not change saved scanner readings or calibrate the device.</p>
+      <label>Load printed response JSON <input type="file" id="response-profile-file" accept=".json,application/json"></label>
+      <p id="response-profile-status" class="form-help" role="status"></p>
+      <section id="response-profile-review" hidden>
+        <h3 id="response-profile-name"></h3>
+        <dl id="response-profile-facts" class="calibration-facts"></dl>
+        <p id="response-profile-match" class="form-help"></p>
+        <button type="button" id="response-profile-palette" class="button secondary">Load recorded filament palette</button>
+        <p class="form-help">Loading the recorded palette replaces this workbench's slots with the profile's original filament values. Saved measurements stay unchanged.</p>
+        <label class="checkbox"><input type="checkbox" id="response-profile-confirm"> I am using these physical spools in this order and the recorded print settings</label>
+        <p class="form-help">Activation selects this prediction method and clears any active measured-recipe calibration. The profile's factors affect predictions; exported filament percentages still describe the physical recipe.</p>
+        <div class="calibration-actions">
+          <button type="button" id="response-profile-download" class="button secondary">Download profile</button>
+          <button type="button" id="response-profile-activate" class="button primary" disabled>Activate printed response</button>
+        </div>
+      </section>
+      <button type="button" id="response-profile-clear" class="button secondary" disabled>Clear active printed response</button>
+    </div>
+  </dialog>
+
   <dialog id="print-calibration-dialog" aria-labelledby="print-calibration-heading">
     <div class="dialog-head"><h2 id="print-calibration-heading">Print calibration</h2><button type="button" id="print-calibration-close" class="button secondary" aria-label="Close print calibration">×</button></div>
     <div class="dialog-body">
@@ -250,6 +285,8 @@
           </div>
         </fieldset>
         <p id="editor-color-source" class="form-help" role="status"></p>
+        <label>Transmission distance (TD) in mm (optional) <input id="filament-td" type="number" min="0" step="any" aria-describedby="editor-td-source"></label>
+        <p id="editor-td-source" class="form-help" role="status" hidden></p>
         <div id="editor-inventory" class="inventory-detail" hidden></div>
         <label class="checkbox" id="save-catalogue-option" hidden><input type="checkbox" id="save-catalogue"> Save to local catalogue</label>
         <p id="form-error" class="form-error" role="alert"></p>
@@ -436,6 +473,12 @@
             <dt>Sample count</dt><dd id="scanner-review-samples"></dd>
           </dl>
           <p id="scanner-review-help" class="form-help"></p>
+          <label id="scanner-apply-label" hidden>Use from this measurement
+            <select id="scanner-apply-values" aria-describedby="scanner-review-help">
+              <option value="color-and-td">Color and TD</option>
+              <option value="td-only">TD only: keep current color</option>
+            </select>
+          </label>
           <details id="scanner-reference" class="scanner-calibration-guide">
             <summary>Reference check</summary>
             <p class="form-help">Optional: compare this capture with a known reference for the same physical sample. With no reference, the report shows repeatability only. This check does not adjust the scanner or its readings.</p>

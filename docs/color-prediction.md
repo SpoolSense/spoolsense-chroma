@@ -1,5 +1,14 @@
 # Color prediction
 
+The default remains color-only prediction. An opt-in [experimental TD model](td-prediction.md)
+uses transmission distance with explicit optical assumptions. It is a sensitivity
+experiment, not a validated replacement for printed measurements.
+
+An optional [printed response profile](td-prediction.md#use-a-printed-response-profile)
+uses separate photo-derived colors and optical factors for recorded spools and
+print settings. It keeps the original filament readings intact and requires
+confirmation before activation. Its estimates are specific to that setup.
+
 Chroma's web app uses a Yule–Nielsen model with exponent 3 to estimate the
 color of a sidewall printed with thin, alternating filament layers. The model
 converts each base swatch to linear-light sRGB, averages the cube roots of its
