@@ -113,29 +113,36 @@ async function main() {
     await page.locator("#response-profile-confirm").check();
 
     // An activation that finishes after a new solve must not replace its mode or profile.
-    let releaseActivation;
-    let activationStarted;
-    const activationGate = new Promise((resolve) => { releaseActivation = resolve; });
-    const activating = new Promise((resolve) => { activationStarted = resolve; });
-    await page.route("**/api/solve", async (route) => {
-      if (route.request().postDataJSON().prediction.mode === "spool-response") {
-        activationStarted();
-        await activationGate;
-      }
-      await route.continue();
-    });
-    await page.locator("#response-profile-activate").click();
-    await activating;
-    await page.locator("#response-profile-close").click();
-    assert.equal(await page.locator("#prediction-mode").inputValue(), "color-only");
-    await solveAction(() => page.locator("#prediction-mode").selectOption("td-experimental"));
-    releaseActivation();
-    await page.waitForFunction(() => !responseProfileBusy);
-    assert.equal(await page.locator("#prediction-mode").inputValue(), "td-experimental");
-    assert.equal(await page.evaluate(() => Boolean(activeResponseProfile)), false);
-    assert((await page.locator("#recipes tr").count()) > 0);
-    await page.unroute("**/api/solve");
+    async function raceActivation(changeSetting, expectedMode) {
+      let releaseActivation;
+      let activationStarted;
+      const activationGate = new Promise((resolve) => { releaseActivation = resolve; });
+      const activating = new Promise((resolve) => { activationStarted = resolve; });
+      await page.route("**/api/solve", async (route) => {
+        if (route.request().postDataJSON().prediction.mode === "spool-response") {
+          activationStarted();
+          await activationGate;
+        }
+        await route.continue();
+      });
+      await page.locator("#response-profile-activate").click();
+      await activating;
+      await page.locator("#response-profile-close").click();
+      assert.equal(await page.locator("#prediction-mode").inputValue(), "color-only");
+      await solveAction(changeSetting);
+      releaseActivation();
+      await page.waitForFunction(() => !responseProfileBusy);
+      assert.equal(await page.locator("#prediction-mode").inputValue(), expectedMode);
+      assert.equal(await page.evaluate(() => Boolean(activeResponseProfile)), false);
+      assert((await page.locator("#recipes tr").count()) > 0);
+      await page.unroute("**/api/solve");
+    }
+    await raceActivation(() => page.locator("#prediction-mode").selectOption("td-experimental"), "td-experimental");
     await solveAction(() => page.locator("#prediction-mode").selectOption("color-only"));
+    await page.locator("#response-profile-open").click();
+    await page.locator("#response-profile-confirm").check();
+    await raceActivation(() => page.locator("#conversion-slicer").selectOption("orca"), "color-only");
+    assert.equal(await page.locator("#conversion-slicer").inputValue(), "orca");
 
     // A failed activation keeps the previously usable recipe plan.
     await page.locator("#response-profile-open").click();

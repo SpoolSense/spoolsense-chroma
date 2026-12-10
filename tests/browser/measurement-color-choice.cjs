@@ -121,6 +121,43 @@ async function main() {
     assert.equal(await td.inputValue(), String(full.td_mm));
     assert.match(await colorSource.textContent(), /^Simulated TD1S measurement.*Lab derived from hex/);
     await apply({ name: "Fixture white", manufacturer: "Fixture brand", material: "PLA", ...full });
+    const editorSpool = { spool_id: 7, spool_scope_id: "fixture-a:7", name: "Fixture spool", material: "PETG" };
+    let capturedSpool;
+    let inlineSaves = 0;
+    await page.route("**/api/scanner/captures", (route) => route.fulfill({ json: {
+      id: "fixture", token: "fixture", state: "complete", simulated: true, inventory_spool: capturedSpool,
+      scope_id: capturedSpool.spool_scope_id, result: { ...full, sample_count: 8, stability: "stable" },
+    } }));
+    await page.route("**/api/scanner/captures/fixture/save", (route) => {
+      inlineSaves++;
+      return route.fulfill({ json: { measurement: { id: 1 }, palette_values: full } });
+    });
+    await slot.click();
+    await page.evaluate(({ inventory, hex, lab }) => fillEditor({ ...inventory, inventory, hex, lab, lab_provenance: "measured" }), { inventory: editorSpool, hex, lab });
+    for (const [id, scope] of [[8, "fixture-a:8"], [7, "fixture-b:7"], [7, "fixture-a:7"]]) {
+      capturedSpool = { ...editorSpool, spool_id: id, spool_scope_id: scope };
+      await openScanner();
+      await page.locator("#scanner-inline").check();
+      await capture();
+      const matches = scope === editorSpool.spool_scope_id;
+      assert.equal(await values.locator('option[value="td-only"]').evaluate((option) => option.disabled), !matches);
+      if (!matches) {
+        assert.match(await page.locator("#scanner-review-help").textContent(), /select the same Spoolman spool/);
+        // Force the disabled choice through the DOM to exercise the save handler's guard.
+        await values.evaluate((select) => { select.value = "td-only"; });
+        await page.locator("#scanner-save").click();
+        assert.equal(await values.inputValue(), "color-and-td");
+        assert.equal(inlineSaves, 0);
+        await page.getByRole("button", { name: "Close measurement" }).click();
+      } else {
+        await values.selectOption("td-only");
+        await page.locator("#scanner-save").click();
+        await page.locator("#scanner-dialog").waitFor({ state: "hidden" });
+        assert.equal(inlineSaves, 1);
+        assert.equal(await color.inputValue(), hex);
+        assert.equal(await td.inputValue(), String(full.td_mm));
+      }
+    }
     assert.deepEqual(errors, []);
     console.log("Measurement color choice browser checks passed.");
   } finally {

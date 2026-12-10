@@ -282,7 +282,7 @@ function predictionSettings() {
   const path = byId("td-path");
   const fraction = byId("td-cross-band");
   if (!path.value || !fraction.value || !path.checkValidity() || !fraction.checkValidity()) {
-    throw new Error("Enter an optical path greater than 0 and at most 5 mm, and a cross-band fraction from 0 to 1.");
+    throw new Error("Enter an optical path from 0.001 to 5 mm, and a cross-band fraction from 0 to 1.");
   }
   return { mode, effective_path_mm: Number(path.value), cross_band_fraction: Number(fraction.value) };
 }
@@ -906,7 +906,7 @@ byId("response-profile-file").addEventListener("change", async () => {
   const [file] = byId("response-profile-file").files;
   byId("response-profile-file").value = "";
   if (!file || responseProfileBusy) return;
-  responseProfileBusy = true;
+  responseProfileBusy = "inspecting";
   reviewedResponseProfile = undefined;
   byId("response-profile-review").hidden = true;
   showCalibrationFeedback(byId("response-profile-status"), "Checking the printed response profile…");
@@ -940,7 +940,7 @@ byId("response-profile-palette").addEventListener("click", () => {
 byId("response-profile-activate").addEventListener("click", async () => {
   const profile = reviewedResponseProfile;
   if (!profile || responseProfileBusy || loadingModel || !responsePaletteMatches(profile) || !byId("response-profile-confirm").checked) return;
-  responseProfileBusy = true;
+  responseProfileBusy = "activating";
   refreshResponseProfile();
   showCalibrationFeedback(byId("response-profile-status"), "Applying printed response…");
   try {
@@ -1737,6 +1737,11 @@ function renderReferenceCheck(session, result, busy) {
   for (const [label, value] of rows) list.append(element("dt", "", label), element("dd", "", value));
 }
 
+function inlineSpoolMatchesEditor(session) {
+  const scope = session.inventory?.spool_scope_id;
+  return !session.inline || Boolean(scope && scope === session.capture?.snapshot.inventory_spool?.spool_scope_id);
+}
+
 function renderScanner(session) {
   const capture = session.capture?.snapshot;
   const running = capture?.state === "running";
@@ -1773,8 +1778,9 @@ function renderScanner(session) {
   scannerSave.disabled = busy;
   scannerApplyValues.disabled = busy;
   byId("scanner-apply-label").hidden = !canSave;
-  if (result && !Number.isFinite(result.td_mm)) scannerApplyValues.value = "color-and-td";
-  scannerApplyValues.options[1].disabled = !Number.isFinite(result?.td_mm);
+  const canUseTDOnly = Number.isFinite(result?.td_mm) && inlineSpoolMatchesEditor(session);
+  if (!canUseTDOnly) scannerApplyValues.value = "color-and-td";
+  scannerApplyValues.options[1].disabled = !canUseTDOnly;
   scannerSave.textContent = scannerApplyValues.value === "td-only" ? "Save measurement and use TD" : "Save measurement and use color";
 
   byId("scanner-progress").hidden = !running;
@@ -1800,6 +1806,9 @@ function renderScanner(session) {
     byId("scanner-review-help").textContent = calibrationError || (canSave
       ? "Saving records the full reading in Chroma's local measurement ledger. Choose which values to load into the editor, then select Use filament there to update the palette."
       : "This reading was unstable. Reposition the filament and rescan.");
+    if (canSave && !inlineSpoolMatchesEditor(session)) {
+      byId("scanner-review-help").textContent += " To use TD alone, select the same Spoolman spool in the filament editor.";
+    }
   }
   const pendingMessages = { starting: "Starting capture…", cancelling: "Cancelling capture…", saving: "Saving measurement…" };
   const status = byId("scanner-capture-status");
@@ -2037,6 +2046,10 @@ scannerSave.addEventListener("click", async () => {
   if (!scannerSessionIsCurrent(session) || scannerSave.disabled || scannerSave.hidden) return;
   const capture = session.capture;
   const tdOnly = scannerApplyValues.value === "td-only";
+  if (tdOnly && (!Number.isFinite(capture.snapshot.result?.td_mm) || !inlineSpoolMatchesEditor(session))) {
+    renderScanner(session);
+    return;
+  }
   session.pending = "saving";
   session.error = "";
   renderScanner(session);
@@ -2171,6 +2184,8 @@ byId("conversion-slicer").addEventListener("change", () => {
     clearResponseProfile();
     if (!loadingModel) solve();
     setStatus("Printed response cleared because the slicer changed.");
+  } else if (responseProfileBusy === "activating" && !loadingModel) {
+    solve();
   }
   if (activePrintCalibration && activePrintCalibration.context.slicer !== slicer) {
     activePrintCalibration = undefined;
