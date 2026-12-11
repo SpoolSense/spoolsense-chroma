@@ -1,8 +1,9 @@
 # Nix Mini 3 USB
 
-Status: USB discovery is available in the workbench. An experimental local
-Python probe has captured measurements directly over USB on macOS without SDK
-activation. Web capture is not enabled yet. The release targets are native
+Status: experimental USB discovery, capture, approval and local measurement storage
+are available under Hardware. Capture requires a separately provisioned local
+session file, not included in the repository. Direct USB captures have worked on
+macOS without SDK activation. The release targets are native
 Raspberry Pi/Linux and a Linux Docker host,
 with the device attached to the Chroma host. A browser on another computer does
 not provide USB access to the server.
@@ -110,8 +111,9 @@ References:
 
 In a private installation, open **Hardware**, then choose **Detect Nix**.
 Detection runs only when that button is pressed. It reports possible Nix USB
-devices, an empty result, or an actionable dependency error. It cannot take
-measurements yet. Closing the dialog discards pending discovery responses.
+devices, an empty result, or an actionable dependency error. Scanning is a separate
+button and requires local session setup. Closing the dialog discards unsaved
+captures and ignores late discovery responses.
 The corresponding read-only endpoint is `GET /api/nix/devices`; it returns no
 local device paths and refuses access in public mode.
 
@@ -126,7 +128,8 @@ adds only pyserial and does not require the TD1S library.
 
 Discovery reads operating-system metadata. It does not open any serial port,
 send commands, or verify a device model. Results are marked `candidate` and
-capture availability is explicitly false. It matches the Mini 3 USB ID pair or
+the CLI reports discovery only. The web API reports whether session setup is
+available, which is not a successful connection test. Discovery matches the Mini 3 USB ID pair or
 Nix branding in USB manufacturer/product metadata; an empty list does not prove
 the device is unsupported. Some hosts omit USB metadata. IDs are tied to local port
 paths and are not permanent spool or device identities.
@@ -135,6 +138,50 @@ Paths are hidden by default. `--show-paths` reveals local device paths for
 configuration; some operating systems include identifying text in those paths.
 Avoid posting that output publicly. Public mode (`CHROMA_PUBLIC=1`) refuses
 enumeration before accessing serial metadata.
+
+## Capture and save in Hardware
+
+1. Close the phone connection and any other program using the Nix.
+2. Open **Hardware → Detect Nix** and select the device. Repeat detection after
+   reconnecting USB if the device path has changed.
+3. Enter a printed sample label. Include the recipe, tile number and print run
+   when measuring a calibration coupon.
+4. Place the Nix flush against a flat, fully covered sample area and press
+   **Scan printed sample**. No calibration or settings are written to the device.
+5. Review the color and measured Lab. The reference selector switches the view
+   between D65/2 and D50/2. It does not relabel or modify the measurement.
+6. Choose **Save printed measurement** to retain it in Chroma's local SQLite
+   measurement ledger, or **Download reading JSON** to export it. A failed save
+   leaves the reading available for retry. Repeating Save does not duplicate it.
+
+**Saved Nix measurements** lists the latest 50 readings for viewing and export.
+Each record keeps full-precision D65/2 Lab, both reference results, M2 mode,
+firmware and capture time. It is a printed sample with one reading and unknown
+repeatability, not a TD reading. Saving does not replace a filament color, write
+Spoolman or activate a mixing profile. Associating readings with a print
+calibration recipe is a separate step.
+
+Unsaved readings expire after ten minutes or when the server restarts. Closing
+Hardware discards its pending reading; previously saved records stay in the ledger.
+The server accepts at most 16 pending captures and one USB operation at a time.
+Public mode disables every Nix endpoint, including saved-reading access.
+
+### Local session setup
+
+The experimental reader needs a 21-byte session initialization file provisioned
+separately. The repository does not contain that file, an SDK license or a download
+for it. Public provisioning is still being resolved with the vendor.
+
+For a development installation that already has this file, put it beside the
+configured `CHROMA_DB` as `nix-session.bin`, readable only by the service user.
+Alternatively set `CHROMA_NIX_SESSION_FILE` to its absolute path before starting
+Chroma. Do not put its contents in an environment variable, JSON upload or issue.
+
+For the native Pi service, the default database directory is
+`/var/lib/spoolsense-chroma`; the session file belongs there with owner
+`spoolsense-chroma` and mode `600`. The service user also needs the USB serial
+permissions described in the [Pi guide](raspberry-pi.md). Keep the Pi's existing
+CPU limits and low service priority. Actual Pi USB capture remains untested.
 
 ## Docker diagnostics on Linux
 
@@ -162,6 +209,22 @@ services:
 docker compose run --rm --no-deps web spoolsense-chroma nix devices --show-paths
 ```
 
+For capture, mount an already provisioned local session file read-only in the
+same override, alongside the device mapping:
+
+```yaml
+services:
+  web:
+    volumes:
+      - "./data/nix-session.bin:/run/nix-session.bin:ro"
+    environment:
+      CHROMA_NIX_SESSION_FILE: /run/nix-session.bin
+```
+
+The file must be readable by container UID 10001. Keep it out of Git and do not
+bake it into the image. The `data/` directory is already ignored. Restart the
+container after changing its configuration.
+
 The container remains non-root. It does not need privileged mode or a mount of
 all of `/dev`. USB descriptors may not all be exposed inside a container, so
 compare the host and container results. Enumeration does not verify read/write
@@ -178,8 +241,9 @@ device mapping alone does not forward host USB into that VM.
 2. Confirm the terms for publishing the Python adapter in a GPL-3.0-only project.
    The downloaded SDK is not permission to redistribute its binary or source.
    A vendor request draft is in [nix-usb-protocol-request.txt](nix-usb-protocol-request.txt).
-3. Connect the tested bounded USB reader to a clear approval step in Print
-   calibration. Exercise unplug/reconnect and occupied-port behavior on hardware.
+3. Connect saved printed readings to a recipe in Print calibration. Hardware
+   capture already has explicit approval and JSON export. Exercise unplug/reconnect
+   and occupied-port behavior on each target host.
    Device calibration and setting changes must remain separate from measurement.
 4. Preserve full-precision Lab, reference illuminant, observer, mode, timestamp,
    instrument, recipe, tile number and print run. Require actual D65/2 data for

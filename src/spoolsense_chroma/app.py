@@ -138,7 +138,7 @@ def create_app(
     app.include_router(inventory.router())
     app.include_router(printers.router())
     app.include_router(rfid.router())
-    app.include_router(nix_router(public=public))
+    app.include_router(nix_router(public=public, db_path=db_path))
     app.include_router(
         scanner_router(db_path, public=public, service=scanner, inventory=inventory, printers=printers)
     )
