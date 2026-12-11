@@ -586,6 +586,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+nix = [
+    { name = "pyserial" },
+]
 rfid = [
     { name = "paho-mqtt" },
 ]
@@ -609,11 +612,12 @@ requires-dist = [
     { name = "lxml" },
     { name = "numpy" },
     { name = "paho-mqtt", marker = "extra == 'rfid'", specifier = ">=2.1,<3" },
+    { name = "pyserial", marker = "extra == 'nix'", specifier = "==3.5" },
     { name = "pyserial", marker = "extra == 'scanner'", specifier = "==3.5" },
     { name = "python-multipart" },
     { name = "uvicorn" },
 ]
-provides-extras = ["scanner", "rfid"]
+provides-extras = ["nix", "scanner", "rfid"]
 
 [package.metadata.requires-dev]
 dev = [

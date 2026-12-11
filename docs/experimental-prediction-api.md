@@ -16,8 +16,8 @@ Supply the TD1S device-reported `hex` and `td_mm` on each filament. This mode us
 hex even if the filament also has independent measured Lab. It needs neither
 `response_profile` nor `print_context`. Optical tuning fields are rejected;
 the versioned rule is fixed. Results and exports identify `td1s-layer-v1`.
-An active slot without TD falls back to the unchanged color-only model for the
-entire recipe. See [scanner sidewall prediction](scanner-sidewall-prediction.md)
+An active slot without TD uses Yule–Nielsen n=3 with the reported hex values for
+the entire recipe. See [scanner sidewall prediction](scanner-sidewall-prediction.md)
 for the fitted rule, development evidence and limits.
 
 The separate, earlier TD sensitivity experiment remains available:
@@ -55,8 +55,11 @@ display names may change.
 ## Reading results
 
 Each recipe reports its `prediction_source` and a `color_only_comparison` for
-the same physical ratios. With a matching calibration profile, an exact
-measured lookup recipe takes precedence over either experimental model.
+the same physical ratios. The comparison's `input_basis` is `scanner-hex` in
+TD1S mode, matching its missing-TD fallback. In other modes it is `palette`,
+which uses measured Lab when available and hex otherwise. With a matching
+calibration profile, an exact measured lookup recipe takes precedence over the
+prediction models.
 Photo estimates and TD assumptions alone do not establish physical accuracy.
 
 The solver uses the selected model to rank recipes. Optical adjustments leave

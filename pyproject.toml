@@ -21,6 +21,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+nix = ["pyserial==3.5"]
 scanner = ["biqu-td1s==1.0.0", "pyserial==3.5"]
 rfid = ["paho-mqtt>=2.1,<3"]
 

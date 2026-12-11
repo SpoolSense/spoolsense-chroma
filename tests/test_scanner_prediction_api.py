@@ -95,6 +95,36 @@ def test_scanner_uses_device_hex_even_if_independent_lab_is_present():
     assert result["predicted_hex"] == "#FF0000"
 
 
+def test_scanner_comparison_and_missing_td_fallback_report_hex_input_basis():
+    body = {
+        "targets": ["#FF0000"],
+        "filaments": [
+            {
+                "name": "Scanner blue",
+                "hex": "#0000FF",
+                "lab": list(hex_to_lab("#FF0000")),
+                "lab_provenance": "measured",
+                "td_mm": 1.4,
+            }
+        ],
+        "prediction": {"mode": "td1s-sidewall"},
+    }
+    scanner = _solve(SolveInput(**body))["recipes"][0]
+    assert scanner["color_only_comparison"]["input_basis"] == "scanner-hex"
+    assert scanner["color_only_comparison"]["predicted_hex"] == "#0000FF"
+
+    body["filaments"][0]["td_mm"] = None
+    fallback = _solve(SolveInput(**body))["recipes"][0]
+    assert fallback["prediction_source"] == "color-only-missing-td"
+    assert fallback["predicted_hex"] == "#0000FF"
+    assert fallback["color_only_comparison"] == scanner["color_only_comparison"]
+
+    body["prediction"] = {"mode": "color-only"}
+    color_only = _solve(SolveInput(**body))["recipes"][0]
+    assert color_only["color_only_comparison"]["input_basis"] == "palette"
+    assert color_only["predicted_hex"] == "#FF0000"
+
+
 @pytest.mark.parametrize("extra", [{"effective_path_mm": 0.3}, {"cross_band_fraction": 0.5}])
 def test_fixed_scanner_model_rejects_unrecorded_tuning(extra):
     with pytest.raises(ValidationError):

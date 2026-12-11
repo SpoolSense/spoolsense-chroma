@@ -199,9 +199,10 @@ def _solve(body: SolveInput) -> dict:
         warnings.append(
             "Mixed materials selected. Use compatible filaments of the same material."
         )
+    scanner_prediction = body.prediction.mode == "td1s-sidewall"
     labs = [
         Lab(*f.lab)
-        if f.lab_provenance == "measured" and body.prediction.mode != "td1s-sidewall"
+        if f.lab_provenance == "measured" and not scanner_prediction
         else hex_to_lab(f.hex)
         for f in body.filaments
     ]
@@ -216,7 +217,7 @@ def _solve(body: SolveInput) -> dict:
         )
         if lookup is not None:
             warnings.append("Exact measured printed recipes take precedence over photo estimates.")
-    elif body.prediction.mode == "td1s-sidewall":
+    elif scanner_prediction:
         model = ScannerSidewallLayerModel([f.td_mm for f in body.filaments])
         mix_model = SCANNER_LAYER_MODEL_ID + ("+measured-lookup" if lookup else "")
         warnings[0] = (
@@ -228,7 +229,7 @@ def _solve(body: SolveInput) -> dict:
         if lookup is not None:
             warnings.append("Exact measured printed recipes take precedence over the TD1S sidewall estimate.")
         if any(f.td_mm is None for f in body.filaments):
-            warnings.append("Recipes with any missing TD use color-only predictions. This mixes prediction methods during recipe selection.")
+            warnings.append("TD1S recipes with missing TD use scanner hex alone for color prediction. This mixes prediction methods during recipe selection.")
     elif body.prediction.mode == "td-experimental":
         model = TDSidewallMixingModel([f.td_mm for f in body.filaments], body.prediction)
         mix_model = "td-neighbor-v1" + ("+measured-lookup" if lookup else "")
@@ -278,11 +279,18 @@ def _solve(body: SolveInput) -> dict:
         comparison = evaluate_recipe(
             hex_to_lab(target), labs, recipe["indices"], recipe["ratios"], model=baseline
         )
-        recipes.append({**recipe, "overridden": override is not None,
-                        "prediction_source": source,
-                        "color_only_comparison": {key: comparison[key] for key in
-                            ("predicted_hex", "predicted_lab", "delta_e")}})
-        if body.prediction.mode == "td1s-sidewall":
+        recipes.append({
+            **recipe,
+            "overridden": override is not None,
+            "prediction_source": source,
+            "color_only_comparison": {
+                "input_basis": "scanner-hex" if scanner_prediction else "palette",
+                "predicted_hex": comparison["predicted_hex"],
+                "predicted_lab": comparison["predicted_lab"],
+                "delta_e": comparison["delta_e"],
+            },
+        })
+        if scanner_prediction:
             singles = [
                 evaluate_recipe(
                     hex_to_lab(target), labs, [slot], [1.0], model=model,
