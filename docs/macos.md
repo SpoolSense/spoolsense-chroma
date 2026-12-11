@@ -29,15 +29,25 @@ For a downloaded script, use `/bin/bash install-macos.sh --port 8001`.
 `--no-start` installs without starting Chroma. `--no-open` starts without opening
 the browser.
 
-## Start, stop and update
+## Launch Chroma
 
-Double-click the desktop launcher to start Chroma and open the page. These
-commands also work in Terminal:
+Double-click **SpoolSense Chroma.command** on the Desktop. Chroma starts and
+opens in your browser. No Terminal command is needed to launch it.
+
+## Check status
+
+To check whether Chroma is running, open Terminal and run this command.
+It reports **Running** or **Stopped** without changing anything:
 
 ```sh
-"$HOME/Library/Application Support/SpoolSense Chroma/chroma" start
-"$HOME/Library/Application Support/SpoolSense Chroma/chroma" stop
 "$HOME/Library/Application Support/SpoolSense Chroma/chroma" status
+```
+
+## Update Chroma
+
+To install the latest version, open Terminal and run this command:
+
+```sh
 "$HOME/Library/Application Support/SpoolSense Chroma/chroma" update
 ```
 
