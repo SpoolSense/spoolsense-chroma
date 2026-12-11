@@ -30,6 +30,7 @@ from .print_calibration import (
 )
 from .reader import read_3mf
 from .reference import REFERENCE_FILENAME, annotate_reference, reference_3mf
+from .response_profile import PrintedResponseProfile
 from .storage import ColorStore, FilamentColor
 from .sync import (
     CATALOGUES,
@@ -259,6 +260,10 @@ def create_app(
     async def palette_advisor(body: AdvisorInput):
         return await compute(lambda: advise(body, db_path, public=public))
 
+    @app.post("/api/response-profile/inspect")
+    async def inspect_response_profile(profile: PrintedResponseProfile):
+        return profile.model_dump(mode="json")
+
     @app.post("/api/calibration/inspect")
     async def inspect_calibration(profile: PrintCalibrationProfile):
         return await compute(_calibration_report, profile)
@@ -295,6 +300,8 @@ def create_app(
                 target=body.slicer,
                 warnings=result["warnings"],
                 mix_model=result["mix_model"],
+                prediction=result["prediction"],
+                response_profile=result.get("response_profile"),
                 calibration=(
                     body.calibration.model_dump(mode="json") if body.calibration else None
                 ),
@@ -340,6 +347,13 @@ def create_app(
                     targets,
                     scene=scene,
                     target=body.slicer,
+                    prediction=result["prediction"],
+                    mix_model=result["mix_model"],
+                    **{
+                        key: result[key]
+                        for key in ("response_profile", "print_context")
+                        if key in result
+                    },
                 )
 
             converted = await compute(build)

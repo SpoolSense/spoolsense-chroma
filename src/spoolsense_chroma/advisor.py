@@ -32,6 +32,8 @@ class AdvisorInput(SolveInput):
 
     @model_validator(mode="after")
     def advisor_limits(self):
+        if self.prediction.mode != "color-only":
+            raise ValueError("The extra-color advisor currently requires color-only prediction")
         if len(self.filaments) >= MAX_FILAMENTS:
             raise ValueError(
                 "Remove a filament before asking which additional color to add"
