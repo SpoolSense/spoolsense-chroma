@@ -9,7 +9,7 @@ import numpy as np
 
 from .colors import Lab, delta_e_2000, lab_to_hex, validate_lab
 from .limits import MAX_FILAMENTS
-from .mixing import MixingModel, NaiveLabMixingModel
+from .mixing import IndexedMixingModel, MixingModel, NaiveLabMixingModel
 
 type RecipeLookup = Callable[[Sequence[int], Sequence[float]], Lab | None]
 
@@ -35,18 +35,21 @@ def _recipe_result(
 
 
 def _predict(
-    model: MixingModel,
+    model: MixingModel | IndexedMixingModel,
     selected: list[Lab],
     indices: Sequence[int],
     ratios: list[float],
     measured_lookup: RecipeLookup | None,
 ) -> tuple[Lab, bool | None]:
-    if measured_lookup is None:
-        return model.predict(selected, ratios), None
-    measured = measured_lookup(indices, ratios)
-    if measured is not None:
-        return measured, True
-    return model.predict(selected, ratios), False
+    if measured_lookup is not None:
+        measured = measured_lookup(indices, ratios)
+        if measured is not None:
+            return measured, True
+    # Models with per-spool properties must use slot identity, not Lab equality.
+    indexed_predict = getattr(model, "predict_recipe", None)
+    prediction = (indexed_predict(selected, indices, ratios) if indexed_predict is not None
+                  else model.predict(selected, ratios))
+    return prediction, None if measured_lookup is None else False
 
 
 def evaluate_recipe(
@@ -55,7 +58,7 @@ def evaluate_recipe(
     indices: list[int],
     ratios: list[float],
     *,
-    model: MixingModel,
+    model: MixingModel | IndexedMixingModel,
     measured_lookup: RecipeLookup | None = None,
 ) -> dict:
     """Report a recipe with prevalidated slot indices and shares."""
@@ -74,7 +77,7 @@ def solve_recipes(
     *,
     step_percent: int = 10,
     max_components: int = 3,
-    model: MixingModel | None = None,
+    model: MixingModel | IndexedMixingModel | None = None,
     measured_lookup: RecipeLookup | None = None,
     additional_recipes: Sequence[dict] = (),
 ) -> list[dict]:
@@ -133,7 +136,7 @@ def solve_recipe_plan(
     *,
     step_percent: int = 10,
     max_components: int = 3,
-    model: MixingModel | None = None,
+    model: MixingModel | IndexedMixingModel | None = None,
     measured_lookup: RecipeLookup | None = None,
     additional_recipes: Sequence[dict] = (),
     prefer_fewer_filaments: bool = False,
