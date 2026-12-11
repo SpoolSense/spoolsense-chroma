@@ -23,10 +23,23 @@ async function main() {
       return response.json();
     }
 
-    let result = await solved(() => page.locator("#prediction-mode").selectOption("td-experimental"));
+    const mode = page.locator("#prediction-mode");
+    let result = await solved(() => mode.selectOption("td1s-sidewall"));
+    assert(result.recipes.some((r) => r.prediction_source === "color-only-missing-td"));
+    const recipes = page.locator("#recipes");
+    assert.match(await recipes.textContent(), /Scanner hex only: missing TD/);
+    assert.match(await recipes.textContent(), /Same recipe, scanner hex only/);
+    await page.getByRole("button", { name: /^Edit slot 1,/ }).click();
+    for (const [id, value] of [["lab-l", "55"], ["lab-a", "3"], ["lab-b", "4"]]) {
+      await page.locator(`#${id}`).fill(value);
+    }
+    assert.match(await page.locator("#editor-color-source").textContent(), /TD1S sidewall prediction uses scanner hex and TD/);
+    await page.locator("#close-dialog").click();
+
+    result = await solved(() => mode.selectOption("td-experimental"));
     assert.equal(result.prediction.mode, "td-experimental");
     assert(result.recipes.some((r) => r.prediction_source === "color-only-missing-td"));
-    assert.match(await page.locator("#recipes").textContent(), /Same recipe, color only/);
+    assert.match(await recipes.textContent(), /Same recipe, color only/);
     assert.equal(await page.locator("#palette-advisor").isDisabled(), true);
 
     for (let slot = 1; slot <= 5; slot++) {
@@ -58,7 +71,7 @@ async function main() {
     assert.equal(exported.mix_model, "td-neighbor-v1");
     assert.equal(exported.prediction.effective_path_mm, 0.3);
     assert(exported.recipes.every((r) => r.prediction_source && r.color_only_comparison));
-    result = await solved(() => page.locator("#prediction-mode").selectOption("color-only"));
+    result = await solved(() => mode.selectOption("color-only"));
     assert.equal(result.mix_model, "yule-nielsen-n3");
     assert.equal(await page.locator("#td-prediction-options").isVisible(), false);
     assert.deepEqual(errors, []);

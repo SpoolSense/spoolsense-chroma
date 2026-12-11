@@ -208,16 +208,27 @@ function renderRecipes() {
   }
   let poorMatches = 0;
   const tiles = new Map(scene.reference_test?.tiles.map((tile) => [tile.hex, tile]));
+  const mode = solution.prediction?.mode;
+  const scannerHexOnly = mode === "td1s-sidewall";
+  const methods = {
+    "spool-response": "Printed response estimate",
+    "td1s-sidewall": "TD1S sidewall estimate",
+    "color-only": "Color only",
+    "td-experimental": "Experimental color + TD",
+    "color-only-missing-td": scannerHexOnly ? "Scanner hex only: missing TD" : "Color only: missing TD",
+    "single-filament": "Single filament: no mixing",
+    "measured-recipe": "Measured printed recipe",
+  };
   solution.recipes.forEach((recipe, index) => {
     const row = element("tr");
     const { hex } = scene.targets[index];
     const targetCell = hexCell(hex, true, tiles.get(hex));
     const predictedCell = hexCell(recipe.predicted_hex);
-    const methods = { "spool-response": "Printed response estimate", "td1s-sidewall": "TD1S sidewall estimate", "color-only": "Color only", "td-experimental": "Experimental color + TD", "color-only-missing-td": "Color only: missing TD", "single-filament": "Single filament: no mixing", "measured-recipe": "Measured printed recipe" };
     predictedCell.append(element("small", "match-label", methods[recipe.prediction_source] || "Color only"));
-    if (solution.prediction?.mode !== "color-only" && recipe.color_only_comparison) {
+    if (mode !== "color-only" && recipe.color_only_comparison) {
       const comparison = recipe.color_only_comparison;
-      const compared = element("small", "match-label", `Same recipe, ${solution.prediction.mode === "spool-response" ? "raw palette" : "color only"}: ${comparison.predicted_hex} · ΔE ${comparison.delta_e.toFixed(1)}`);
+      const basis = scannerHexOnly ? "scanner hex only" : mode === "spool-response" ? "raw palette" : "color only";
+      const compared = element("small", "match-label", `Same recipe, ${basis}: ${comparison.predicted_hex} · ΔE ${comparison.delta_e.toFixed(1)}`);
       compared.hidden = !advancedOptions;
       predictedCell.append(compared);
     }
@@ -1153,9 +1164,14 @@ function updateEditorColorSource(message = "") {
     return;
   }
   const entered = labInputs.filter((input) => input.value !== "").length;
-  const prediction = entered === labInputs.length ? (editorColor.lab_provenance === "derived" ? "Predictions will use Lab derived from hex." : "Predictions will use measured CIELAB.")
-    : entered ? "Complete all three CIELAB fields to use measurements."
-    : "Predictions will use a hex estimate.";
+  let prediction = "Predictions will use a hex estimate.";
+  if (entered && entered < labInputs.length) {
+    prediction = "Complete all three CIELAB fields to use measurements.";
+  } else if (byId("prediction-mode").value === "td1s-sidewall") {
+    prediction = "TD1S sidewall prediction uses scanner hex and TD.";
+  } else if (entered) {
+    prediction = editorColor.lab_provenance === "derived" ? "Predictions will use Lab derived from hex." : "Predictions will use measured CIELAB.";
+  }
   status.textContent = `${colorSource(editorColor)}. ${message}${prediction}`;
 }
 

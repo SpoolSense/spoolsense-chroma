@@ -155,6 +155,20 @@ async function main() {
     assert.equal(await page.evaluate(() => Boolean(activeResponseProfile)), false);
     assert((await page.locator("#recipes tr").count()) > 0);
     await page.unroute("**/api/solve");
+
+    // Switching from an invalid TD experiment to printed response hides its error.
+    await page.locator("#response-profile-close").click();
+    await solveAction(() => page.locator("#prediction-mode").selectOption("td-experimental"));
+    await page.locator("#td-path").fill("0");
+    await page.locator("#td-path").blur();
+    const predictionError = page.locator("#prediction-settings-error");
+    await predictionError.waitFor({ state: "visible" });
+    await page.locator("#response-profile-open").click();
+    await page.locator("#response-profile-confirm").check();
+    await solveAction(() => page.locator("#response-profile-activate").click());
+    await page.locator("#response-profile-close").click();
+    assert.equal(await page.locator("#prediction-mode").inputValue(), "spool-response");
+    assert.equal(await predictionError.isVisible(), false);
     assert.deepEqual(errors, []);
     console.log("Printed response browser checks passed: explicit activation, raw data, export, mobile, palette and slicer invalidation.");
   } finally { await browser.close(); }
