@@ -385,6 +385,7 @@ install_service() {
   sudo systemctl daemon-reload
   printf '%s\n' "access=$ACCESS" "hosts=$HOSTS" "port=$PORT" "scanner=$SCANNER" "rfid=$RFID" "channel=$CHANNEL" > "$WORK/installer.conf"
   sudo install -D -m 0644 "$WORK/installer.conf" "$CONFIG"
+  sudo install -D -m 0755 "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/update.sh" "$ROOT/usr/local/bin/spoolsense-chroma-update"
 }
 
 start_service() {
@@ -414,10 +415,18 @@ show_result() {
   fi
   say "Status: systemctl status $SERVICE.service"
   say "Logs:   sudo journalctl -u $SERVICE.service -n 50"
+  say "Update: $ROOT/usr/local/bin/spoolsense-chroma-update"
   say "The CPU limits do not guarantee Klipper timing. Try a conversion with the printer idle first."
 }
 
 main() {
+  if [ "${1:-}" = --update ]; then
+    shift
+    if [ ! -x "$ROOT/usr/local/bin/spoolsense-chroma-update" ]; then
+      fail "The trusted updater is not installed yet. See docs/native-updates.md."
+    fi
+    exec bash "$ROOT/usr/local/bin/spoolsense-chroma-update" "$@"
+  fi
   if [ "$#" -ne 0 ]; then fail "This installer takes no arguments."; fi
   check_system
   load_config

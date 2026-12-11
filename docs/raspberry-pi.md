@@ -202,3 +202,8 @@ search work; physical Pi performance at that capacity has not been measured.
 
 This setup targets 64-bit Raspberry Pi OS. It has not been tested on physical
 Raspberry Pi hardware, and the virtual-machine timings are not Pi benchmarks.
+
+## Updating an installer-managed service
+
+Run `spoolsense-chroma-update` as your normal login
+user while the printer is idle. [Update and recovery details](native-updates.md).

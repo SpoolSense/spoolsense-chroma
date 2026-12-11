@@ -260,13 +260,14 @@ Keep those backups private because connection settings can contain credentials.
 The browser palette and exported print-calibration JSON need their own copies.
 Uploaded models are discarded after processing; keep the originals and downloads.
 
-For later updates, back up first and keep any installed extras. In the source
-checkout, use `git pull --ff-only origin dev`. On the Pi, update
-`/opt/spoolsense-chroma` as the service account, stop the service before
-`uv sync`, pass `--extra scanner` or `--extra rfid` when
-`/etc/spoolsense-chroma/installer.conf` shows them as `1`, and restart afterward.
-Running the installer again does not update Chroma. For Docker,
-run `docker compose up -d --build` after updating. Local Docker settings belong
+For later updates, back up first. Installer-managed Pi/Linux installations use
+`spoolsense-chroma-update`. This keeps the saved extras
+and service settings, and attempts recovery if the updated application fails.
+[Update instructions, including older installations](native-updates.md).
+
+For Docker,
+update the source checkout with `git pull --ff-only origin dev`, then run
+`docker compose up -d --build`. Local Docker settings belong
 in `.env` and `compose.override.yaml`, which Git ignores, so the pull stays
 clean. If you edited `compose.yaml` for a TD1S earlier, move those lines to
 `compose.override.yaml` first, then run `git restore compose.yaml`. A Git

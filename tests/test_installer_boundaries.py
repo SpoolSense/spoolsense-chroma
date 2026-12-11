@@ -159,8 +159,16 @@ def test_uv_suitability_boundary(host, version, downloads):
     code, out, calls = host.run(YES, **env)
     assert code == 0, out
     assert any(".tar.gz" in call for call in calls) == downloads
-    installs = [c for c in calls if c.startswith("sudo install -D -m 0755 ")]
-    assert installs and all(c.endswith(f"{host.app}/.local/bin/uv") for c in installs)
+    installs = [
+        c
+        for c in calls
+        if c.startswith("sudo install -D -m 0755 ")
+        and c.endswith(f"{host.app}/.local/bin/uv")
+    ]
+    assert len(installs) == 1
+    assert (host.root / "usr/local/bin/spoolsense-chroma-update").read_bytes() == (
+        ROOT / "scripts/update.sh"
+    ).read_bytes()
     if downloads:
         assert "Downloading uv 0.12.3" in out
     else:
@@ -176,9 +184,9 @@ def test_missing_dialout_group_skips_usermod_with_a_note(host):
     assert host.sync_call(" --extra scanner") in calls
 
 
-def test_installer_takes_no_arguments(host):
+def test_installer_rejects_unknown_arguments(host):
     result = subprocess.run(
-        ["bash", str(INSTALLER), "--update"],
+        ["bash", str(INSTALLER), "--unknown"],
         capture_output=True,
         text=True,
         timeout=30,
@@ -192,6 +200,26 @@ def test_installer_takes_no_arguments(host):
     )
     assert result.returncode != 0
     assert "takes no arguments" in result.stdout + result.stderr
+
+
+def test_installer_update_requires_trusted_launcher_and_forwards_arguments(host):
+    env = {
+        "PATH": f"{host.bin}:/usr/bin:/bin",
+        "HOME": str(host.tmp),
+        "CHROMA_INSTALL_ROOT": str(host.root),
+        "STUB_LOG": str(host.log),
+    }
+    command = ["bash", str(INSTALLER), "--update", "--yes"]
+    result = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
+    assert result.returncode != 0
+    assert "trusted updater is not installed" in result.stderr
+    launcher = host.root / "usr/local/bin/spoolsense-chroma-update"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text('#!/bin/bash\nprintf "trusted:%s\\n" "$*"\n')
+    launcher.chmod(0o755)
+    result = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
+    assert result.returncode == 0
+    assert "trusted:--yes" in result.stdout
 
 
 def test_port_check_runs_when_active_but_the_port_changed(host):
