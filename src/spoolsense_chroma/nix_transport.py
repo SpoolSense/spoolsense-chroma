@@ -40,6 +40,8 @@ def _exchange(port, command: bytes, count: int | None = None) -> bytes:
         raise NixCaptureError("Nix USB response timed out or was incomplete.")
     if count is None and len(result) == target:
         raise NixCaptureError("Nix USB response exceeded its size limit.")
+    if count is not None and port.in_waiting:
+        raise NixCaptureError("Unexpected trailing Nix data; reconnect the device.")
     return bytes(result)
 
 

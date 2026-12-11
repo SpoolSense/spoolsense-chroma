@@ -214,3 +214,10 @@ def test_variable_response_idle_timeout_restarts_with_each_fragment(monkeypatch)
     port, _, _ = install_port(monkeypatch, read_interval=0.1)
     assert nix._exchange(port, SESSION, 1) == b"\x02"
     assert nix._exchange(port, bytes.fromhex("a0 03 c0")) == b"F0.0.0\0"
+
+
+def test_trailing_measurement_bytes_are_rejected(monkeypatch):
+    port, _, _ = install_port(monkeypatch, replies={b"\xc1\x02": PAYLOAD + b"extra"})
+    with pytest.raises(nix.NixCaptureError, match="trailing"):
+        nix.capture_mini3(SESSION)
+    assert port.closed and not nix._LOCK.locked()
