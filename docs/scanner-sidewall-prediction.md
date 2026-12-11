@@ -65,11 +65,15 @@ spool-specific estimates and must not be confused with this preview.
 4. For physical recipe weights `w`, calculate `mean_T = sum(w*T)` and optical
    weights `w * (1 + 0.5 * (mean_T - T))`. These weights affect only the forecast.
 5. Export the original physical recipe percentages. Record the model version,
-   selected inputs, prediction source, and same-recipe color-only comparison.
+   selected inputs, prediction source, and same-recipe scanner-hex comparison.
 
 If any participating slot has unknown TD, the entire recipe uses the original
-n=3 color-only model with the untransformed inputs. The result is labeled
-**Color only: missing TD**. A missing TD on a zero-share slot has no effect.
+n=3 model with the untransformed scanner hex colors. The result is labeled
+**Scanner hex only: missing TD**. A missing TD on a zero-share slot has no effect.
+The same-recipe **Scanner hex only** comparison also uses these hex colors.
+Both differ from selecting ordinary **Color only**, which honors separately
+measured Lab when present. The API identifies the comparison basis as
+`scanner-hex`; other prediction modes report `palette`.
 An explicitly supplied exact measured-recipe lookup still takes precedence.
 
 These coefficients are shared across all slots. There is no branch based on
