@@ -102,6 +102,7 @@ def create_app(
     from .inventory_api import InventoryAccess
     from .printer_api import PrinterAccess
     from .rfid_api import RfidAccess
+    from .saved_measurements_api import saved_measurements_router
     from .scanner import ScannerService
     from .scanner_api import scanner_router
 
@@ -137,6 +138,7 @@ def create_app(
     app.include_router(inventory.router())
     app.include_router(printers.router())
     app.include_router(rfid.router())
+    app.include_router(saved_measurements_router(db_path, public=public))
     app.include_router(
         scanner_router(db_path, public=public, service=scanner, inventory=inventory, printers=printers)
     )
@@ -212,6 +214,7 @@ def create_app(
         return {
             "public": public,
             "scanner_available": not public,
+            "saved_measurements_available": not public,
             "inventory_available": not public,
             "max_upload_bytes": MAX_UPLOAD,
             "max_filaments": MAX_FILAMENTS,
