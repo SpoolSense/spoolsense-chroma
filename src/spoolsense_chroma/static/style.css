@@ -104,6 +104,18 @@ tbody th { font-weight: inherit; }
 .recipe-preference { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding: 8px 18px 0; font-size: .8rem; }
 .recipe-preference #filament-tolerance-option { display: flex; align-items: center; gap: 6px; }
 .recipe-preference #filament-tolerance { display: inline-block; width: 76px; margin: 0; }
+#advanced-toggle { margin: 0 18px 12px; }
+#advanced-toggle[aria-expanded="true"] { background: var(--tint); border-color: #bdcec4; color: var(--accent); }
+#advanced-settings { display: flex; flex-wrap: wrap; align-items: start; gap: 16px 10px; margin: 0 18px 16px; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: #f8faf7; }
+#advanced-settings > :not(button) { width: 100%; min-width: 0; }
+#advanced-settings .recipe-preference { padding: 0; }
+#advanced-settings > .recipe-preference:first-child label { display: grid; gap: 8px; width: min(100%, 420px); min-width: 0; font-weight: 650; }
+#advanced-settings select { width: 100%; min-width: 0; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--ink); font: inherit; font-weight: 400; }
+#advanced-settings > .button { min-height: 40px; max-width: 100%; white-space: normal; text-align: center; }
+#advanced-settings > .recipe-preference:not(:first-child) { border-top: 1px solid var(--line); padding-top: 16px; }
+#advanced-settings .table-note { padding: 0; }
+#advanced-settings fieldset { min-width: 0; margin: 0; }
+#advanced-settings .form-error { margin: 0; }
 .metric.caution { color: var(--warning); background: #fbf0db; }
 .match-label { display: block; margin-top: 5px; color: var(--warning); font-size: .72rem; font-weight: 650; }
 .warnings { padding: 8px 18px 12px; color: var(--warning); font-size: .79rem; overflow-wrap: anywhere; }
