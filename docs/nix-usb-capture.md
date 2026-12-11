@@ -44,7 +44,7 @@ A local diagnostic command is available for development:
 
 ```sh
 uv run --no-sync spoolsense-chroma nix devices
-uv run --no-sync python tools/nix_usb_probe.py --session-file /path/to/local-session.bin
+uv run --no-sync python tools/nix_usb_probe.py
 ```
 
 With several devices attached, copy the chosen device's `id` from the discovery
@@ -52,12 +52,11 @@ JSON and pass `--device-id ID_FROM_DISCOVERY` to the probe. Discovery does not o
 a serial port. The probe requires an exact Mini 3 USB identifier and refuses an
 ambiguous selection. Run discovery again after reconnecting if the port changes.
 
-The session initialization packet is provisioned separately and is not committed
-or printed. It is distinct from an SDK evaluation license. No SDK binaries,
-decompiled source or real session keys are included. Packaging that initialization
-for public installations remains unresolved; the local hardware experiment does
-not settle redistribution terms. The Hardware page supports explicit capture,
-review, save and JSON export when this local file has been provisioned.
+The package includes the initialization command extracted from NixUniversalSDK
+4.2.4 during protocol research. The reader uses no vendor runtime or SDK
+activation. `--session-file` remains available for an explicit local override.
+No SDK binaries or decompiled source are included. Vendor confirmation of the
+protocol and redistribution terms remains outstanding.
 
 ## Development status
 
@@ -68,7 +67,7 @@ uv sync --locked --extra nix
 ```
 
 Keep other extras used by the installation when syncing. The local probe requires
-a separately provisioned session initialization file. That file is not included.
+the bundled session initialization command.
 No measurement is saved to a filament palette, Spoolman, or a calibration profile
 by this command. The reader refuses `CHROMA_PUBLIC=1` before accessing USB.
 
@@ -85,7 +84,6 @@ Reference: [vendor package](https://www.nuget.org/packages/NixUniversalSDK/4.2.4
 The color conversion uses the existing colour-science dependency and preserves
 D50/2 and D65/2 Lab separately. RGB is a clipped display approximation.
 
-Remaining work includes linking readings to print-calibration recipes, session
-initialization provisioning for public releases, wider color comparisons, and real Raspberry Pi
+Remaining work includes linking readings to print-calibration recipes, wider color comparisons, and real Raspberry Pi
 and Linux Docker USB tests. A browser running on a different computer cannot
 provide its USB device to the Chroma server.
