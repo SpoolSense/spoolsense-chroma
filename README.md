@@ -244,6 +244,13 @@ readings are labeled and kept separate from real spool measurements.
 Public mode disables host scanner access.
 See [setup and hardware test checklist](docs/scanner.md).
 
+## Native macOS installation
+
+The [Mac installer](docs/macos.md) installs a private Python runtime, scanner
+support and a desktop launcher. It provides start, stop, update and uninstall
+commands, keeps measurements in Application Support, and connects directly to
+USB devices on the Mac. Docker and Homebrew are not required.
+
 ## Nix Mini 3 USB development
 
 The optional `nix` extra adds **Hardware → Nix Mini 3 USB** for detecting a device,

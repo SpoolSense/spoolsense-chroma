@@ -9,7 +9,9 @@ Choose a setup:
 | Where Chroma will run | Use |
 | --- | --- |
 | Raspberry Pi alongside Klipper or a similar printer stack | [Native service](#raspberry-pi-with-klipper), with a separate Python environment and resource limits |
-| Local computer, home server or dedicated Pi | [Docker Compose](#docker-on-a-local-computer-or-server), with persistent storage |
+| Mac with USB scanners | [Native Mac installer](macos.md), with a desktop launcher |
+| Linux computer or home server | [Docker Compose](#docker-on-a-local-computer-or-server), with persistent storage |
+| Mac or Windows without USB scanners | Docker Compose for the browser workbench; USB forwarding is not included |
 
 The application is currently on `dev`. These instructions deliberately check out
 that branch; `main` does not yet contain the application. This is a development

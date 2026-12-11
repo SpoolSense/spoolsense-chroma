@@ -1,0 +1,189 @@
+import argparse
+import importlib.util
+import json
+import plistlib
+import subprocess
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+
+@pytest.fixture
+def manager(monkeypatch):
+    path = Path(__file__).resolve().parents[1] / "scripts/macos-manager.py"
+    spec = importlib.util.spec_from_file_location("macos_manager", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "loaded", lambda root: False)
+    monkeypatch.setattr(module, "port_available", lambda port: True)
+    monkeypatch.setattr(module, "run", Mock())
+    return module
+
+
+@pytest.fixture
+def setup_args(tmp_path):
+    source = tmp_path / "source"
+    (source / "scripts").mkdir(parents=True)
+    for name in ("pyproject.toml", "uv.lock", "scripts/install-macos.sh"):
+        (source / name).write_text("test source\n")
+    (source / "data").mkdir()
+    (source / "data/private.sqlite3").write_text("do not copy")
+    return argparse.Namespace(
+        root=tmp_path / "Application Support/Chroma",
+        source=source,
+        ref="dev",
+        port=8123,
+        no_start=True,
+        no_open=True,
+        launcher=tmp_path / "Desktop/SpoolSense Chroma.command",
+    )
+
+
+def test_install_creates_isolated_runtime_and_local_service(manager, setup_args):
+    manager.install(setup_args)
+    root = setup_args.root
+    assert (root / "current").is_symlink()
+    assert not (root / "current/data").exists()
+    service = plistlib.loads((root / "service.plist").read_bytes())
+    assert service["ProgramArguments"][-4:] == ["--host", "127.0.0.1", "--port", "8123"]
+    assert service["EnvironmentVariables"]["CHROMA_DB"] == str(
+        root / "data/colors.sqlite3"
+    )
+    assert service["RunAtLoad"] is True
+    assert service["Label"] == manager.label(root)
+    args = manager.run.call_args.args
+    assert args[1:] == (
+        "sync",
+        "--locked",
+        "--python",
+        "3.12",
+        "--no-dev",
+        "--extra",
+        "scanner",
+        "--extra",
+        "nix",
+        "--extra",
+        "rfid",
+    )
+    assert manager.run.call_args.kwargs["env"]["UV_PYTHON_INSTALL_DIR"] == str(
+        root / "python"
+    )
+    assert manager.MARKER in setup_args.launcher.read_text()
+    subprocess.run(["/bin/bash", "-n", str(root / "chroma")], check=True)
+    subprocess.run(["/bin/bash", "-n", str(setup_args.launcher)], check=True)
+
+
+def test_dependency_failure_keeps_previous_release_and_measurements(
+    manager, setup_args
+):
+    manager.install(setup_args)
+    root = setup_args.root
+    previous = (root / "current").resolve()
+    measurement = root / "data/measurement.json"
+    measurement.write_text("saved")
+    manager.run.side_effect = subprocess.CalledProcessError(1, "uv")
+    with pytest.raises(manager.MacInstallError, match="Dependency installation failed"):
+        manager.install(setup_args)
+    assert (root / "current").resolve() == previous
+    assert measurement.read_text() == "saved"
+    assert len(list((root / "releases").iterdir())) == 1
+
+
+def test_failed_update_start_restores_running_release(manager, setup_args, monkeypatch):
+    manager.install(setup_args)
+    root = setup_args.root
+    previous = (root / "current").resolve()
+    settings = (root / "install.json").read_bytes()
+    service = (root / "service.plist").read_bytes()
+    monkeypatch.setattr(manager, "loaded", lambda root: True)
+    start = Mock(side_effect=[manager.MacInstallError("startup failed"), None])
+    monkeypatch.setattr(manager, "start", start)
+    setup_args.no_start = False
+    setup_args.port = 8124
+    with pytest.raises(manager.MacInstallError, match="startup failed"):
+        manager.install(setup_args)
+    assert (root / "current").resolve() == previous
+    assert json.loads((root / "install.json").read_bytes()) == json.loads(settings)
+    assert (root / "service.plist").read_bytes() == service
+    assert start.call_count == 2
+
+
+def test_unrelated_launcher_and_occupied_port_are_preserved(
+    manager, setup_args, monkeypatch
+):
+    setup_args.launcher.parent.mkdir()
+    setup_args.launcher.write_text("my own launcher")
+    with pytest.raises(manager.MacInstallError, match="unrelated file"):
+        manager.install(setup_args)
+    assert setup_args.launcher.read_text() == "my own launcher"
+    setup_args.launcher.unlink()
+    monkeypatch.setattr(manager, "port_available", lambda port: False)
+    with pytest.raises(manager.MacInstallError, match="in use"):
+        manager.install(setup_args)
+    manager.run.assert_not_called()
+
+
+def test_uninstall_keeps_data_and_only_removes_owned_launcher(manager, setup_args):
+    manager.install(setup_args)
+    root = setup_args.root
+    measurement = root / "data/measurements.json"
+    measurement.write_text("saved")
+    setup_args.launcher.write_text("user replaced this launcher")
+    manager.uninstall(root)
+    assert measurement.read_text() == "saved"
+    assert setup_args.launcher.read_text() == "user replaced this launcher"
+    assert not (root / "current").exists()
+    assert not (root / "releases").exists()
+
+
+def test_update_preserves_ref_port_launcher_and_stopped_state(manager, setup_args):
+    manager.install(setup_args)
+    manager.run.reset_mock()
+    manager.update(setup_args.root)
+    args = manager.run.call_args.args
+    assert args[args.index("--ref") + 1] == "dev"
+    assert args[args.index("--port") + 1] == "8123"
+    assert args[args.index("--launcher") + 1] == str(setup_args.launcher)
+    assert "--no-start" in args
+
+
+def test_start_does_not_open_other_application_on_occupied_port(
+    manager, setup_args, monkeypatch
+):
+    manager.install(setup_args)
+    manager.run.reset_mock()
+    monkeypatch.setattr(manager, "port_available", lambda port: False)
+    with pytest.raises(manager.MacInstallError, match="in use"):
+        manager.start(setup_args.root)
+    manager.run.assert_not_called()
+
+
+def test_start_bootstraps_then_opens_browser_only_when_ready(
+    manager, setup_args, monkeypatch
+):
+    manager.install(setup_args)
+    manager.run.reset_mock()
+    running = [False]
+    monkeypatch.setattr(manager, "loaded", lambda root: running[0])
+    monkeypatch.setattr(manager, "healthy", lambda port: running[0])
+
+    def command(*args, **kwargs):
+        if args[:2] == ("launchctl", "bootstrap"):
+            running[0] = True
+
+    manager.run.side_effect = command
+    manager.start(setup_args.root)
+    assert manager.run.call_args.args == ("open", "http://127.0.0.1:8123")
+    manager.run.reset_mock()
+    manager.start(setup_args.root, open_browser=False)
+    manager.run.assert_not_called()
+
+
+def test_bootstrap_syntax_and_help():
+    path = Path(__file__).resolve().parents[1] / "scripts/install-macos.sh"
+    subprocess.run(["/bin/bash", "-n", str(path)], check=True)
+    result = subprocess.run(
+        ["/bin/bash", str(path), "--help"], capture_output=True, check=True
+    )
+    assert b"--port" in result.stdout
