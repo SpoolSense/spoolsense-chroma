@@ -2080,9 +2080,12 @@ function closeScanner() {
 
 byId("hardware-settings").addEventListener("click", () => {
   hardwareDialog.showModal();
+  hardwareDialog.dispatchEvent(new Event("nix:open"));
   discoverScanners("hardware");
 });
-byId("hardware-close").addEventListener("click", () => hardwareDialog.close());
+byId("hardware-close").addEventListener("click", () => {
+  if (hardwareDialog.dispatchEvent(new Event("cancel", { cancelable: true }))) hardwareDialog.close();
+});
 for (const prefix of ["hardware", "scanner"]) {
   byId(`${prefix}-refresh`).addEventListener("click", () => discoverScanners(prefix));
   byId(`${prefix}-device`).addEventListener("change", (event) => {
@@ -2651,7 +2654,7 @@ renderPalette();
 resetCamera();
 loadModel();
 
-request("/api/config").then(({ persistent_catalogue: canSave, saved_measurements_available: canLoadSaved, max_upload_bytes: maxUpload, max_filaments: maxSlots, conversion_targets: targets, default_conversion_target: defaultTarget, catalogues: sources, default_catalogue: defaultSource, scanner_available: canScan, inventory_available: canImportInventory }) => {
+request("/api/config").then(({ persistent_catalogue: canSave, saved_measurements_available: canLoadSaved, max_upload_bytes: maxUpload, max_filaments: maxSlots, conversion_targets: targets, default_conversion_target: defaultTarget, catalogues: sources, default_catalogue: defaultSource, scanner_available: canScan, nix_available: canDetectNix, inventory_available: canImportInventory }) => {
   maxFilaments = maxSlots;
   updatePaletteCapacity();
   catalogues = sources;
@@ -2673,6 +2676,7 @@ request("/api/config").then(({ persistent_catalogue: canSave, saved_measurements
   byId("save-catalogue-option").hidden = !canSave;
   byId("choose-saved-measurement").hidden = !canLoadSaved;
   byId("hardware-settings").hidden = !canScan;
+  byId("nix-hardware").hidden = !canDetectNix;
   byId("measure-filament").hidden = !canScan;
   byId("inventory-settings").hidden = !canImportInventory;
   byId("choose-inventory").hidden = !canImportInventory;
