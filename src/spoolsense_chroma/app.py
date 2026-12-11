@@ -30,6 +30,7 @@ from .print_calibration import (
 )
 from .reader import read_3mf
 from .reference import REFERENCE_FILENAME, annotate_reference, reference_3mf
+from .response_profile import PrintedResponseProfile
 from .storage import ColorStore, FilamentColor
 from .sync import (
     CATALOGUES,
@@ -103,6 +104,7 @@ def create_app(
     from .nix_api import nix_router
     from .printer_api import PrinterAccess
     from .rfid_api import RfidAccess
+    from .saved_measurements_api import saved_measurements_router
     from .scanner import ScannerService
     from .scanner_api import scanner_router
 
@@ -138,6 +140,7 @@ def create_app(
     app.include_router(inventory.router())
     app.include_router(printers.router())
     app.include_router(rfid.router())
+    app.include_router(saved_measurements_router(db_path, public=public))
     app.include_router(nix_router(public=public, db_path=db_path))
     app.include_router(
         scanner_router(db_path, public=public, service=scanner, inventory=inventory, printers=printers)
@@ -214,6 +217,7 @@ def create_app(
         return {
             "public": public,
             "scanner_available": not public,
+            "saved_measurements_available": not public,
             "nix_available": not public,
             "inventory_available": not public,
             "max_upload_bytes": MAX_UPLOAD,
@@ -256,6 +260,10 @@ def create_app(
     async def palette_advisor(body: AdvisorInput):
         return await compute(lambda: advise(body, db_path, public=public))
 
+    @app.post("/api/response-profile/inspect")
+    async def inspect_response_profile(profile: PrintedResponseProfile):
+        return profile.model_dump(mode="json")
+
     @app.post("/api/calibration/inspect")
     async def inspect_calibration(profile: PrintCalibrationProfile):
         return await compute(_calibration_report, profile)
@@ -292,6 +300,8 @@ def create_app(
                 target=body.slicer,
                 warnings=result["warnings"],
                 mix_model=result["mix_model"],
+                prediction=result["prediction"],
+                response_profile=result.get("response_profile"),
                 calibration=(
                     body.calibration.model_dump(mode="json") if body.calibration else None
                 ),
@@ -337,6 +347,13 @@ def create_app(
                     targets,
                     scene=scene,
                     target=body.slicer,
+                    prediction=result["prediction"],
+                    mix_model=result["mix_model"],
+                    **{
+                        key: result[key]
+                        for key in ("response_profile", "print_context")
+                        if key in result
+                    },
                 )
 
             converted = await compute(build)

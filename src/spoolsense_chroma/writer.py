@@ -575,6 +575,10 @@ def convert_3mf(
     *,
     scene=None,
     target="bambu",
+    prediction: dict | None = None,
+    mix_model: str | None = None,
+    response_profile: dict | None = None,
+    print_context: dict | None = None,
 ) -> bytes:
     """Convert supported single-plate Bambu projects and colored core 3MF assemblies.
 
@@ -637,6 +641,15 @@ def convert_3mf(
             ("config", "application/octet-stream"),
         ):
             ET.SubElement(types, "Default", Extension=ext, ContentType=content_type)
+        if prediction is not None:
+            ET.SubElement(types, "Default", Extension="json", ContentType="application/json")
+            audit = {
+                "schema_version": 1, "prediction": prediction, "mix_model": mix_model,
+                "filaments": filaments, "targets": targets, "recipes": recipes,
+            }
+            if response_profile is not None:
+                audit.update(response_profile=response_profile, print_context=print_context)
+            output.writestr("Metadata/chroma_prediction.json", json.dumps(audit, allow_nan=False))
         output.writestr("[Content_Types].xml", ET.tostring(types))
         output.writestr(PARTS, ET.tostring(parts, encoding="utf-8"))
         if settings is not None:
