@@ -9,9 +9,11 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY src/ src/
 ARG CHROMA_INSTALL_SCANNER=0
 ARG CHROMA_INSTALL_RFID=0
+ARG CHROMA_INSTALL_NIX=0
 RUN set --; \
     if [ "$CHROMA_INSTALL_SCANNER" = "1" ]; then set -- "$@" --extra scanner; fi; \
     if [ "$CHROMA_INSTALL_RFID" = "1" ]; then set -- "$@" --extra rfid; fi; \
+    if [ "$CHROMA_INSTALL_NIX" = "1" ]; then set -- "$@" --extra nix; fi; \
     uv sync --locked --no-dev --no-editable "$@"
 
 FROM python:3.12-slim-bookworm
