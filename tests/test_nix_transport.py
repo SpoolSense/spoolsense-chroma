@@ -221,3 +221,30 @@ def test_trailing_measurement_bytes_are_rejected(monkeypatch):
     with pytest.raises(nix.NixCaptureError, match="trailing"):
         nix.capture_mini3(SESSION)
     assert port.closed and not nix._LOCK.locked()
+
+
+@pytest.mark.parametrize("idle_reads_before_trailer", [1, 15, 24, None])
+def test_measurement_waits_for_bounded_quiet_window(
+    monkeypatch, idle_reads_before_trailer
+):
+    port, _, _ = install_port(monkeypatch, read_interval=0.01)
+    original_read = port.read
+    idle_reads = 0
+
+    def delayed_read(count):
+        nonlocal idle_reads
+        block = original_read(count)
+        if not block and port.writes[-1] == b"\xc1\x02":
+            idle_reads += 1
+            if idle_reads == idle_reads_before_trailer:
+                return b"x"
+        return block
+
+    port.read = delayed_read
+    if idle_reads_before_trailer is None:
+        assert nix.capture_mini3(SESSION)["device_status"] == 1
+        assert 25 <= idle_reads <= 26
+    else:
+        with pytest.raises(nix.NixCaptureError, match="trailing"):
+            nix.capture_mini3(SESSION)
+    assert port.closed and not nix._LOCK.locked()
