@@ -5,6 +5,7 @@ services:
       args:
         CHROMA_INSTALL_SCANNER: "${CHROMA_INSTALL_SCANNER:-0}"
         CHROMA_INSTALL_RFID: "${CHROMA_INSTALL_RFID:-0}"
+        CHROMA_INSTALL_NIX: "${CHROMA_INSTALL_NIX:-0}"
     init: true
     restart: unless-stopped
     mem_limit: "${CHROMA_MEMORY_LIMIT:-1g}"
@@ -33,6 +34,8 @@ services:
     #   - "/dev/ttyACM0:/dev/ttyACM0"
     # group_add:
     #   - "20"
+    # Nix USB uses CHROMA_INSTALL_NIX=1 and a separate device mapping.
+    # Capture also needs a local session file; see docs/nix-mini3.md.
 
 volumes:
   catalogue:
