@@ -38,7 +38,7 @@ const { chromium } = require("playwright");
       if (path.endsWith("/measurements")) return route.fulfill({ json: { schema_version: 1, measurements: saved } });
       if (path.endsWith("/captures")) {
         scans++;
-        assert.deepEqual(route.request().postDataJSON(), { device_id: "0123456789abcdef01234567", label: "Green test" });
+        assert.deepEqual(route.request().postDataJSON(), { device_id: "0123456789abcdef01234567", label: "Nix hardware test" });
         if (scans === 2) { markPending(); await late; }
         return route.fulfill({ json: { capture_id: String(scans), capture_token: `token-${scans}`, measurement: reading(String(scans)), saved: false } });
       }
@@ -62,7 +62,7 @@ const { chromium } = require("playwright");
     const hardware = page.getByRole("button", { name: "Hardware", exact: true });
     await hardware.click();
     await page.locator("#nix-detect").click();
-    await page.locator("#nix-label").fill("Green test");
+    assert.equal(await page.locator("#nix-label").count(), 0);
     await page.waitForFunction(() => !document.querySelector("#nix-capture").disabled);
     assert.equal(scans, 0);
     await page.locator("#nix-capture").click();
