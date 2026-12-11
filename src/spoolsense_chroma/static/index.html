@@ -369,6 +369,13 @@
         <p>A repeatable reading does not prove accuracy. Chroma's reference check reports differences without correcting readings. Software device calibration and printed-color calibration are separate steps.</p>
       </details>
       <div class="dialog-actions"><button type="button" id="hardware-refresh" class="button secondary">Refresh devices</button></div>
+      <section id="nix-hardware" aria-labelledby="nix-heading" hidden>
+        <h3 id="nix-heading">Nix Mini 3 USB</h3>
+        <p class="form-help">Detection uses USB device information to identify candidates. Measurement capture is not enabled in this workbench yet.</p>
+        <button type="button" id="nix-detect" class="button secondary" aria-describedby="nix-status">Detect Nix</button>
+        <p id="nix-status" class="form-help" role="status"></p>
+        <ul id="nix-devices" aria-label="Nix USB candidates" hidden></ul>
+      </section>
     </div>
   </dialog>
   <dialog id="device-calibration-dialog" aria-labelledby="device-calibration-heading">

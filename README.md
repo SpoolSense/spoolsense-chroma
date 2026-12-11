@@ -235,6 +235,15 @@ readings are labeled and kept separate from real spool measurements.
 Public mode disables host scanner access.
 See [setup and hardware test checklist](docs/scanner.md).
 
+## Nix Mini 3 USB development
+
+The optional `nix` extra adds USB detection diagnostics in **Hardware → Detect
+Nix** and the CLI for Pi/Linux and Docker.
+An experimental Python probe has captured measurements over direct USB on macOS
+and closely matched the Nix app on a gray sample. Web capture, public session
+initialization packaging, and Pi/Docker USB testing remain unfinished. The Mac SDK
+is a development reference, not a release dependency. [Status and setup](docs/nix-mini3.md)
+
 ## Conversion targets
 
 Choose the slicer beside the conversion download button. Bambu Studio export
