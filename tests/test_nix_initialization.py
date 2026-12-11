@@ -40,3 +40,10 @@ def test_invalid_override_does_not_fall_back(tmp_path, monkeypatch, packet):
     monkeypatch.setenv("CHROMA_NIX_SESSION_FILE", str(source))
     with pytest.raises(NixCaptureError, match="Invalid"):
         load_initialization()
+
+
+def test_dangling_legacy_override_reports_error(tmp_path, monkeypatch):
+    monkeypatch.delenv("CHROMA_NIX_SESSION_FILE", raising=False)
+    (tmp_path / "nix-session.bin").symlink_to(tmp_path / "missing.bin")
+    with pytest.raises(NixCaptureError, match="Could not read"):
+        load_initialization(data_dir=tmp_path)

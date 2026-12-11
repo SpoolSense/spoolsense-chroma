@@ -27,13 +27,13 @@ def load_initialization(*, data_dir: Path | None = None, override: Path | None =
     """Load an explicit override, a legacy local file, or the bundled command."""
     configured = os.environ.get("CHROMA_NIX_SESSION_FILE")
     source = override or (Path(configured) if configured else None)
-    if source is None and data_dir is not None:
-        local = data_dir / "nix-session.bin"
-        if local.exists():
-            source = local
-    if source is None:
-        source = files("spoolsense_chroma").joinpath("nix-session.bin")
     try:
+        if source is None and data_dir is not None:
+            local = data_dir / "nix-session.bin"
+            if local.exists() or local.is_symlink():
+                source = local
+        if source is None:
+            source = files("spoolsense_chroma").joinpath("nix-session.bin")
         with source.open("rb") as stream:
             packet = stream.read(22)
     except OSError:

@@ -35,7 +35,7 @@ services:
     # group_add:
     #   - "20"
     # Nix USB uses CHROMA_INSTALL_NIX=1 and a separate device mapping.
-    # Capture also needs a local session file; see docs/nix-mini3.md.
+    # See docs/nix-mini3.md for capture setup and host permissions.
 
 volumes:
   catalogue:
