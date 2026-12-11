@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from spoolsense_chroma.colors import hex_to_lab, lab_to_hex
+from spoolsense_chroma.mixing import YuleNielsenMixingModel
 from spoolsense_chroma.td_mixing import PredictionSettings, TDSidewallMixingModel
 
 BENCHMARK_PATH = (
@@ -104,6 +105,22 @@ def test_scores_mixed_rows_only_and_uses_physical_slots_for_both_palettes(datase
         raw["camera_anchors"]["samples"][0]["prediction_hex"]
         != normalized["camera_anchors"]["samples"][0]["prediction_hex"]
     )
+
+
+def test_td_weighting_matches_independent_optical_weights():
+    colors = [hex_to_lab("#1459C2"), hex_to_lab("#F3C925")]
+    model = TDSidewallMixingModel(
+        [0, 0.2],
+        PredictionSettings(
+            mode="td-experimental", effective_path_mm=0.2, cross_band_fraction=0.5
+        ),
+    )
+    # Transmission is 0 and 0.05, giving a mean of 0.025 at equal shares.
+    expected = YuleNielsenMixingModel().predict(colors, [0.50625, 0.49375])
+    actual = model.predict_recipe(colors, [0, 1], [0.5, 0.5])
+    assert actual == pytest.approx(expected, abs=1e-10)
+    baseline = YuleNielsenMixingModel().predict(colors, [0.5, 0.5])
+    assert actual != pytest.approx(baseline, abs=1e-6)
 
 
 def test_unknown_td_falls_back_and_zero_share_does_not_enter_black_stratum(dataset):
