@@ -33,12 +33,13 @@ function render() {
   if (current) {
     const measurement = current.measurement;
     const ref = byId("reference").value;
-    const color = measurement.raw_data.colors[ref];
-    byId("result-label").textContent = measurement.raw_data.sample_label;
-    byId("hex").textContent = color.hex;
-    byId("swatch").style.backgroundColor = /^#[a-f0-9]{6}$/i.test(color.hex) ? color.hex : "";
-    byId("lab").textContent = `CIELAB (${ref} / 2°): ${color.lab.map((v) => v.toFixed(2)).join(", ")}`;
-    byId("details").textContent = `M2 · ${measurement.raw_data.firmware} · ${new Date(measurement.measured_at).toLocaleString()} · ${current.saved ? "Saved locally" : "Not saved"}`;
+    const color = measurement.raw_data?.colors?.[ref] || (ref === "D65" ? measurement : undefined);
+    const valid = color && /^#[a-f0-9]{6}$/i.test(color.hex) && Array.isArray(color.lab) && color.lab.length === 3 && color.lab.every(Number.isFinite);
+    byId("result-label").textContent = measurement.raw_data?.sample_label || measurement.scope_id;
+    byId("hex").textContent = valid ? color.hex : "";
+    byId("swatch").style.backgroundColor = valid ? color.hex : "";
+    byId("lab").textContent = valid ? `CIELAB (${ref} / 2°): ${color.lab.map((v) => v.toFixed(2)).join(", ")}` : `${ref} result is unavailable in this saved reading.`;
+    byId("details").textContent = `M2 · ${measurement.raw_data?.firmware || "Firmware unrecorded"} · ${new Date(measurement.measured_at).toLocaleString()} · ${current.saved ? "Saved locally" : "Not saved"}`;
     byId("discard").textContent = current.saved ? "Close reading" : "Discard reading";
   }
   controls();
@@ -49,7 +50,7 @@ async function loadHistory() {
     const result = await request("measurements");
     if (version !== generation || !dialog.open) return;
     history = result.measurements;
-    byId("history").replaceChildren(new Option("Choose a saved reading", ""), ...history.map((m, i) => new Option(`${m.raw_data.sample_label} · ${new Date(m.measured_at).toLocaleString()}`, String(i))));
+    byId("history").replaceChildren(new Option("Choose a saved reading", ""), ...history.map((m, i) => new Option(`${m.raw_data?.sample_label || m.scope_id} · ${new Date(m.measured_at).toLocaleString()}`, String(i))));
     byId("history-status").textContent = history.length ? `${history.length} recent readings. Select one to view or download.` : "No saved Nix readings yet.";
   } catch (error) {
     if (version === generation && dialog.open) byId("history-status").textContent = error.message;

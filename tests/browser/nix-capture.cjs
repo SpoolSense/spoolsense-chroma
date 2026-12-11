@@ -95,6 +95,14 @@ const { chromium } = require("playwright");
     assert.equal(await page.locator("#nix-result").isVisible(), false);
     assert.deepEqual(discarded.sort(), ["1", "2"]);
     assert.equal(saved.length, 1);
+    // Imported ledger records can lack optional raw device metadata.
+    saved.push({ ...reading("imported"), raw_data: null });
+    await page.locator("#nix-history-refresh").click();
+    await page.waitForFunction(() => document.querySelector("#nix-history").options.length === 3);
+    await page.locator("#nix-history").selectOption("1");
+    assert.match(await page.locator("#nix-lab").textContent(), /unavailable/);
+    await page.locator("#nix-reference").selectOption("D65");
+    assert.match(await page.locator("#nix-lab").textContent(), /57.12/);
     assert.deepEqual(errors, []);
     console.log("Nix capture, review, save retry, download and stale-response browser checks passed.");
   } finally {
