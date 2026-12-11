@@ -16,10 +16,9 @@ async function request(path, options) {
 }
 function controls() {
   document.getElementById("hardware-close").disabled = saving;
-  byId("capture").disabled = busy || !available || !byId("devices").value || !byId("label").value.trim();
+  byId("capture").disabled = busy || !available || !byId("devices").value;
   byId("detect").disabled = busy || Boolean(discovery);
   byId("devices").disabled = busy || !byId("devices").options.length;
-  byId("label").disabled = busy;
   byId("save").disabled = busy || !current?.capture_token || current.saved;
   byId("discard").disabled = busy || !current;
   byId("history").disabled = busy;
@@ -73,7 +72,6 @@ function reset() {
 dialog.addEventListener("nix:open", () => { reset(); loadHistory(); });
 dialog.addEventListener("cancel", event => { if (saving) event.preventDefault(); });
 dialog.addEventListener("close", () => { if (!dialog.open) reset(); });
-byId("label").addEventListener("input", controls);
 byId("devices").addEventListener("change", controls);
 byId("reference").addEventListener("change", render);
 byId("history-refresh").addEventListener("click", loadHistory);
@@ -116,10 +114,10 @@ byId("capture").addEventListener("click", async () => {
   try {
     await discardCapture(previous);
     if (version !== generation || !dialog.open) return;
-    const result = await request("captures", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ device_id: byId("devices").value, label: byId("label").value.trim() }) });
+    const result = await request("captures", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ device_id: byId("devices").value, label: "Nix hardware test" }) });
     if (version !== generation || !dialog.open) { discardCapture(result); return; }
     current = result;
-    byId("capture-status").textContent = "Scan complete. Review the reading, then save it if you want to keep it.";
+    byId("capture-status").textContent = "Test complete. The Nix returned a color reading. Nothing has been saved or applied to your filaments.";
   } catch (error) {
     if (version === generation && dialog.open) byId("capture-status").textContent = error.message;
   } finally {

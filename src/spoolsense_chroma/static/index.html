@@ -428,15 +428,13 @@
       <div class="dialog-actions"><button type="button" id="hardware-refresh" class="button secondary">Refresh devices</button></div>
       <section id="nix-hardware" aria-labelledby="nix-heading" hidden>
         <h3 id="nix-heading">Nix Mini 3 USB</h3>
-        <p class="form-help">Measure a flat printed surface with the opening fully covered. Keep the phone app disconnected. This reads color without running device calibration.</p>
+        <p class="form-help">Test the connection and color reading. Place the Nix flat on a gray card or sample with the opening fully covered, and disconnect the phone app. A test does not calibrate the device, change filament colors, or save a reading automatically.</p>
         <button type="button" id="nix-detect" class="button secondary" aria-describedby="nix-status">Detect Nix</button>
         <p id="nix-status" class="form-help" role="status"></p>
         <label for="nix-devices">Nix USB device</label>
         <select id="nix-devices" disabled><option value="">Detect a device first</option></select>
         <p id="nix-setup" class="form-help"></p>
-        <label for="nix-label">Printed sample label</label>
-        <input id="nix-label" maxlength="120" placeholder="e.g. green recipe, tile 3, print run 1">
-        <button type="button" id="nix-capture" class="button primary" disabled>Scan printed sample</button>
+        <button type="button" id="nix-capture" class="button primary" disabled>Test Nix</button>
         <p id="nix-capture-status" class="form-help" role="status"></p>
         <div id="nix-result" hidden>
           <p id="nix-result-label"></p>

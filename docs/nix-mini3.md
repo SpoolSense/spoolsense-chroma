@@ -139,18 +139,17 @@ configuration; some operating systems include identifying text in those paths.
 Avoid posting that output publicly. Public mode (`CHROMA_PUBLIC=1`) refuses
 enumeration before accessing serial metadata.
 
-## Capture and save in Hardware
+## Test the Nix in Hardware
 
 1. Close the phone connection and any other program using the Nix.
 2. Open **Hardware → Detect Nix** and select the device. Repeat detection after
    reconnecting USB if the device path has changed.
-3. Enter a printed sample label. Include the recipe, tile number and print run
-   when measuring a calibration coupon.
-4. Place the Nix flush against a flat, fully covered sample area and press
-   **Scan printed sample**. No calibration or settings are written to the device.
-5. Review the color and measured Lab. The reference selector switches the view
+3. Place the Nix flush against a flat, fully covered sample area and press
+   **Test Nix**. No calibration or settings are written to the device. The test
+   does not save automatically or change any filament colors.
+4. Review the color and measured Lab. The reference selector switches the view
    between D65/2 and D50/2. It does not relabel or modify the measurement.
-6. Choose **Save printed measurement** to retain it in Chroma's local SQLite
+5. Choose **Save printed measurement** to retain it in Chroma's local SQLite
    measurement ledger, or **Download reading JSON** to export it. A failed save
    leaves the reading available for retry. Repeating Save does not duplicate it.
 
