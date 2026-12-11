@@ -1,5 +1,6 @@
 import copy
 import sqlite3
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -211,3 +212,47 @@ def test_public_routes_never_touch_device_or_ledger(tmp_path, monkeypatch):
             )
     capture.assert_not_called()
     store.assert_not_called()
+
+
+def test_fresh_install_capture_uses_package_without_local_setup(tmp_path, monkeypatch):
+    monkeypatch.delenv("CHROMA_PUBLIC", raising=False)
+    monkeypatch.delenv("CHROMA_NIX_SESSION_FILE", raising=False)
+    capture = Mock(return_value=copy.deepcopy(RESULT))
+    monkeypatch.setattr(nix_api, "capture_mini3", capture)
+    with TestClient(
+        create_app(tmp_path / "colors.sqlite3", public=False),
+        base_url="http://localhost",
+    ) as client:
+        scan(client)
+    packet = capture.call_args.args[0]
+    assert len(packet) == 21 and packet[0] == 0xF0
+    assert not (tmp_path / "nix-session.bin").exists()
+
+
+def test_inaccessible_legacy_setup_is_reported_without_opening_usb(
+    tmp_path, monkeypatch
+):
+    monkeypatch.delenv("CHROMA_NIX_SESSION_FILE", raising=False)
+    capture = Mock()
+    monkeypatch.setattr(nix_api, "capture_mini3", capture)
+    monkeypatch.setattr(nix_api, "nix_usb_status", lambda: {"devices": []})
+    original = Path.exists
+
+    def denied(path):
+        if path.name == "nix-session.bin":
+            raise PermissionError("private directory")
+        return original(path)
+
+    monkeypatch.setattr(Path, "exists", denied)
+    with TestClient(
+        create_app(tmp_path / "colors.sqlite3"), base_url="http://localhost"
+    ) as client:
+        status = client.get("/api/nix/devices")
+        assert status.status_code == 200
+        assert status.json()["capture"]["available"] is False
+        response = client.post(
+            "/api/nix/captures", json={"device_id": DEVICE, "label": "Sample"}
+        )
+        assert response.status_code == 503
+        assert "private directory" not in response.text
+    capture.assert_not_called()

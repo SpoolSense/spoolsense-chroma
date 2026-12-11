@@ -1,6 +1,5 @@
 """Private USB capture and explicit storage of printed-surface measurements."""
 
-import os
 import secrets
 import sqlite3
 from pathlib import Path
@@ -13,7 +12,7 @@ from fastapi import APIRouter, Header, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .measurements import Measurement, MeasurementBundle, MeasurementStore
-from .nix_transport import NixCaptureError, capture_mini3
+from .nix_transport import NixCaptureError, capture_mini3, load_initialization
 from .nix_usb import NixDiscoveryUnavailable, nix_usb_status
 from .storage import ColorStore
 
@@ -37,9 +36,6 @@ def nix_router(*, public: bool, db_path: Path) -> APIRouter:
     lock = Lock()
     pending = {}
     retention_seconds = 600
-    session_file = Path(
-        os.environ.get("CHROMA_NIX_SESSION_FILE") or db_path.parent / "nix-session.bin"
-    )
 
     def enabled(response):
         response.headers["Cache-Control"] = "no-store"
@@ -48,16 +44,9 @@ def nix_router(*, public: bool, db_path: Path) -> APIRouter:
 
     def initialization():
         try:
-            with session_file.open("rb") as stream:
-                packet = stream.read(22)
-        except OSError:
-            raise HTTPException(
-                503,
-                "Nix USB capture needs local session setup. See the Nix setup guide.",
-            ) from None
-        if len(packet) != 21 or packet[0] != 0xF0:
-            raise HTTPException(503, "The local Nix session setup is invalid.")
-        return packet
+            return load_initialization(data_dir=db_path.parent)
+        except NixCaptureError as exc:
+            raise HTTPException(503, str(exc)) from None
 
     def prune():
         for identifier, context in list(pending.items()):
