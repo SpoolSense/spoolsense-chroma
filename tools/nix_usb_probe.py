@@ -16,7 +16,9 @@ def main():
         type=Path,
         help="Local binary session initialization, not an SDK license",
     )
-    parser.add_argument("--device-id", help="Device ID reported by nix devices")
+    parser.add_argument(
+        "--device-id", help="Device ID reported by spoolsense-chroma nix devices"
+    )
     args = parser.parse_args()
     if os.environ.get("CHROMA_PUBLIC") == "1":
         parser.error("Nix capture is disabled in public mode")

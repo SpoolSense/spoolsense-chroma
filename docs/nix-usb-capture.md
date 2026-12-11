@@ -43,8 +43,14 @@ not advertised as independent spectral measurement capability.
 A local diagnostic command is available for development:
 
 ```sh
+uv run --no-sync spoolsense-chroma nix devices
 uv run --no-sync python tools/nix_usb_probe.py --session-file /path/to/local-session.bin
 ```
+
+With several devices attached, copy the chosen device's `id` from the discovery
+JSON and pass `--device-id ID_FROM_DISCOVERY` to the probe. Discovery does not open
+a serial port. The probe requires an exact Mini 3 USB identifier and refuses an
+ambiguous selection. Run discovery again after reconnecting if the port changes.
 
 The session initialization packet is provisioned separately and is not committed
 or printed. It is distinct from an SDK evaluation license. No SDK binaries,
