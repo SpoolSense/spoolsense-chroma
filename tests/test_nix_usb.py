@@ -85,7 +85,7 @@ def test_devices_cli_reports_capability_and_hides_identifiers(monkeypatch, capsy
     assert payload["transport"] == "usb"
     assert payload["capture"] == {
         "available": False,
-        "reason": "Experimental USB capture is not enabled in the web workbench",
+        "reason": "Discovery only. Use Hardware for configured USB capture.",
     }
     (device,) = payload["devices"]
     assert set(device) == {"id", "transport", "status"}

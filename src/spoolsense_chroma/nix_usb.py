@@ -68,7 +68,7 @@ def nix_usb_status(*, show_paths: bool = False) -> dict:
         "transport": "usb",
         "capture": {
             "available": False,
-            "reason": "Experimental USB capture is not enabled in the web workbench",
+            "reason": "Discovery only. Use Hardware for configured USB capture.",
         },
         "devices": discover_nix_usb(show_paths=show_paths),
     }

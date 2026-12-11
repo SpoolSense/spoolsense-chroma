@@ -11,6 +11,7 @@
   <script src="/static/integrations.js" defer></script>
   <script src="/static/reader.js" defer></script>
   <script src="/static/inline.js" defer></script>
+  <script src="/static/nix.js" type="module"></script>
   <script src="/static/device-calibration.js" defer></script>
 </head>
 <body>
@@ -371,10 +372,37 @@
       <div class="dialog-actions"><button type="button" id="hardware-refresh" class="button secondary">Refresh devices</button></div>
       <section id="nix-hardware" aria-labelledby="nix-heading" hidden>
         <h3 id="nix-heading">Nix Mini 3 USB</h3>
-        <p class="form-help">Detection uses USB device information to identify candidates. Measurement capture is not enabled in this workbench yet.</p>
+        <p class="form-help">Measure a flat printed surface with the opening fully covered. Keep the phone app disconnected. This reads color without running device calibration.</p>
         <button type="button" id="nix-detect" class="button secondary" aria-describedby="nix-status">Detect Nix</button>
         <p id="nix-status" class="form-help" role="status"></p>
-        <ul id="nix-devices" aria-label="Nix USB candidates" hidden></ul>
+        <label for="nix-devices">Nix USB device</label>
+        <select id="nix-devices" disabled><option value="">Detect a device first</option></select>
+        <p id="nix-setup" class="form-help"></p>
+        <label for="nix-label">Printed sample label</label>
+        <input id="nix-label" maxlength="120" placeholder="e.g. green recipe, tile 3, print run 1">
+        <button type="button" id="nix-capture" class="button primary" disabled>Scan printed sample</button>
+        <p id="nix-capture-status" class="form-help" role="status"></p>
+        <div id="nix-result" hidden>
+          <p id="nix-result-label"></p>
+          <label for="nix-reference">View color reference</label>
+          <select id="nix-reference"><option value="D65">D65 / 2°</option><option value="D50">D50 / 2°</option></select>
+          <p><span id="nix-swatch" class="swatch" aria-hidden="true"></span> <code id="nix-hex"></code></p>
+          <p id="nix-lab"></p>
+          <p id="nix-details" class="form-help"></p>
+          <p class="form-help">Experimental surface measurement. One scan does not establish repeatability or accuracy. Saving keeps D65/2° Lab and both references in the local measurement ledger; it does not change the filament palette or TD1S readings.</p>
+          <div class="dialog-actions">
+            <button type="button" id="nix-discard" class="button secondary">Discard reading</button>
+            <button type="button" id="nix-download" class="button secondary">Download reading JSON</button>
+            <button type="button" id="nix-save" class="button primary">Save printed measurement</button>
+          </div>
+        </div>
+        <details>
+          <summary>Saved Nix measurements</summary>
+          <button type="button" id="nix-history-refresh" class="button secondary">Refresh saved readings</button>
+          <p id="nix-history-status" class="form-help" role="status"></p>
+          <label for="nix-history">Recent printed samples</label>
+          <select id="nix-history"><option value="">No saved reading selected</option></select>
+        </details>
       </section>
     </div>
   </dialog>

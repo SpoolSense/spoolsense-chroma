@@ -34,8 +34,8 @@ services:
     #   - "/dev/ttyACM0:/dev/ttyACM0"
     # group_add:
     #   - "20"
-    # Nix USB detection diagnostics use CHROMA_INSTALL_NIX=1 and a separate
-    # device mapping. Web measurement capture is not enabled yet; see docs/nix-mini3.md.
+    # Nix USB uses CHROMA_INSTALL_NIX=1 and a separate device mapping.
+    # Capture also needs a local session file; see docs/nix-mini3.md.
 
 volumes:
   catalogue:

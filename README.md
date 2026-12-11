@@ -237,12 +237,16 @@ See [setup and hardware test checklist](docs/scanner.md).
 
 ## Nix Mini 3 USB development
 
-The optional `nix` extra adds USB detection diagnostics in **Hardware → Detect
-Nix** and the CLI for Pi/Linux and Docker.
-An experimental Python probe has captured measurements over direct USB on macOS
-and closely matched the Nix app on a gray sample. Web capture, public session
-initialization packaging, and Pi/Docker USB testing remain unfinished. The Mac SDK
-is a development reference, not a release dependency. [Status and setup](docs/nix-mini3.md)
+The optional `nix` extra adds **Hardware → Nix Mini 3 USB** for detecting a device,
+scanning a printed surface, reviewing D50/2 or D65/2 color, and saving or downloading
+an approved reading. Saved printed measurements stay separate from TD1S readings
+and the filament palette.
+
+Direct USB captures on macOS closely matched the Nix app on gray, near-white and
+green samples. Capture still needs a separately provisioned local session file;
+that file is not included in a public installation. Pi/Docker USB hardware testing
+and public session provisioning remain unfinished. No vendor runtime is required
+by the Python reader. [Status and setup](docs/nix-mini3.md)
 
 ## Conversion targets
 

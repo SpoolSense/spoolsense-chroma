@@ -59,10 +59,10 @@ const candidate = { id: "0123456789abcdef01234567", status: "candidate", transpo
     assert.equal(requests, 0);
     await detect.click();
     await waitForStatus("Found 1 possible Nix USB device.");
-    assert.equal(await devices.textContent(), candidate.id);
+    assert.equal(await devices.inputValue(), candidate.id);
     await detect.click();
     await waitForStatus("No Nix USB candidates found.");
-    assert.equal(await devices.isVisible(), false);
+    assert.equal(await devices.isDisabled(), true);
     await detect.click();
     await waitForStatus("Install the nix extra");
     assert.equal(await detect.isEnabled(), true);
@@ -79,7 +79,7 @@ const candidate = { id: "0123456789abcdef01234567", status: "candidate", transpo
     releasePending();
     await page.waitForFunction(() => window.lastNixPayload?.devices?.[0]?.id === "stale-candidate");
     assert.equal(await status.textContent(), "No Nix USB candidates found.");
-    assert.equal(await devices.isVisible(), false);
+    assert.equal(await devices.isDisabled(), true);
     assert.equal(await detect.isEnabled(), true);
 
     await page.route("**/api/config", async (route) => {

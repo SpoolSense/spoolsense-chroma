@@ -56,7 +56,8 @@ The session initialization packet is provisioned separately and is not committed
 or printed. It is distinct from an SDK evaluation license. No SDK binaries,
 decompiled source or real session keys are included. Packaging that initialization
 for public installations remains unresolved; the local hardware experiment does
-not settle redistribution terms. The web interface still offers discovery only.
+not settle redistribution terms. The Hardware page supports explicit capture,
+review, save and JSON export when this local file has been provisioned.
 
 ## Development status
 
@@ -84,7 +85,7 @@ Reference: [vendor package](https://www.nuget.org/packages/NixUniversalSDK/4.2.4
 The color conversion uses the existing colour-science dependency and preserves
 D50/2 and D65/2 Lab separately. RGB is a clipped display approximation.
 
-Remaining work includes the web capture/approval workflow, session initialization
-provisioning for public releases, wider color comparisons, and real Raspberry Pi
+Remaining work includes linking readings to print-calibration recipes, session
+initialization provisioning for public releases, wider color comparisons, and real Raspberry Pi
 and Linux Docker USB tests. A browser running on a different computer cannot
 provide its USB device to the Chroma server.
