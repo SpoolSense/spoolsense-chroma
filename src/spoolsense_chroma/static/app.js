@@ -1751,7 +1751,55 @@ function closeScanner() {
   scannerDialog.close();
 }
 
+const nixDetect = byId("nix-detect");
+const nixStatus = byId("nix-status");
+const nixDevices = byId("nix-devices");
+let nixRequest;
+
+function clearNixDiscovery() {
+  nixRequest?.abort();
+  nixRequest = undefined;
+  nixDetect.disabled = false;
+  nixStatus.textContent = "";
+  nixDevices.replaceChildren();
+  nixDevices.hidden = true;
+}
+
+nixDetect.addEventListener("click", async () => {
+  if (!hardwareDialog.open || nixRequest) return;
+  clearNixDiscovery();
+  const controller = new AbortController();
+  nixRequest = controller;
+  const current = () => hardwareDialog.open && nixRequest === controller;
+  nixDetect.disabled = true;
+  nixStatus.textContent = "Detecting Nix USB devices…";
+  try {
+    const { devices } = await request("/api/nix/devices", { signal: controller.signal, cache: "no-store" });
+    if (!current()) return;
+    if (devices.length) {
+      nixStatus.textContent = devices.length === 1
+        ? "Found 1 possible Nix USB device."
+        : `Found ${devices.length} possible Nix USB devices.`;
+      nixDevices.replaceChildren(...devices.map(({ id }) => element("li", "", id)));
+      nixDevices.hidden = false;
+    } else {
+      nixStatus.textContent = "No Nix USB candidates found.";
+    }
+  } catch (error) {
+    if (current()) nixStatus.textContent = error.message;
+  } finally {
+    if (current()) {
+      nixRequest = undefined;
+      nixDetect.disabled = false;
+    }
+  }
+});
+
+hardwareDialog.addEventListener("close", () => {
+  if (!hardwareDialog.open) clearNixDiscovery();
+});
 byId("hardware-settings").addEventListener("click", () => {
+  clearNixDiscovery();
   hardwareDialog.showModal();
   discoverScanners("hardware");
 });
@@ -2299,7 +2347,7 @@ renderPalette();
 resetCamera();
 loadModel();
 
-request("/api/config").then(({ persistent_catalogue: canSave, max_upload_bytes: maxUpload, max_filaments: maxSlots, conversion_targets: targets, default_conversion_target: defaultTarget, catalogues: sources, default_catalogue: defaultSource, scanner_available: canScan, inventory_available: canImportInventory }) => {
+request("/api/config").then(({ persistent_catalogue: canSave, max_upload_bytes: maxUpload, max_filaments: maxSlots, conversion_targets: targets, default_conversion_target: defaultTarget, catalogues: sources, default_catalogue: defaultSource, scanner_available: canScan, nix_available: canDetectNix, inventory_available: canImportInventory }) => {
   maxFilaments = maxSlots;
   updatePaletteCapacity();
   catalogues = sources;
@@ -2320,6 +2368,7 @@ request("/api/config").then(({ persistent_catalogue: canSave, max_upload_bytes: 
   }
   byId("save-catalogue-option").hidden = !canSave;
   byId("hardware-settings").hidden = !canScan;
+  byId("nix-hardware").hidden = !canDetectNix;
   byId("measure-filament").hidden = !canScan;
   byId("inventory-settings").hidden = !canImportInventory;
   byId("choose-inventory").hidden = !canImportInventory;
