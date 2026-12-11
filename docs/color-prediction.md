@@ -1,13 +1,24 @@
 # Color prediction
 
-Chroma's web app uses a Yule–Nielsen model with exponent 3 to estimate the
+The workbench defaults to **Automatic**. A palette of paired original TD1S color
+and TD readings uses the [shared scanner sidewall model](scanner-sidewall-prediction.md).
+Other palettes use color-only prediction. Selecting a method explicitly keeps
+that choice when the palette changes. The HTTP API defaults to color-only unless
+the request selects another model.
+
+An optional [printed response profile](td-prediction.md#use-a-printed-response-profile)
+uses separate photo-derived colors and optical factors for recorded spools and
+print settings. It keeps the original filament readings intact and requires
+confirmation before activation. Its estimates are specific to that setup.
+
+Color-only prediction uses a Yule–Nielsen model with exponent 3 to estimate the
 color of a sidewall printed with thin, alternating filament layers. The model
 converts each base swatch to linear-light sRGB, averages the cube roots of its
 channels using the recipe proportions, then cubes the averages and converts the
 result to D65/2° Lab. The solver ranks predicted colors by CIEDE2000 distance
 to the target. Hex is a display representation of the predicted Lab.
 
-Measured base Lab values take precedence over catalogue hex. A pure recipe
+In color-only mode, measured base Lab values take precedence over catalogue hex. A pure recipe
 keeps its measured Lab exactly. For a mixed recipe, base swatches outside sRGB
 are clipped during conversion to linear light. The model takes color and
 proportion as inputs. Layer height, nozzle, wall orientation, gloss, filament

@@ -179,7 +179,9 @@ def test_conversion_dispatches_only_supported_slicers(
 ):
     selected = []
 
-    def convert(*args, scene, target):
+    def convert(*args, scene, target, prediction, mix_model):
+        assert prediction["mode"] == "color-only"
+        assert mix_model == "yule-nielsen-n3"
         selected.append(target)
         return args[0]
 

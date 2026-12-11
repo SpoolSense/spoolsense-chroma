@@ -1,0 +1,191 @@
+import sqlite3
+from datetime import UTC, datetime
+from uuid import UUID
+
+import pytest
+from fastapi.testclient import TestClient
+
+from spoolsense_chroma.app import create_app
+from spoolsense_chroma.measurements import (
+    Measurement,
+    MeasurementBundle,
+    MeasurementStore,
+)
+from spoolsense_chroma.storage import ColorStore
+
+
+def local_client(db):
+    return TestClient(create_app(db, public=False), base_url="http://localhost")
+
+
+def reading(index, label="Blue", *, day=None, **fields):
+    return Measurement.model_validate(
+        {
+            "id": UUID(int=index),
+            "scope": "spool",
+            "scope_id": f"local:{label}",
+            "hex": "#056BCA",
+            "lab": (43.0, 5.0, -42.0),
+            "lab_provenance": "measured",
+            "td_mm": 4.25,
+            "source": "biqu-td1s",
+            "device": "private-device-id",
+            "sample_type": "raw_filament",
+            "measured_at": datetime(2026, 12, day or index, tzinfo=UTC),
+            "sample_count": 4,
+            "stability": "stable",
+            "raw_data": {"simulated": False, "samples": ["private-sample"]},
+            **fields,
+        }
+    )
+
+
+def seed(db, *records):
+    with ColorStore(db) as store:
+        MeasurementStore(store.connection).import_bundle(
+            MeasurementBundle(schema_version=1, measurements=list(records))
+        )
+
+
+def test_latest_eligible_local_measurement_preserves_palette_values(tmp_path):
+    db = tmp_path / "colors.sqlite3"
+    approved = reading(3, day=2)
+    seed(
+        db,
+        reading(1),
+        reading(2, td_mm=1.5),
+        approved,
+        reading(4, stability="unstable"),
+        reading(5, sample_type="printed_sample"),
+        reading(6, source="simulated-td1s"),
+        reading(7, raw_data={"simulated": True}),
+        reading(8, scope_id="simulated:local:Other"),
+        reading(9, scope_id="spoolman:private:spool:1", external_spool_id="1"),
+        reading(10, scope="batch", scope_id="local:Batch"),
+        reading(11, scope_id="Local:Different namespace"),
+    )
+
+    with local_client(db) as client:
+        response = client.get("/api/saved-measurements")
+        assert client.get("/api/config").json()["saved_measurements_available"] is True
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "entries": [
+            {
+                "id": str(approved.id),
+                "scope_id": "local:Blue",
+                "label": "Blue",
+                "measured_at": "2026-12-02T00:00:00.000000+00:00",
+                "source": "biqu-td1s",
+                "td1s_device_values": True,
+                "sample_count": 4,
+                "palette_values": {
+                    "hex": "#056BCA",
+                    "lab": [43.0, 5.0, -42.0],
+                    "lab_provenance": "measured",
+                    "td_mm": 4.25,
+                },
+            },
+        ],
+        "total": 1,
+        "limit": 25,
+        "offset": 0,
+    }
+
+
+@pytest.mark.parametrize(
+    "fields,expected",
+    [
+        ({}, True),
+        ({"td_mm": 0.0}, True),
+        ({"td_mm": None}, False),
+        ({"source": "independent-meter"}, False),
+        ({"raw_data": {"device_calibration": {}}}, False),
+    ],
+)
+def test_automatic_prediction_requires_original_paired_td1s_values(tmp_path, fields, expected):
+    db = tmp_path / "colors.sqlite3"
+    seed(db, reading(1, **fields))
+    with local_client(db) as client:
+        entry = client.get("/api/saved-measurements").json()["entries"][0]
+    assert entry["td1s_device_values"] is expected
+    assert "device" not in entry
+    assert "raw_data" not in entry
+
+
+def test_search_and_pagination_use_distinct_exact_labels(tmp_path):
+    db = tmp_path / "colors.sqlite3"
+    seed(
+        db,
+        reading(1, "Blå%_1"),
+        reading(2, "BlåAA1"),
+        reading(3, "blå%_1"),
+        reading(4, "Blå%_1", day=3),
+    )
+
+    with local_client(db) as client:
+
+        def page(offset):
+            return client.get(
+                "/api/saved-measurements",
+                params={"q": "BLÅ%_", "limit": 1, "offset": offset},
+            ).json()
+
+        first = page(0)
+        assert first["total"] == 2
+        assert [entry["id"] for entry in first["entries"]] == [str(UUID(int=4))]
+        second = page(1)
+        assert second["total"] == 2
+        assert [entry["label"] for entry in second["entries"]] == ["blå%_1"]
+        assert page(2) == {"entries": [], "total": 2, "limit": 1, "offset": 2}
+        for params in ({"limit": 101}, {"offset": -1}, {"offset": 2**63}):
+            assert (
+                client.get("/api/saved-measurements", params=params).status_code == 422
+            )
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_empty_ledger_read_does_not_initialize_storage(tmp_path, existing):
+    db = tmp_path / "data" / "colors.sqlite3"
+    if existing:
+        db.parent.mkdir()
+        db.touch()
+
+    with local_client(db) as client:
+        assert client.get("/api/saved-measurements").json() == {
+            "entries": [],
+            "total": 0,
+            "limit": 25,
+            "offset": 0,
+        }
+
+    assert db.parent.exists() is existing
+    if existing:
+        assert db.read_bytes() == b""
+
+
+def test_public_site_denies_access_without_opening_storage(tmp_path, monkeypatch):
+    def unexpected_read(*args, **kwargs):
+        pytest.fail("Public request tried to open SQLite")
+
+    db = tmp_path / "colors.sqlite3"
+    seed(db, reading(1))
+    monkeypatch.setattr(sqlite3, "connect", unexpected_read)
+    with TestClient(create_app(db, public=True), base_url="http://localhost") as client:
+        assert client.get("/api/saved-measurements").status_code == 403
+        assert client.get("/api/config").json()["saved_measurements_available"] is False
+
+
+def test_malformed_saved_reading_returns_generic_error(tmp_path):
+    db = tmp_path / "colors.sqlite3"
+    seed(db, reading(1))
+    with ColorStore(db) as store, store.connection:
+        store.connection.execute(
+            "UPDATE measurements SET payload = json_set(payload, '$.hex', 'bad')"
+        )
+    with local_client(db) as client:
+        response = client.get("/api/saved-measurements")
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Saved measurements are unavailable"}
