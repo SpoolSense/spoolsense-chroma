@@ -1,6 +1,14 @@
 # TD and printed response prediction
 
-The workbench defaults to **Color only**. **TD experimental** adds an optical
+**TD1S sidewall estimate (preview)** uses the selected device hex and TD with a
+shared prediction rule. It needs no printed response profile or personal test
+print campaign. Read [the model and evidence notes](scanner-sidewall-prediction.md)
+before comparing it with the other modes. **Automatic** selects it for a complete
+palette of paired original TD1S readings; it does not select it for manually
+edited, simulated, or host-corrected readings.
+
+Palettes without those paired readings use **Color only** in Automatic mode.
+The separate **TD experimental** option adds an optical
 sensitivity model to recipe selection. It has not been validated against printed
 sidewalls across different materials and print settings. A lower predicted color difference does not establish a
 better print, and repeatable scanner readings do not establish color accuracy.
@@ -111,3 +119,99 @@ Numerical and API tests check bounds, fallback behavior, slot identity, lookup
 precedence and export consistency. Optical accuracy still needs independent
 printed sidewall measurements and held-out recipes. [Issue #36](https://github.com/SpoolSense/spoolsense-chroma/issues/36)
 tracks that evaluation; the experimental option is not its completion.
+
+## Compare printed sidewalls during development
+
+`tools/benchmark_sidewalls.py` compares fixed models against camera estimates
+from development plates A, B and C. It does not update the workbench, import a
+calibration profile or replace saved scanner readings. Plate D is reserved for
+validation and is rejected by this development tool.
+
+```sh
+uv run --no-sync python tools/benchmark_sidewalls.py sidewall-samples.json \
+  --output sidewall-comparison.json --white-slot 5 --black-slot 4
+```
+
+The input has `schema_version: 1` and a `views` array. Each view supplies:
+
+- `id` and `plate` (`A`, `B` or `C`).
+- `filaments`: the ordered physical palette, with `slot` (one-based), `hex`
+  and `td_mm`. Use `null` for unknown TD.
+- `samples`: `sample_id`, `physical_slots`, `ratios` and `camera_hex` for each
+  photographed side face. Include one pure-filament control per slot in every
+  view. Pure controls supply input colors and are excluded from mixture scores.
+
+Views of the same plate must use the same sample IDs, recipes and scanner
+palette. Set the top-level `statistic` to describe the sampling method, and keep
+each photo's SHA-256 in its view's `source_sha256`. The CLI also records a hash
+of the input JSON so separate mean and median runs can be traced.
+
+Convert the photograph's color profile to sRGB before sampling. Select vertical
+faces, avoid tops, edges and glare, and retain the sampling locations. Compare
+linear-light pixel averages with median samples separately: visible bands can
+make a median follow the dominant band rather than the whole face. Keep the
+photos and their sampling records locally with the print settings and recipe key.
+
+The report compares scanner inputs with pure-print colors from the same photo.
+Each is evaluated with the existing n=3 model, the TD experiment and fixed
+color-only sensitivity controls. Raw camera values and a linear-light white
+normalization are reported separately, including normalization clipping.
+Black-containing mixtures are reported separately because one dark, opaque
+spool can make a darkening adjustment appear to validate TD. The n=4 and
+lightness-based controls are exploratory comparisons chosen after inspecting
+development results; they are not independently validated models.
+
+The error metric is camera RGB discrepancy, not measured print accuracy or
+Delta E. Lighting, camera processing and the shared photo used for the input
+colors can favor a model. Multiple views of one plate are repeated observations,
+not independent prints. Aggregate scores give each plate equal weight and
+average its views first.
+
+Freeze candidate settings before comparing against a separate validation print.
+New recipes on the same spools test recipe prediction; additional spools that
+separate color from opacity are needed to test whether a TD rule generalizes.
+Camera-derived color estimates must stay distinct from independently measured
+Lab in a print calibration profile.
+
+## Compare a replacement white spool
+
+A white filament can have the same reported RGB as another white and behave
+quite differently in a printed mixture. A change of spool also changes material
+properties other than TD. One replacement experiment cannot isolate a general
+TD-to-color relationship.
+
+`tools/benchmark_white_response.py` tests a separate, empirical explanation:
+reduce or increase one white spool's optical contribution in the n=3 blend.
+For physical white fraction `f` and a positive fitted factor `q`, the binary
+mixture uses optical white weight `f*q / (f*q + 1-f)`. Physical filament
+percentages remain unchanged. This factor is specific to the sampled spool and
+print conditions; it is not a device calibration or a correction to its TD.
+
+```sh
+uv run --no-sync python tools/benchmark_white_response.py white-response.json \
+  --output white-response-report.json
+```
+
+The input uses `schema_version: 1`, a one-based `white_slot`, a `palette` of
+`slot` and `hex` entries, and a `groups` array. Each group has an `id`,
+`white_td_mm` (metadata only), and binary-mixture `samples`. Each sample supplies
+`sample_id`, `partner_slot`, `white_fraction`, and three `camera_rgb` channel
+values on a 0–255 scale. Prepare these camera estimates with a documented color
+profile and white-normalization procedure. Include at least three distinct
+partner filaments per group. Keep the original image samples and clipping
+counts; normalized RGB alone cannot recover the original camera observations.
+
+The tool fits one shared factor for each group. It also leaves out every sample
+of one partner filament at a time, fits the others, and scores that excluded
+partner. An additional comparison excludes black where enough partners remain.
+This tests whether a dark black sample alone drives the factor. TD is retained
+as context and does not enter the calculation. A better fit therefore does not
+validate TD prediction.
+
+These are development diagnostics. Repeated photographs of a print are not
+independent material tests, and selecting the model after seeing the photos
+limits the meaning of the held-out-partner scores. Report boundary fits and
+regressions. Freeze the factor, endpoint colors, comparator predictions and
+scoring procedure before printing new recipes. Different white fractions and
+three-filament mixtures are extrapolations until tested. Do not silently turn a
+camera-based factor into a measured Lab profile or a default workbench model.

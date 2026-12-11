@@ -2,8 +2,10 @@
 
 The filament editor accepts TD separately from color. An approved capture can
 apply both values or TD alone while retaining the full reading in the local
-ledger. See [experimental TD prediction](td-prediction.md) for how the optional
-prediction mode uses TD and what remains unverified.
+ledger. **Automatic** uses the shared sidewall predictor when every palette slot
+contains paired original TD1S color and TD values. Saving only TD preserves the
+previous color and does not qualify that slot for automatic TD1S prediction.
+See [scanner sidewall prediction](scanner-sidewall-prediction.md) for the workflow.
 
 Chroma includes an optional, host-owned BIQU TD1S reader, a simulated device,
 and local capture/approval controls. The simulator and serial replay paths are
@@ -85,6 +87,23 @@ uv run --extra scanner spoolsense-chroma scanner capture --samples 3 --timeout 6
 With multiple matching devices, pass `--device` using the opaque ID returned by
 `scanner discover`. CLI options allow 1–15 samples and a timeout up to 180 seconds.
 Fewer than three samples cannot establish the browser's stable-capture condition.
+
+## Reuse a saved reading
+
+Open a palette slot (or **Add filament**) and choose **Saved measurements** in
+the filament editor. Search by the local spool label, select a reading, enter
+its material, then choose **Use filament**. The picker shows the latest stable
+raw-filament reading for each local label, including its color, TD and save date.
+It works after restarting Chroma and does not require a connected scanner.
+
+Saved readings do not include the filament's material or brand. Selecting one
+clears those fields instead of copying them from the previous spool. The original
+reading stays unchanged. To save a named catalogue entry with those details,
+check **Save to local catalogue** before choosing **Use filament**.
+
+Unstable and simulated readings are excluded. For measurements attached to a
+Spoolman spool, use **Choose from Spoolman**. Saved measurements are unavailable
+on public sites.
 
 ## What the reader does
 

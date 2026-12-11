@@ -11,6 +11,7 @@ async function main() {
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(process.env.CHROMA_BROWSER_URL || "http://127.0.0.1:18002");
     await page.locator("#recipes tr").first().waitFor();
+    await page.locator("#advanced-toggle").click();
     const filaments = await page.evaluate(() => solveFilaments());
     const original = structuredClone(filaments);
     const profile = {
@@ -36,7 +37,7 @@ async function main() {
     }
     await page.locator("#response-profile-open").click();
     await load(profile);
-    assert.equal(await page.locator("#prediction-mode").inputValue(), "color-only");
+    assert.equal(await page.locator("#prediction-mode").inputValue(), "automatic");
     assert.equal(await page.locator("#response-profile-activate").isDisabled(), true);
     await page.locator("#response-profile-confirm").check();
     let result = await solveAction(() => page.locator("#response-profile-activate").click());

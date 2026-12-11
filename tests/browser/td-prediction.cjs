@@ -11,7 +11,8 @@ async function main() {
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(process.env.CHROMA_BROWSER_URL || "http://127.0.0.1:8000");
     await page.locator("#recipes tr").first().waitFor();
-    assert.equal(await page.locator("#prediction-mode").inputValue(), "color-only");
+    await page.locator("#advanced-toggle").click();
+    assert.equal(await page.locator("#prediction-mode").inputValue(), "automatic");
 
     async function solved(action) {
       const [response] = await Promise.all([
