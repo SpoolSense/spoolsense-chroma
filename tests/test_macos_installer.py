@@ -271,3 +271,33 @@ def test_browser_failure_keeps_running_service(manager, setup_args, monkeypatch)
     monkeypatch.setattr(manager, "healthy", lambda port: True)
     manager.run.side_effect = subprocess.CalledProcessError(1, "open")
     manager.start(setup_args.root)
+
+
+def test_persistent_desktop_write_denial_still_restarts_previous_release(
+    manager, setup_args, monkeypatch
+):
+    manager.install(setup_args)
+    root = setup_args.root
+    previous = (root / "current").resolve()
+    monkeypatch.setattr(manager, "loaded", lambda root: True)
+    restart = Mock()
+    monkeypatch.setattr(manager, "start", restart)
+    write_text = Path.write_text
+    write_bytes = Path.write_bytes
+
+    def denied_text(path, *args, **kwargs):
+        if path == setup_args.launcher:
+            raise PermissionError("Desktop denied")
+        return write_text(path, *args, **kwargs)
+
+    def denied_bytes(path, *args, **kwargs):
+        if path == setup_args.launcher:
+            raise PermissionError("Desktop denied")
+        return write_bytes(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", denied_text)
+    monkeypatch.setattr(Path, "write_bytes", denied_bytes)
+    with pytest.raises(PermissionError, match="Desktop denied"):
+        manager.install(setup_args)
+    assert (root / "current").resolve() == previous
+    restart.assert_called_once_with(root, open_browser=False)

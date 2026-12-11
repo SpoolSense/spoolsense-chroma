@@ -274,28 +274,39 @@ if [ "$?" -ne 0 ]; then read -r -p "Press Return to close."; fi
         if not args.no_start:
             start(root, open_browser=not args.no_open)
     except (MacInstallError, OSError, subprocess.CalledProcessError) as original_error:
+        recovery_errors = []
+        service_restored = True
         try:
             stop(root)
             if previous is not None:
                 set_current(root, previous)
             else:
                 (root / "current").unlink(missing_ok=True)
-            for path, content in originals.items():
+        except (MacInstallError, OSError, subprocess.CalledProcessError) as error:
+            recovery_errors.append(str(error))
+            service_restored = False
+        for path, content in originals.items():
+            try:
                 if content is None:
                     path.unlink(missing_ok=True)
                 else:
-                    path.write_bytes(content[0])
-                    path.chmod(content[1])
-            if previous is not None and was_running:
+                    if not path.exists() or path.read_bytes() != content[0]:
+                        path.write_bytes(content[0])
+                    if path.stat().st_mode & 0o777 != content[1]:
+                        path.chmod(content[1])
+            except OSError as error:
+                recovery_errors.append(str(error))
+                if path in (root / "install.json", root / "service.plist"):
+                    service_restored = False
+        if previous is not None and was_running and service_restored:
+            try:
                 start(root, open_browser=False)
-        except (
-            MacInstallError,
-            OSError,
-            subprocess.CalledProcessError,
-        ) as recovery_error:
+            except (MacInstallError, OSError, subprocess.CalledProcessError) as error:
+                recovery_errors.append(str(error))
+        if recovery_errors:
             raise MacInstallError(
-                f"Activation failed ({original_error}); recovery also failed ({recovery_error}). "
-                f"See {root / 'logs/server.log'}."
+                f"Activation failed ({original_error}); recovery also reported: "
+                + "; ".join(recovery_errors)
             ) from original_error
         raise
     print(f"Installed. Desktop launcher: {launcher}")
