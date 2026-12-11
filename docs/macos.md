@@ -12,20 +12,12 @@ and updates. Intel and Apple Silicon downloads are selected automatically.
 
 ## Install
 
-Once the installer is merged into `dev`, run:
+Run in Terminal:
 
 ```sh
 chroma_installer=$(mktemp) &&
   curl -fsSL https://raw.githubusercontent.com/SpoolSense/spoolsense-chroma/dev/scripts/install-macos.sh -o "$chroma_installer" &&
   /bin/bash "$chroma_installer"
-```
-
-For the installer branch before merge:
-
-```sh
-chroma_installer=$(mktemp) &&
-  curl -fsSL https://raw.githubusercontent.com/SpoolSense/spoolsense-chroma/work/macos-installer/scripts/install-macos.sh -o "$chroma_installer" &&
-  /bin/bash "$chroma_installer" --ref work/macos-installer
 ```
 
 Setup creates a **SpoolSense Chroma.command** launcher on the Desktop and opens
