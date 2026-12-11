@@ -259,7 +259,7 @@ The browser palette and exported print-calibration JSON need their own copies.
 Uploaded models are discarded after processing; keep the originals and downloads.
 
 For later updates, back up first. Installer-managed Pi/Linux installations use
-`/opt/spoolsense-chroma/scripts/install.sh --update`. This keeps the saved extras
+`spoolsense-chroma-update`. This keeps the saved extras
 and service settings, and attempts recovery if the updated application fails.
 [Update instructions, including older installations](native-updates.md).
 

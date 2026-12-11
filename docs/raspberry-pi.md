@@ -205,5 +205,5 @@ Raspberry Pi hardware, and the virtual-machine timings are not Pi benchmarks.
 
 ## Updating an installer-managed service
 
-Run `/opt/spoolsense-chroma/scripts/install.sh --update` as your normal login
+Run `spoolsense-chroma-update` as your normal login
 user while the printer is idle. [Update and recovery details](native-updates.md).

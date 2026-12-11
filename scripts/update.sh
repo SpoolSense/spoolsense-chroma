@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Update the native Linux installation while keeping its data and service settings.
 set -euo pipefail
-umask 077
 
 # Continue from a snapshot because checkout may replace this script mid-update.
 if [ "${CHROMA_UPDATE_SNAPSHOT:-}" != 1 ]; then
@@ -31,6 +30,11 @@ CHANGED=0
 STOPPED=0
 OLD=""
 LOG=""
+OLD_REF=""
+PROBE_HOST=127.0.0.1
+PROBE_HEADER=localhost
+UPDATER=$ROOT/usr/local/bin/spoolsense-chroma-update
+NEXT_SCRIPT=""
 
 say() { printf '%s\n' "$*"; }
 fail() { say "Error: $*" >&2; exit 1; }
@@ -43,23 +47,72 @@ sync_dependencies() {
   (cd "$APP_DIR" && sudo -u "$ACCOUNT" -H "$UV" sync --locked --python 3.12 --managed-python --no-dev ${extras[@]+"${extras[@]}"})
 }
 
+service_stopped() {
+  local state
+  state=$(systemctl show --property=ActiveState --value "$SERVICE") || return 1
+  case "$state" in inactive|failed) return 0 ;; *) return 1 ;; esac
+}
+
+effective_endpoint() {
+  local command port_re host_re environment hosts_re hosts host
+  command=$(systemctl show --property=ExecStart --value "$SERVICE") || fail 'Could not read the effective service command'
+  [ -n "$command" ] || fail 'The service has no effective start command'
+  PORT=8000
+  port_re='--port(=|[[:space:]]+)([0-9]+)([[:space:];]|$)'
+  host_re='--host(=|[[:space:]]+)([a-zA-Z0-9._:-]+)([[:space:];]|$)'
+  if [[ "$command" =~ $port_re ]]; then PORT=${BASH_REMATCH[2]}; fi
+  if [[ "$command" =~ $host_re ]]; then PROBE_HOST=${BASH_REMATCH[2]}; fi
+  case "$PROBE_HOST" in 0.0.0.0) PROBE_HOST=127.0.0.1 ;; ::) PROBE_HOST='[::1]' ;; *:*) PROBE_HOST="[$PROBE_HOST]" ;; esac
+  [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ] || fail 'Invalid effective service port'
+  environment=$(systemctl show --property=Environment --value "$SERVICE") || fail 'Could not read service environment'
+  hosts_re='CHROMA_ALLOWED_HOSTS=([^"[:space:]]+)'
+  if [[ "$environment" =~ $hosts_re ]]; then
+    IFS=',' read -r -a hosts <<< "${BASH_REMATCH[1]}"
+    for host in "${hosts[@]}"; do
+      case "$host" in
+        '*') PROBE_HEADER=localhost; break ;;
+        '*.'*) PROBE_HEADER="probe.${host#*.}"; break ;;
+        '[::1]') PROBE_HEADER='[::1]'; break ;;
+      esac
+      if [[ "$host" =~ ^[a-zA-Z0-9._:-]+$ ]]; then PROBE_HEADER=$host; break; fi
+    done
+  fi
+}
+
+install_updater() {
+  sudo install -d -m 0755 "$(dirname "$UPDATER")"
+  sudo install -m 0755 "$NEXT_SCRIPT" "$UPDATER.new"
+  sudo mv "$UPDATER.new" "$UPDATER"
+}
+
 recover() {
   local result=$? restored=1
   trap - EXIT
-  if [ "$result" = 0 ]; then return; fi
+  if [ "$result" = 0 ]; then
+    [ -z "$NEXT_SCRIPT" ] || rm -f "$NEXT_SCRIPT"
+    return
+  fi
   set +e
   if [ "$CHANGED" = 1 ]; then
     say 'Update failed. Restoring the preceding application version.' >&2
-    git_app checkout --detach "$OLD" >>"$LOG" 2>&1 || restored=0
+    if ! sudo systemctl stop "$SERVICE" >>"$LOG" 2>&1 || ! service_stopped; then
+      say 'The service could not be stopped; code and dependencies were left unchanged.' >&2
+      restored=0
+    elif [ -n "$OLD_REF" ] && [ "$(git_app rev-parse "$OLD_REF")" = "$OLD" ]; then
+      git_app checkout --no-overwrite-ignore "$OLD_REF" >>"$LOG" 2>&1 || restored=0
+    else
+      git_app checkout --detach --no-overwrite-ignore "$OLD" >>"$LOG" 2>&1 || restored=0
+    fi
     if [ "$restored" = 1 ]; then sync_dependencies >>"$LOG" 2>&1 || restored=0; fi
   fi
   if [ "$STOPPED" = 1 ] && [ "$WAS_RUNNING" = 1 ] && [ "$restored" = 1 ]; then
     sudo systemctl start "$SERVICE" >>"$LOG" 2>&1 || restored=0
   fi
   if [ "$restored" = 0 ]; then
-    say 'Automatic recovery did not finish. Leave Chroma stopped and inspect the log.' >&2
+    say 'Automatic recovery did not finish. Inspect the service and log before continuing.' >&2
   fi
   [ -z "$LOG" ] || say "Details: $LOG" >&2
+  [ -z "$NEXT_SCRIPT" ] || rm -f "$NEXT_SCRIPT"
   exit "$result"
 }
 trap recover EXIT
@@ -67,13 +120,13 @@ trap recover EXIT
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --yes) YES=1; shift ;;
-    --help|-h) say 'Usage: scripts/install.sh --update [--yes]'; exit 0 ;;
+    --help|-h) say 'Usage: spoolsense-chroma-update [--yes]'; exit 0 ;;
     *) fail "Unknown option: $1" ;;
   esac
 done
 [ "$(id -u)" -ne 0 ] || fail 'Run as your normal login user, without sudo. Sudo is requested when needed.'
 [ -r "$CONFIG" ] && [ -d "$APP_DIR/.git" ] && [ -x "$UV" ] || fail 'No installer-managed installation found. Run scripts/install.sh first.'
-for command in sudo git systemctl curl stat; do command -v "$command" >/dev/null || fail "Missing command: $command"; done
+for command in sudo git systemctl curl stat flock; do command -v "$command" >/dev/null || fail "Missing command: $command"; done
 [ "$(stat -c %U "$APP_DIR")" = "$ACCOUNT" ] || fail 'The program folder is not owned by the Chroma service account.'
 while IFS='=' read -r key value; do
   case "$key" in
@@ -88,20 +141,35 @@ done < "$CONFIG"
 case "$SCANNER:$RFID:$NIX" in [01]:[01]:[01]) ;; *) fail 'Invalid saved scanner settings' ;; esac
 [[ "$PORT" =~ ^[1-9][0-9]{3,4}$ ]] && [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ] || fail 'Invalid saved port'
 sudo -v
+sudo install -d -m 0755 -o root -g root "$ROOT/run/lock/spoolsense-chroma"
+sudo touch "$ROOT/run/lock/spoolsense-chroma/update.lock"
+sudo chmod 0666 "$ROOT/run/lock/spoolsense-chroma/update.lock"
+exec 9<>"$ROOT/run/lock/spoolsense-chroma/update.lock"
+flock -n 9 || fail 'Another Chroma update is already running'
 LOG=$(mktemp "${TMPDIR:-/tmp}/chroma-update.log.XXXXXXXX")
-if [ -n "$(git_app status --porcelain --untracked-files=no)" ]; then
+STATUS=$(git_app status --porcelain --untracked-files=no) || fail 'Could not check local Git changes'
+if [ -n "$STATUS" ]; then
   fail 'Tracked application files have local changes. They were left alone; review them before updating.'
 fi
 OLD=$(git_app rev-parse HEAD)
+OLD_REF=$(git_app symbolic-ref --quiet --short HEAD || true)
 say "Checking the latest $CHANNEL version..."
 git_app fetch origin "$CHANNEL" >>"$LOG" 2>&1
 NEW=$(git_app rev-parse FETCH_HEAD)
-if [ "$NEW" = "$OLD" ]; then say 'Chroma is already up to date.'; exit 0; fi
+NEXT_SCRIPT=$(mktemp "${TMPDIR:-/tmp}/chroma-updater-next.XXXXXXXX")
+curl --proto '=https' --tlsv1.2 -fsSL --retry 2 "https://raw.githubusercontent.com/SpoolSense/spoolsense-chroma/$NEW/scripts/update.sh" -o "$NEXT_SCRIPT" >>"$LOG" 2>&1
+bash -n "$NEXT_SCRIPT" || fail 'Downloaded updater is not a valid shell script'
+if [ "$NEW" = "$OLD" ]; then
+  install_updater >>"$LOG" 2>&1
+  say 'Chroma is already up to date.'
+  exit 0
+fi
 git_app merge-base --is-ancestor "$OLD" "$NEW" || fail 'The installed version has diverged from the update channel. No files were changed.'
 if [ "$SCANNER" = 0 ] && [ "$NIX" = 0 ] && [ -x "$APP_DIR/.venv/bin/python" ]; then
   if sudo -u "$ACCOUNT" -H "$APP_DIR/.venv/bin/python" -c 'import serial' >>"$LOG" 2>&1; then NIX=1; fi
 fi
 if systemctl is-active --quiet "$SERVICE"; then WAS_RUNNING=1; fi
+effective_endpoint
 say 'The update preserves measurements, connection settings and systemd overrides.'
 say 'On a printer Pi, update while the printer is idle.'
 if [ "$YES" = 0 ]; then
@@ -112,14 +180,15 @@ if [ "$WAS_RUNNING" = 1 ]; then
   sudo systemctl stop "$SERVICE" >>"$LOG" 2>&1
   STOPPED=1
 fi
+service_stopped || fail 'The service must be fully stopped before updating'
 CHANGED=1
-git_app checkout --detach "$NEW" >>"$LOG" 2>&1
+git_app checkout --detach --no-overwrite-ignore "$NEW" >>"$LOG" 2>&1
 sync_dependencies >>"$LOG" 2>&1
 if [ "$WAS_RUNNING" = 1 ]; then
   sudo systemctl start "$SERVICE" >>"$LOG" 2>&1
   READY=0
   for ((attempt=0; attempt<30; attempt++)); do
-    if systemctl is-active --quiet "$SERVICE" && curl -fs --max-time 3 -o /dev/null "http://127.0.0.1:$PORT/api/config"; then READY=1; break; fi
+    if systemctl is-active --quiet "$SERVICE" && curl --noproxy '*' -H "Host: $PROBE_HEADER" -fs --max-time 3 -o /dev/null "http://$PROBE_HOST:$PORT/api/config"; then READY=1; break; fi
     sleep 2
   done
   if [ "$READY" = 0 ]; then
@@ -130,6 +199,7 @@ if [ "$WAS_RUNNING" = 1 ]; then
 else
   say 'Chroma updated. The service remains stopped.'
 fi
+install_updater >>"$LOG" 2>&1
 CHANGED=0
 STOPPED=0
 say "Details: $LOG"

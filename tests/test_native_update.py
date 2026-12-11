@@ -1,6 +1,7 @@
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -49,6 +50,22 @@ class UpdateHost:
         self.stub("stat", "echo spoolsense-chroma")
         self.stub("sleep", "exit 0")
         self.stub(
+            "install",
+            """args=()
+while [ $# -gt 0 ]; do
+ case "$1" in -o|-g) shift 2 ;; *) args+=("$1"); shift ;; esac
+done
+exec /usr/bin/install "${args[@]}"
+""",
+        )
+        flock = self.bin / "flock"
+        flock.write_text(
+            "#!" + sys.executable + "\nimport fcntl,sys\n"
+            "try: fcntl.flock(int(sys.argv[-1]),fcntl.LOCK_EX|fcntl.LOCK_NB)\n"
+            "except BlockingIOError: sys.exit(1)\n"
+        )
+        flock.chmod(0o755)
+        self.stub(
             "sudo",
             """if [ "${1:-}" = -v ]; then exit 0; fi
 while [ $# -gt 0 ]; do
@@ -61,7 +78,15 @@ exec "$@"
             "systemctl",
             """case "$1" in
  is-active) test -f "$ACTIVE" ;;
- stop) rm -f "$ACTIVE" ;;
+ stop)
+  if [ "${FAIL_STOP_NEW:-0}" = 1 ] && [ "$(cat "$APP/version.txt")" = two ]; then exit 1; fi
+  rm -f "$ACTIVE" ;;
+ show)
+  case "$*" in
+   *ActiveState*) if [ -f "$ACTIVE" ]; then echo active; else echo inactive; fi ;;
+   *ExecStart*) echo "argv[]= chroma --host ${EFFECTIVE_HOST:-127.0.0.1} --port ${EFFECTIVE_PORT:-8123} ;" ;;
+   *Environment*) echo "CHROMA_ALLOWED_HOSTS=${ALLOWED_HOSTS:-localhost,127.0.0.1}" ;;
+  esac ;;
  start)
   if [ "${FAIL_START:-0}" = 1 ] && [ "$(cat "$APP/version.txt")" = two ]; then exit 1; fi
   touch "$ACTIVE" ;;
@@ -70,7 +95,15 @@ esac
         )
         self.stub(
             "curl",
-            """if [ "${FAIL_READY:-0}" = 1 ] && [ "$(cat "$APP/version.txt")" = two ]; then exit 22; fi
+            """if [[ "$*" == *raw.githubusercontent.com* ]]; then
+ while [ $# -gt 0 ]; do
+  if [ "$1" = -o ]; then printf '#!/bin/bash\\nexit 0\\n' > "$2"; break; fi
+  shift
+ done
+ exit 0
+fi
+if [ -n "${EXPECT_URL:-}" ] && [[ "$*" != *"$EXPECT_URL"* ]]; then exit 22; fi
+if [ "${FAIL_READY:-0}" = 1 ] && [ "$(cat "$APP/version.txt")" = two ]; then exit 22; fi
 exit 0
 """,
         )
@@ -186,11 +219,97 @@ def test_untracked_conflicts_are_not_removed(host):
     assert host.active.exists()
 
 
-def test_updater_runs_from_snapshot_and_installer_delegates(host):
+def test_installer_delegates_only_to_trusted_entry(host):
     installer = UPDATER.with_name("install.sh")
     subprocess.run(["bash", "-n", str(UPDATER)], check=True)
+    command = host.root / "usr/local/bin/spoolsense-chroma-update"
+    command.parent.mkdir(parents=True)
+    shutil.copy2(UPDATER, command)
+    command.chmod(0o755)
     result = subprocess.run(
-        ["bash", str(installer), "--update", "--help"], capture_output=True, check=False
+        ["bash", str(installer), "--update", "--help"],
+        env=dict(os.environ, CHROMA_INSTALL_ROOT=str(host.root)),
+        capture_output=True,
+        check=False,
     )
     assert result.returncode == 0
     assert b"--yes" in result.stdout
+
+
+def test_checked_out_files_remain_readable_to_login_user(host):
+    result = host.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (host.app / "added.txt").stat().st_mode & 0o044 == 0o044
+
+
+def test_ignored_local_file_is_not_overwritten(host):
+    (host.app / ".git/info/exclude").write_text("added.txt\n")
+    (host.app / "added.txt").write_text("private setting")
+    result = host.run()
+    assert result.returncode != 0
+    assert (host.app / "added.txt").read_text() == "private setting"
+    assert host.active.exists()
+
+
+def test_effective_service_address_and_port_are_used(host):
+    result = host.run(
+        EFFECTIVE_PORT="8555",
+        EFFECTIVE_HOST="192.0.2.5",
+        EXPECT_URL="http://192.0.2.5:8555/api/config",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "http://192.0.2.5:8555/api/config" in host.log.read_text()
+
+
+def test_recovery_never_changes_code_under_running_service(host):
+    result = host.run(FAIL_READY="1", FAIL_STOP_NEW="1")
+    assert result.returncode != 0
+    assert host.git("-C", str(host.app), "rev-parse", "HEAD").strip() == host.new
+    assert host.active.exists()
+    assert (
+        sum(line.startswith("uv sync ") for line in host.log.read_text().splitlines())
+        == 1
+    )
+    assert "code and dependencies were left unchanged" in result.stderr
+
+
+def test_failed_update_restores_original_branch(host):
+    result = host.run(FAIL_SYNC="1")
+    assert result.returncode != 0
+    assert (
+        host.git("-C", str(host.app), "symbolic-ref", "--short", "HEAD").strip()
+        == "dev"
+    )
+
+
+def test_failed_git_status_stops_before_service_changes(host):
+    host.stub(
+        "git",
+        'if [[ "$*" == *"status --porcelain"* ]]; then exit 1; fi\n'
+        + 'exec "'
+        + host.git_binary
+        + '" "$@"\n',
+    )
+    result = host.run()
+    assert result.returncode != 0
+    assert "systemctl stop" not in host.log.read_text()
+    assert host.git("-C", str(host.app), "rev-parse", "HEAD").strip() == host.old
+
+
+def test_concurrent_update_is_refused(host):
+    import fcntl
+
+    lock = host.root / "run/lock/spoolsense-chroma/update.lock"
+    lock.parent.mkdir(parents=True)
+    with lock.open("w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        result = host.run()
+    assert result.returncode != 0
+    assert "already running" in result.stderr
+    assert "systemctl stop" not in host.log.read_text()
+
+
+def test_effective_allowed_host_is_used_for_readiness(host):
+    result = host.run(ALLOWED_HOSTS="chroma.example.com")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "-H Host: chroma.example.com" in host.log.read_text()
