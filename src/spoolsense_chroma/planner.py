@@ -26,6 +26,7 @@ from .print_calibration import (
     build_lookup,
 )
 from .response_profile import PrintedResponseMixingModel, PrintedResponseProfile
+from .scanner_mixing import SCANNER_LAYER_MODEL_ID, ScannerSidewallLayerModel
 from .solver import evaluate_recipe, solve_recipe_plan
 from .td_mixing import PredictionSettings, TDSidewallMixingModel
 
@@ -199,7 +200,9 @@ def _solve(body: SolveInput) -> dict:
             "Mixed materials selected. Use compatible filaments of the same material."
         )
     labs = [
-        Lab(*f.lab) if f.lab_provenance == "measured" else hex_to_lab(f.hex)
+        Lab(*f.lab)
+        if f.lab_provenance == "measured" and body.prediction.mode != "td1s-sidewall"
+        else hex_to_lab(f.hex)
         for f in body.filaments
     ]
     baseline = YuleNielsenMixingModel()
@@ -213,6 +216,19 @@ def _solve(body: SolveInput) -> dict:
         )
         if lookup is not None:
             warnings.append("Exact measured printed recipes take precedence over photo estimates.")
+    elif body.prediction.mode == "td1s-sidewall":
+        model = ScannerSidewallLayerModel([f.td_mm for f in body.filaments])
+        mix_model = SCANNER_LAYER_MODEL_ID + ("+measured-lookup" if lookup else "")
+        warnings[0] = (
+            "Preview: a shared sidewall estimate from TD1S color and TD. "
+            "Developed against printed test recipes; accuracy on other spools "
+            "and print settings is not established. Saved readings stay unchanged."
+        )
+        warnings.append("Use device-reported hex and TD in each slot for TD1S sidewall prediction. Catalogue colors are not suitable inputs. Separately measured Lab is ignored in this mode.")
+        if lookup is not None:
+            warnings.append("Exact measured printed recipes take precedence over the TD1S sidewall estimate.")
+        if any(f.td_mm is None for f in body.filaments):
+            warnings.append("Recipes with any missing TD use color-only predictions. This mixes prediction methods during recipe selection.")
     elif body.prediction.mode == "td-experimental":
         model = TDSidewallMixingModel([f.td_mm for f in body.filaments], body.prediction)
         mix_model = "td-neighbor-v1" + ("+measured-lookup" if lookup else "")
@@ -257,7 +273,7 @@ def _solve(body: SolveInput) -> dict:
         source = body.prediction.mode
         if recipe.get("calibrated"):
             source = "measured-recipe"
-        elif isinstance(model, TDSidewallMixingModel):
+        elif isinstance(model, (TDSidewallMixingModel, ScannerSidewallLayerModel)):
             source = model.source(recipe["indices"], recipe["ratios"])
         comparison = evaluate_recipe(
             hex_to_lab(target), labs, recipe["indices"], recipe["ratios"], model=baseline
@@ -266,6 +282,17 @@ def _solve(body: SolveInput) -> dict:
                         "prediction_source": source,
                         "color_only_comparison": {key: comparison[key] for key in
                             ("predicted_hex", "predicted_lab", "delta_e")}})
+        if body.prediction.mode == "td1s-sidewall":
+            singles = [
+                evaluate_recipe(
+                    hex_to_lab(target), labs, [slot], [1.0], model=model,
+                    measured_lookup=lookup,
+                )
+                for slot in range(len(labs))
+            ]
+            recipes[-1]["single_filament_alternative"] = min(
+                singles, key=lambda single: single["delta_e"]
+            )
     used_slots = sorted(
         {index + 1 for recipe in recipes for index in recipe["indices"]}
     )

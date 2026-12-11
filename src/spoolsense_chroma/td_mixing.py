@@ -11,19 +11,19 @@ from .mixing import YuleNielsenMixingModel, _normalized_weights
 
 class PredictionSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
-    mode: Literal["color-only", "td-experimental", "spool-response"] = "color-only"
+    mode: Literal["color-only", "td-experimental", "td1s-sidewall", "spool-response"] = "color-only"
     effective_path_mm: float = Field(default=0.2, gt=0, le=5, strict=True)
     cross_band_fraction: float = Field(default=0.5, ge=0, le=1, strict=True)
 
     @model_validator(mode="after")
     def response_mode_has_no_td_parameters(self):
-        if self.mode == "spool-response" and self.model_fields_set - {"mode"}:
+        if self.mode in ("spool-response", "td1s-sidewall") and self.model_fields_set - {"mode"}:
             raise ValueError("TD settings only apply to TD prediction")
         return self
 
     @model_serializer(mode="wrap")
     def serialize_settings(self, handler):
-        if self.mode == "spool-response":
+        if self.mode in ("spool-response", "td1s-sidewall"):
             return {"mode": self.mode}
         return handler(self)
 

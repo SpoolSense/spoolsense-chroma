@@ -6,6 +6,22 @@ apply to `POST /api/swatches` and to the JSON `settings` form field for
 
 ## Transmission distance
 
+For the fixed scanner-input model, use:
+
+```json
+{"prediction": {"mode": "td1s-sidewall"}}
+```
+
+Supply the TD1S device-reported `hex` and `td_mm` on each filament. This mode uses
+hex even if the filament also has independent measured Lab. It needs neither
+`response_profile` nor `print_context`. Optical tuning fields are rejected;
+the versioned rule is fixed. Results and exports identify `td1s-layer-v1`.
+An active slot without TD falls back to the unchanged color-only model for the
+entire recipe. See [scanner sidewall prediction](scanner-sidewall-prediction.md)
+for the fitted rule, development evidence and limits.
+
+The separate, earlier TD sensitivity experiment remains available:
+
 To try TD prediction, include this field in a solve request and supply
 `td_mm` on each filament for which a transmission distance is available.
 
