@@ -206,6 +206,12 @@ docker compose run --rm --no-deps web spoolsense-chroma nix devices --show-paths
 
 USB initialization is included in the image. No session-file mount is needed.
 
+Apply the image and device-mapping changes to the running service:
+
+```sh
+docker compose up -d web
+```
+
 
 The container remains non-root. It does not need privileged mode or a mount of
 all of `/dev`. USB descriptors may not all be exposed inside a container, so
