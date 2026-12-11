@@ -177,6 +177,22 @@ def test_cross_origin_capture_never_opens_device(capture_client):
     capture.assert_not_called()
 
 
+def test_saved_capture_capacity_requires_discard_and_preserves_ledger(capture_client):
+    client, capture, _ = capture_client
+    results = [scan(client) for _ in range(16)]
+    assert approve(client, results[0]).status_code == 200
+    response = client.post(
+        "/api/nix/captures", json={"device_id": DEVICE, "label": "Sample"}
+    )
+    assert response.status_code == 409
+    assert "Discard a capture" in response.json()["detail"]
+    assert capture.call_count == 16
+    assert approve(client, results[0], "discard").status_code == 200
+    scan(client)
+    assert capture.call_count == 17
+    assert len(client.get("/api/nix/measurements").json()["measurements"]) == 1
+
+
 def test_public_routes_never_touch_device_or_ledger(tmp_path, monkeypatch):
     capture = Mock(side_effect=AssertionError("Must not capture"))
     store = Mock(side_effect=AssertionError("Must not access measurements"))

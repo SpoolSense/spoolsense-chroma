@@ -13,6 +13,8 @@ const { chromium } = require("playwright");
     const discarded = [];
     let scans = 0;
     let saves = 0;
+    let holdSave;
+    let holdDiscard;
     let release;
     let markPending;
     const pending = new Promise(resolve => { markPending = resolve; });
@@ -43,11 +45,13 @@ const { chromium } = require("playwright");
       const id = path.split("/").at(-2);
       assert.equal(route.request().headers()["x-chroma-nix-token"], `token-${id}`);
       if (path.endsWith("/discard")) {
+        if (holdDiscard) await holdDiscard;
         discarded.push(id);
         return route.fulfill({ json: { discarded: true } });
       }
       if (path.endsWith("/save")) {
         saves++;
+        if (holdSave) await holdSave;
         if (saves === 1) return route.fulfill({ status: 503, json: { detail: "Save failed. Retry this reading." } });
         saved.push(reading(id));
         return route.fulfill({ json: { measurement: reading(id), saved: true } });
@@ -74,8 +78,19 @@ const { chromium } = require("playwright");
     assert.equal(bundle.measurements[0].lab[0], 57.123456);
     assert.equal(bundle.measurements[0].raw_data.colors.D50.lab[0], 57.987654);
     assert.equal(JSON.stringify(bundle).includes("token-"), false);
+    let releaseSave;
+    holdSave = new Promise(resolve => { releaseSave = resolve; });
+    const saving = page.waitForRequest(request => request.url().endsWith("/captures/1/save"));
     await page.locator("#nix-save").click();
+    await saving;
+    assert.equal(await page.locator("#hardware-close").isDisabled(), true);
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator("#hardware-dialog").evaluate(d => d.open), true);
+    assert.deepEqual(discarded, []);
+    releaseSave();
+    holdSave = undefined;
     await page.waitForFunction(() => document.querySelector("#nix-capture-status").textContent.includes("Save failed"));
+    assert.equal(await page.locator("#hardware-close").isEnabled(), true);
     assert.equal(await page.locator("#nix-save").isEnabled(), true);
     await page.locator("#nix-save").click();
     await page.waitForFunction(() => document.querySelector("#nix-details").textContent.includes("Saved locally"));
@@ -103,6 +118,33 @@ const { chromium } = require("playwright");
     assert.match(await page.locator("#nix-lab").textContent(), /unavailable/);
     await page.locator("#nix-reference").selectOption("D65");
     assert.match(await page.locator("#nix-lab").textContent(), /57.12/);
+    // Rescanning waits for cleanup before using the Pi's single request slot.
+    await page.locator("#nix-detect").click();
+    await page.waitForFunction(() => !document.querySelector("#nix-capture").disabled);
+    await page.locator("#nix-capture").click();
+    await page.waitForFunction(() => !document.querySelector("#nix-save").disabled);
+    for (const closeDuringCleanup of [false, true]) {
+      const before = scans;
+      let releaseDiscard;
+      holdDiscard = new Promise(resolve => { releaseDiscard = resolve; });
+      const cleanup = page.waitForRequest(request => request.url().endsWith(`/captures/${before}/discard`));
+      await page.locator("#nix-capture").click();
+      await cleanup;
+      assert.equal(await page.locator("#nix-capture").isDisabled(), true);
+      assert.equal(scans, before);
+      if (closeDuringCleanup) await page.keyboard.press("Escape");
+      const cleaned = page.waitForResponse(response => response.url().endsWith(`/captures/${before}/discard`));
+      releaseDiscard();
+      holdDiscard = undefined;
+      await cleaned;
+      if (closeDuringCleanup) {
+        await hardware.click();
+        assert.equal(scans, before);
+      } else {
+        await page.waitForFunction(() => !document.querySelector("#nix-save").disabled);
+        assert.equal(scans, before + 1);
+      }
+    }
     assert.deepEqual(errors, []);
     console.log("Nix capture, review, save retry, download and stale-response browser checks passed.");
   } finally {

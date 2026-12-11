@@ -29,6 +29,7 @@ def test_public_nix_api_never_discovers(tmp_path, monkeypatch, serial_metadata):
 
 
 def test_nix_api_returns_only_opaque_candidates(tmp_path, monkeypatch, serial_metadata):
+    monkeypatch.delenv("CHROMA_NIX_SESSION_FILE", raising=False)
     monkeypatch.setenv("CHROMA_PUBLIC", "1")
     with TestClient(
         create_app(tmp_path / "colors.sqlite3", public=False),

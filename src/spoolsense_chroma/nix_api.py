@@ -92,7 +92,8 @@ def nix_router(*, public: bool, db_path: Path) -> APIRouter:
             if len(pending) >= 16:
                 raise HTTPException(
                     409,
-                    "Too many pending Nix captures. Save or discard a reading first.",
+                    "Too many pending Nix captures. Discard a capture to continue. "
+                    "Saved measurements will remain in the ledger.",
                 )
             try:
                 result = capture_mini3(packet, device_id=body.device_id)

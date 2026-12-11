@@ -1756,7 +1756,9 @@ byId("hardware-settings").addEventListener("click", () => {
   hardwareDialog.dispatchEvent(new Event("nix:open"));
   discoverScanners("hardware");
 });
-byId("hardware-close").addEventListener("click", () => hardwareDialog.close());
+byId("hardware-close").addEventListener("click", () => {
+  if (hardwareDialog.dispatchEvent(new Event("cancel", { cancelable: true }))) hardwareDialog.close();
+});
 for (const prefix of ["hardware", "scanner"]) {
   byId(`${prefix}-refresh`).addEventListener("click", () => discoverScanners(prefix));
   byId(`${prefix}-device`).addEventListener("change", (event) => {

@@ -6,6 +6,7 @@ let current;
 let history = [];
 let available = false;
 let busy = false;
+let saving = false;
 
 async function request(path, options) {
   const response = await fetch(`/api/nix/${path}`, { cache: "no-store", ...options });
@@ -14,6 +15,7 @@ async function request(path, options) {
   return payload;
 }
 function controls() {
+  document.getElementById("hardware-close").disabled = saving;
   byId("capture").disabled = busy || !available || !byId("devices").value || !byId("label").value.trim();
   byId("detect").disabled = busy || Boolean(discovery);
   byId("devices").disabled = busy || !byId("devices").options.length;
@@ -24,7 +26,7 @@ function controls() {
 }
 function discardCapture(capture) {
   if (!capture?.capture_token) return;
-  request(`captures/${capture.capture_id}/discard`, {
+  return request(`captures/${capture.capture_id}/discard`, {
     method: "POST", headers: { "X-Chroma-Nix-Token": capture.capture_token },
   }).catch(() => {});
 }
@@ -69,6 +71,7 @@ function reset() {
   render();
 }
 dialog.addEventListener("nix:open", () => { reset(); loadHistory(); });
+dialog.addEventListener("cancel", event => { if (saving) event.preventDefault(); });
 dialog.addEventListener("close", () => { if (!dialog.open) reset(); });
 byId("label").addEventListener("input", controls);
 byId("devices").addEventListener("change", controls);
@@ -105,12 +108,14 @@ byId("detect").addEventListener("click", async () => {
 byId("capture").addEventListener("click", async () => {
   if (byId("capture").disabled) return;
   const version = generation;
-  discardCapture(current);
+  const previous = current;
   current = undefined;
   busy = true;
   render();
   byId("capture-status").textContent = "Scanning. Keep the Nix flat against the sample…";
   try {
+    await discardCapture(previous);
+    if (version !== generation || !dialog.open) return;
     const result = await request("captures", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ device_id: byId("devices").value, label: byId("label").value.trim() }) });
     if (version !== generation || !dialog.open) { discardCapture(result); return; }
     current = result;
@@ -126,6 +131,7 @@ byId("save").addEventListener("click", async () => {
   const version = generation;
   const capture = current;
   busy = true;
+  saving = true;
   controls();
   try {
     const saved = await request(`captures/${capture.capture_id}/save`, { method: "POST", headers: { "X-Chroma-Nix-Token": capture.capture_token } });
@@ -136,6 +142,7 @@ byId("save").addEventListener("click", async () => {
   } catch (error) {
     if (version === generation) byId("capture-status").textContent = error.message;
   } finally {
+    saving = false;
     if (version === generation) { busy = false; render(); }
   }
 });
