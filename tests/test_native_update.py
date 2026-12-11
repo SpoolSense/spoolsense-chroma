@@ -33,6 +33,15 @@ class UpdateHost:
         (self.origin / "added.txt").write_text("upstream file")
         self.commit()
         self.new = self.git("-C", str(self.origin), "rev-parse", "HEAD").strip()
+        self.stub(
+            "git",
+            'if [[ "$*" == *"ls-remote --exit-code"* ]]; then\n'
+            ' test "$GIT_CONFIG_GLOBAL" = /dev/null || exit 1\n'
+            ' test "$GIT_CONFIG_COUNT" = 0 || exit 1\n'
+            ' test "$2" != "$APP" || exit 1\n'
+            ' printf "%s\\trefs/heads/dev\\n" "$OFFICIAL_SHA"; exit 0\n'
+            'fi\nexec "' + self.git_binary + '" "$@"\n',
+        )
         config = self.root / "etc/spoolsense-chroma/installer.conf"
         config.parent.mkdir(parents=True)
         config.write_text("channel=dev\nport=8123\nscanner=1\nrfid=1\n")
@@ -153,6 +162,7 @@ exit 0
             COMMAND_LOG=str(self.log),
             ACTIVE=str(self.active),
             APP=str(self.app),
+            OFFICIAL_SHA=self.new,
             TMPDIR=str(self.directory),
             **overrides,
         )
@@ -299,7 +309,7 @@ def test_failed_git_status_stops_before_service_changes(host):
 def test_concurrent_update_is_refused(host):
     import fcntl
 
-    lock = host.root / "run/lock/spoolsense-chroma/update.lock"
+    lock = host.root / "run/spoolsense-chroma-updater/update.lock"
     lock.parent.mkdir(parents=True)
     with lock.open("w") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -313,3 +323,40 @@ def test_effective_allowed_host_is_used_for_readiness(host):
     result = host.run(ALLOWED_HOSTS="chroma.example.com")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "-H Host: chroma.example.com" in host.log.read_text()
+
+
+def test_service_remote_cannot_choose_privileged_updater_revision(host):
+    (host.origin / "version.txt").write_text("untrusted")
+    host.commit()
+    untrusted = host.git("-C", str(host.origin), "rev-parse", "HEAD").strip()
+    result = host.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert host.git("-C", str(host.app), "rev-parse", "HEAD").strip() == host.new
+    calls = host.log.read_text()
+    assert f"/{host.new}/scripts/update.sh" in calls
+    assert f"/{untrusted}/scripts/update.sh" not in calls
+    lock = host.root / "run/spoolsense-chroma-updater/update.lock"
+    assert lock.stat().st_mode & 0o777 == 0o644
+
+
+def test_invalid_official_revision_stops_before_download_or_service_change(host):
+    host.new = "invalid"
+    result = host.run()
+    assert result.returncode != 0
+    assert "Invalid official update revision" in result.stderr
+    assert "raw.githubusercontent.com" not in host.log.read_text()
+    assert "systemctl stop" not in host.log.read_text()
+
+
+def test_updater_install_failure_does_not_report_success(host):
+    original = (host.bin / "install").read_text()
+    (host.bin / "install").write_text(
+        original.replace(
+            'args=()',
+            'if [[ "$*" == *spoolsense-chroma-update.new* ]]; then exit 1; fi\nargs=()',
+        )
+    )
+    result = host.run()
+    assert result.returncode != 0
+    assert "Chroma updated" not in result.stdout
+    assert host.git("-C", str(host.app), "rev-parse", "HEAD").strip() == host.old

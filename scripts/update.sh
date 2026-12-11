@@ -35,6 +35,7 @@ PROBE_HOST=127.0.0.1
 PROBE_HEADER=localhost
 UPDATER=$ROOT/usr/local/bin/spoolsense-chroma-update
 NEXT_SCRIPT=""
+TRUSTED_DIR=""
 
 say() { printf '%s\n' "$*"; }
 fail() { say "Error: $*" >&2; exit 1; }
@@ -88,6 +89,7 @@ install_updater() {
 recover() {
   local result=$? restored=1
   trap - EXIT
+  [ -z "$TRUSTED_DIR" ] || rmdir "$TRUSTED_DIR"
   if [ "$result" = 0 ]; then
     [ -z "$NEXT_SCRIPT" ] || rm -f "$NEXT_SCRIPT"
     return
@@ -141,10 +143,10 @@ done < "$CONFIG"
 case "$SCANNER:$RFID:$NIX" in [01]:[01]:[01]) ;; *) fail 'Invalid saved scanner settings' ;; esac
 [[ "$PORT" =~ ^[1-9][0-9]{3,4}$ ]] && [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ] || fail 'Invalid saved port'
 sudo -v
-sudo install -d -m 0755 -o root -g root "$ROOT/run/lock/spoolsense-chroma"
-sudo touch "$ROOT/run/lock/spoolsense-chroma/update.lock"
-sudo chmod 0666 "$ROOT/run/lock/spoolsense-chroma/update.lock"
-exec 9<>"$ROOT/run/lock/spoolsense-chroma/update.lock"
+sudo install -d -m 0755 -o root -g root "$ROOT/run/spoolsense-chroma-updater"
+sudo touch "$ROOT/run/spoolsense-chroma-updater/update.lock"
+sudo chmod 0644 "$ROOT/run/spoolsense-chroma-updater/update.lock"
+exec 9<"$ROOT/run/spoolsense-chroma-updater/update.lock"
 flock -n 9 || fail 'Another Chroma update is already running'
 LOG=$(mktemp "${TMPDIR:-/tmp}/chroma-update.log.XXXXXXXX")
 STATUS=$(git_app status --porcelain --untracked-files=no) || fail 'Could not check local Git changes'
@@ -154,8 +156,17 @@ fi
 OLD=$(git_app rev-parse HEAD)
 OLD_REF=$(git_app symbolic-ref --quiet --short HEAD || true)
 say "Checking the latest $CHANNEL version..."
+TRUSTED_DIR=$(mktemp -d "${TMPDIR:-/tmp}/chroma-upstream.XXXXXXXX")
+# Resolve the release outside the service-owned checkout and its Git configuration.
+UPSTREAM=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_CONFIG_PARAMETERS \
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_COUNT=0 \
+  git -C "$TRUSTED_DIR" ls-remote --exit-code \
+  https://github.com/SpoolSense/spoolsense-chroma.git "refs/heads/$CHANNEL") || fail 'Could not verify the official update channel'
+upstream_re=$'^([0-9a-f]{40})\trefs/heads/dev$'
+[[ "$UPSTREAM" =~ $upstream_re ]] || fail 'Invalid official update revision'
+NEW=${BASH_REMATCH[1]}
 git_app fetch origin "$CHANNEL" >>"$LOG" 2>&1
-NEW=$(git_app rev-parse FETCH_HEAD)
+git_app cat-file -e "$NEW^{commit}" || fail 'The checkout does not contain the verified update revision'
 NEXT_SCRIPT=$(mktemp "${TMPDIR:-/tmp}/chroma-updater-next.XXXXXXXX")
 curl --proto '=https' --tlsv1.2 -fsSL --retry 2 "https://raw.githubusercontent.com/SpoolSense/spoolsense-chroma/$NEW/scripts/update.sh" -o "$NEXT_SCRIPT" >>"$LOG" 2>&1
 bash -n "$NEXT_SCRIPT" || fail 'Downloaded updater is not a valid shell script'
@@ -195,11 +206,13 @@ if [ "$WAS_RUNNING" = 1 ]; then
     sudo systemctl stop "$SERVICE" >>"$LOG" 2>&1
     fail 'The updated service did not become ready.'
   fi
-  say 'Chroma updated and restarted.'
-else
-  say 'Chroma updated. The service remains stopped.'
 fi
 install_updater >>"$LOG" 2>&1
 CHANGED=0
 STOPPED=0
+if [ "$WAS_RUNNING" = 1 ]; then
+  say 'Chroma updated and restarted.'
+else
+  say 'Chroma updated. The service remains stopped.'
+fi
 say "Details: $LOG"
