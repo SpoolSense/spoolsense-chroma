@@ -46,6 +46,7 @@ async function main() {
     });
     const [initial] = await Promise.all([responseFor(page, "solve"), page.goto(url)]);
     assert.equal(initial.status(), 200);
+    await page.locator("#advanced-toggle").click();
     const { targets, filaments } = initial.request().postDataJSON();
     const [first, second] = targets;
     await setPureRecipe(page, first, 0);

@@ -29,7 +29,6 @@
         <button type="button" id="inventory-settings" class="button secondary" aria-haspopup="dialog" hidden>Spoolman</button>
         <button type="button" id="integrations-open" class="button secondary" aria-haspopup="dialog" hidden>Integrations</button>
         <button type="button" id="hardware-settings" class="button secondary" aria-haspopup="dialog" hidden>Hardware</button>
-        <button type="button" id="print-calibration" class="button secondary" aria-haspopup="dialog">Print calibration</button>
         <button type="button" id="load-demo" class="button secondary">Load color test</button>
         <a id="download-reference" class="button secondary" href="/api/demo.3mf" download><span aria-hidden="true">↓</span> Download reference 3MF</a>
         <button type="button" id="upload" class="button primary"><span aria-hidden="true">↑</span> Open 3MF</button>
@@ -67,7 +66,7 @@
         <section class="panel results" aria-labelledby="results-heading">
           <div class="panel-head">
             <div><h2 id="results-heading">Color recipes</h2><p id="results-summary" role="status">Calculating with the loaded palette…</p></div>
-            <button type="button" class="button secondary" id="download" disabled>↓ <span>Recipe JSON</span></button>
+            <button type="button" class="button secondary" id="download" data-advanced-only hidden disabled>↓ <span>Recipe JSON</span></button>
           </div>
           <div class="export-bar">
             <label for="conversion-slicer">Slicer</label>
@@ -77,12 +76,31 @@
           </div>
           <p class="table-note" id="conversion-note" role="status">Checking slicer availability…</p>
           <p class="table-note" id="conversion-warning" hidden>Slicer color previews may differ from the printed result. <span id="conversion-warning-bambu" hidden>In Bambu Studio, check the filament mapping in the Send print job dialog.</span></p>
+          <button type="button" id="advanced-toggle" class="button secondary" aria-expanded="false" aria-controls="advanced-settings">Advanced</button>
+          <p id="automatic-prediction-note" class="table-note" role="status" hidden></p>
+          <p id="custom-prediction-note" class="table-note" role="status" hidden></p>
+          <div id="advanced-settings" hidden>
+          <div class="recipe-preference">
+            <label>Prediction method <select id="prediction-mode"><option value="automatic">Automatic</option><option value="color-only">Color only</option><option value="td1s-sidewall">TD1S sidewall estimate (preview)</option><option value="td-experimental">Color + TD (experimental)</option><option value="spool-response" id="response-mode-option" disabled>Printed response (experimental)</option></select></label>
+          </div>
+          <p id="scanner-prediction-note" class="table-note" hidden>Use the original TD1S color and transmission distance from the same reading in each slot. This preview estimates printed color without a printed response profile. Accuracy on other spools and print settings still needs validation.</p>
+          <button type="button" id="response-profile-open" class="button secondary" aria-haspopup="dialog">Printed response profile</button>
+          <button type="button" id="print-calibration" class="button secondary" aria-haspopup="dialog">Print calibration</button>
+          <p id="response-profile-active" class="table-note" role="status" hidden></p>
+          <fieldset id="td-prediction-options" hidden>
+            <legend>TD sensitivity experiment</legend>
+            <label>Assumed optical path (mm) <input id="td-path" type="number" min="0.001" max="5" step="any" value="0.2"></label>
+            <label>Assumed cross-band fraction (0–1) <input id="td-cross-band" type="number" min="0" max="1" step="any" value="0.5"></label>
+            <p class="form-help">Trial assumptions, not measured geometry or slicer layer height. This model has not been validated against printed colors. Missing TD uses the color-only model for that recipe. The comparison below uses the same recipe in both models.</p>
+            <p id="prediction-settings-error" class="form-error" role="alert" hidden></p>
+          </fieldset>
           <div class="recipe-preference">
             <label class="checkbox"><input type="checkbox" id="prefer-fewer-filaments"> Prefer fewer filament slots</label>
             <label id="filament-tolerance-option" hidden>Maximum extra ΔE₀₀ per automatic color <input type="number" id="filament-tolerance" min="0" max="5" step="any" value="2" aria-describedby="filament-tolerance-help filament-tolerance-error"></label>
           </div>
           <p id="filament-tolerance-help" class="table-note" hidden>Choose a tolerance from 0 to 5. Manual recipes keep their assigned slots. Actual filament changes and purge depend on slicing.</p>
           <p id="filament-tolerance-error" class="table-note form-error" role="alert" hidden></p>
+          </div>
           <p id="filament-usage" class="table-note" role="status" hidden></p>
           <div id="warning-list" class="warnings" role="status"></div>
           <p class="table-note" id="difference-note">Uncalibrated print estimate. ΔE₀₀ is the predicted color difference. Lower values indicate closer matches.</p>
@@ -155,6 +173,29 @@
       </div>
     </form>
   </dialog>
+  <dialog id="response-profile-dialog" aria-labelledby="response-profile-heading">
+    <div class="dialog-head"><h2 id="response-profile-heading">Printed response profile</h2><button type="button" id="response-profile-close" class="button secondary" aria-label="Close printed response">×</button></div>
+    <div class="dialog-body">
+      <p>Experimental estimates from printed sidewalls. A profile uses separate printed-color estimates and optical strength factors for its recorded spools and print settings. It does not change saved scanner readings or calibrate the device.</p>
+      <label>Load printed response JSON <input type="file" id="response-profile-file" accept=".json,application/json"></label>
+      <p id="response-profile-status" class="form-help" role="status"></p>
+      <section id="response-profile-review" hidden>
+        <h3 id="response-profile-name"></h3>
+        <dl id="response-profile-facts" class="calibration-facts"></dl>
+        <p id="response-profile-match" class="form-help"></p>
+        <button type="button" id="response-profile-palette" class="button secondary">Load recorded filament palette</button>
+        <p class="form-help">Loading the recorded palette replaces this workbench's slots with the profile's original filament values. Saved measurements stay unchanged.</p>
+        <label class="checkbox"><input type="checkbox" id="response-profile-confirm"> I am using these physical spools in this order and the recorded print settings</label>
+        <p class="form-help">Activation selects this prediction method and clears any active measured-recipe calibration. The profile's factors affect predictions; exported filament percentages still describe the physical recipe.</p>
+        <div class="calibration-actions">
+          <button type="button" id="response-profile-download" class="button secondary">Download profile</button>
+          <button type="button" id="response-profile-activate" class="button primary" disabled>Activate printed response</button>
+        </div>
+      </section>
+      <button type="button" id="response-profile-clear" class="button secondary" disabled>Clear active printed response</button>
+    </div>
+  </dialog>
+
   <dialog id="print-calibration-dialog" aria-labelledby="print-calibration-heading">
     <div class="dialog-head"><h2 id="print-calibration-heading">Print calibration</h2><button type="button" id="print-calibration-close" class="button secondary" aria-label="Close print calibration">×</button></div>
     <div class="dialog-body">
@@ -233,6 +274,7 @@
       <form id="filament-form">
         <div class="catalogue-header filament-header">
           <h3>Filament details</h3>
+          <button type="button" id="choose-saved-measurement" class="button secondary" aria-haspopup="dialog" hidden>Saved measurements</button>
           <button type="button" id="choose-inventory" class="button secondary" aria-haspopup="dialog" hidden>Choose from Spoolman</button>
           <button type="button" id="choose-rfid" class="button secondary" aria-haspopup="dialog" hidden>Identify desk spool</button>
         </div>
@@ -251,6 +293,8 @@
           </div>
         </fieldset>
         <p id="editor-color-source" class="form-help" role="status"></p>
+        <label>Transmission distance (TD) in mm (optional) <input id="filament-td" type="number" min="0" step="any" aria-describedby="editor-td-source"></label>
+        <p id="editor-td-source" class="form-help" role="status" hidden></p>
         <div id="editor-inventory" class="inventory-detail" hidden></div>
         <label class="checkbox" id="save-catalogue-option" hidden><input type="checkbox" id="save-catalogue"> Save to local catalogue</label>
         <p id="form-error" class="form-error" role="alert"></p>
@@ -260,6 +304,18 @@
           <button type="submit" class="button primary" id="apply-filament">Use filament</button>
         </div>
       </form>
+    </div>
+  </dialog>
+  <dialog id="saved-measurements-dialog" aria-labelledby="saved-measurements-heading">
+    <div class="dialog-head"><h2 id="saved-measurements-heading">Saved measurements</h2><button type="button" id="saved-measurements-close" class="button secondary" aria-label="Close saved measurements">×</button></div>
+    <div class="dialog-body">
+      <p>Latest stable reading for each local spool label. Select a reading to fill the filament editor, then choose Use filament to update the slot.</p>
+      <p class="form-help">For readings attached to Spoolman spools, use Choose from Spoolman.</p>
+      <label for="saved-measurements-search">Search saved spool labels</label>
+      <input type="search" id="saved-measurements-search" maxlength="256" placeholder="e.g. white-pla2" autofocus>
+      <p id="saved-measurements-status" class="form-help" role="status"></p>
+      <div id="saved-measurements-results" class="catalogue-results"></div>
+      <button type="button" id="saved-measurements-more" class="button secondary" hidden>Load more saved readings</button>
     </div>
   </dialog>
   <dialog id="integrations-dialog" aria-labelledby="integrations-heading">
@@ -471,6 +527,12 @@
             <dt>Sample count</dt><dd id="scanner-review-samples"></dd>
           </dl>
           <p id="scanner-review-help" class="form-help"></p>
+          <label id="scanner-apply-label" hidden>Use from this measurement
+            <select id="scanner-apply-values" aria-describedby="scanner-review-help">
+              <option value="color-and-td">Color and TD</option>
+              <option value="td-only">TD only: keep current color</option>
+            </select>
+          </label>
           <details id="scanner-reference" class="scanner-calibration-guide">
             <summary>Reference check</summary>
             <p class="form-help">Optional: compare this capture with a known reference for the same physical sample. With no reference, the report shows repeatability only. This check does not adjust the scanner or its readings.</p>

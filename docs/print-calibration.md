@@ -12,7 +12,7 @@ filament does not measure the appearance of a printed blend.
    upright faces with a suitable instrument that reports D65/2° Lab. Include
    plain-slot controls as well as blends. Do not enter preview RGB values as
    measured Lab.
-3. Open **Print calibration** and import the color key. Record a profile name,
+3. Open **Advanced → Print calibration** and import the color key. Record a profile name,
    instrument, printer/process, nozzle diameter, layer height, slicer and physical
    spool labels in slot order. These are declarations about the physical print;
    they do not configure the exported project's presets.

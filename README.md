@@ -18,8 +18,13 @@ Models are processed on your Chroma host and discarded after the response.
 Chroma does not slice models or send commands to a printer. Open the download in
 your slicer to check the settings, slice and print.
 
-Color prediction is experimental. The default layer model estimates the vertical
-faces of a print, and needs checking with your actual spools and print settings.
+Color prediction estimates the vertical faces of a layered multicolor print.
+**Automatic** uses the shared TD1S sidewall model when every slot contains a
+paired device color and TD reading. Other palettes use color-only prediction.
+No personal response profile or calibration print campaign is required. Results
+are estimates and can vary with the filament and print settings.
+Manual recipe overrides, model choices and experimental controls are under
+**Advanced**, which starts closed.
 See [color prediction](docs/color-prediction.md) and
 [validation status](docs/release-readiness.md).
 
@@ -108,7 +113,7 @@ and numbered color key.
 
 ## Calibrate printed recipes
 
-Open **Print calibration** to import a swatch color key and enter instrument
+Open **Advanced → Print calibration** to import a swatch color key and enter instrument
 measurements of the printed tiles. Profiles use exact measured recipes with the
 same spools and declared print settings; unmeasured recipes retain the general
 prediction. Separate print runs provide validation data. Save the profile JSON
@@ -179,8 +184,12 @@ uv run spoolsense-chroma measurements export --output backup.json
 uv run spoolsense-chroma measurements resolve --spool local:sample-a
 ```
 
-The optional TD1S capture workflow uses the same ledger. TD is preserved as
-metadata and does not change the mixing prediction.
+The optional TD1S capture workflow uses the same ledger. Save color and TD, then
+select **Use filament** to load the reading into a slot. Previously saved readings
+are available under **Saved measurements** in the filament editor.
+With paired original TD1S values in every slot, **Automatic** selects the shared
+sidewall predictor, including its TD adjustment. The original readings stay
+unchanged. [TD1S prediction workflow](docs/scanner-sidewall-prediction.md)
 [Measurement schema and workflow](docs/measurements.md)
 
 ## Select spools from Spoolman

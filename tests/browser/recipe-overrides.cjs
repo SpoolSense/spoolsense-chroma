@@ -47,6 +47,7 @@ async function main() {
     await page.goto(process.env.CHROMA_BROWSER_URL || "http://127.0.0.1:8000");
     const rows = page.locator("#recipes tr");
     await rows.first().waitFor();
+    await page.locator("#advanced-toggle").click();
     const [first, second] = await rows.locator("th .hex").allTextContents();
     const dialog = page.getByRole("dialog", { name: "Edit recipe" });
     const edit = (hex) => page.getByRole("button", { name: `Edit recipe for ${hex}`, exact: true });
