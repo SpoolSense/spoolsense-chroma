@@ -1,6 +1,6 @@
 """Experimental Mini 3 USB capture, independent of the vendor runtime.
 
-Session initialization is supplied locally, never embedded in this module.
+Session initialization is bundled, with optional local overrides.
 Captures do not alter device calibration, settings, or saved filament colors.
 """
 
@@ -12,6 +12,8 @@ import struct
 import threading
 import time
 from datetime import UTC, datetime
+from importlib.resources import files
+from pathlib import Path
 
 _LOCK = threading.Lock()
 _USB_ID = (0x2AF6, 0x000A)
@@ -19,6 +21,26 @@ _USB_ID = (0x2AF6, 0x000A)
 
 class NixCaptureError(RuntimeError):
     """A capture could not complete safely."""
+
+
+def load_initialization(*, data_dir: Path | None = None, override: Path | None = None) -> bytes:
+    """Load an explicit override, a legacy local file, or the bundled command."""
+    configured = os.environ.get("CHROMA_NIX_SESSION_FILE")
+    source = override or (Path(configured) if configured else None)
+    if source is None and data_dir is not None:
+        local = data_dir / "nix-session.bin"
+        if local.exists():
+            source = local
+    if source is None:
+        source = files("spoolsense_chroma").joinpath("nix-session.bin")
+    try:
+        with source.open("rb") as stream:
+            packet = stream.read(22)
+    except OSError:
+        raise NixCaptureError("Could not read Nix USB initialization data.") from None
+    if len(packet) != 21 or packet[0] != 0xF0:
+        raise NixCaptureError("Invalid Nix USB initialization data.")
+    return packet
 
 
 def _exchange(port, command: bytes, count: int | None = None) -> bytes:
@@ -105,7 +127,7 @@ def capture_mini3(
 
     Only session initialization, firmware read, scan, and result-read commands
     are supported. No settings, calibration, or firmware-write commands exist.
-    The session packet must be provisioned separately for local development.
+    The caller supplies the bundled command or an explicit local override.
     """
     if os.environ.get("CHROMA_PUBLIC") == "1":
         raise NixCaptureError("Nix capture is disabled in public mode.")

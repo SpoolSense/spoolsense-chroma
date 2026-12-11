@@ -52,8 +52,7 @@ def test_nix_api_returns_only_opaque_candidates(tmp_path, monkeypatch, serial_me
     assert "private-example" not in response.text
     payload = response.json()
     assert payload["transport"] == "usb"
-    assert payload["capture"]["available"] is False
-    assert "local session setup" in payload["capture"]["reason"]
+    assert payload["capture"]["available"] is True
     (device,) = payload["devices"]
     assert set(device) == {"id", "status", "transport"}
     assert len(device["id"]) == 24

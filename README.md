@@ -252,9 +252,9 @@ an approved reading. Saved printed measurements stay separate from TD1S readings
 and the filament palette.
 
 Direct USB captures on macOS closely matched the Nix app on gray, near-white and
-green samples. Capture still needs a separately provisioned local session file;
-that file is not included in a public installation. Pi/Docker USB hardware testing
-and public session provisioning remain unfinished. No vendor runtime is required
+green samples. USB initialization data is included in the package; no separate
+session file is needed. Pi/Docker USB hardware testing remains unfinished.
+No vendor runtime is required
 by the Python reader. [Status and setup](docs/nix-mini3.md)
 
 ## Conversion targets

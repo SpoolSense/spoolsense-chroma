@@ -211,3 +211,18 @@ def test_public_routes_never_touch_device_or_ledger(tmp_path, monkeypatch):
             )
     capture.assert_not_called()
     store.assert_not_called()
+
+
+def test_fresh_install_capture_uses_package_without_local_setup(tmp_path, monkeypatch):
+    monkeypatch.delenv("CHROMA_PUBLIC", raising=False)
+    monkeypatch.delenv("CHROMA_NIX_SESSION_FILE", raising=False)
+    capture = Mock(return_value=copy.deepcopy(RESULT))
+    monkeypatch.setattr(nix_api, "capture_mini3", capture)
+    with TestClient(
+        create_app(tmp_path / "colors.sqlite3", public=False),
+        base_url="http://localhost",
+    ) as client:
+        scan(client)
+    packet = capture.call_args.args[0]
+    assert len(packet) == 21 and packet[0] == 0xF0
+    assert not (tmp_path / "nix-session.bin").exists()
