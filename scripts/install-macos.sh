@@ -42,6 +42,15 @@ esac
 for command in curl tar shasum mktemp; do command -v "$command" >/dev/null || fail "Missing command: $command"; done
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/chroma-macos.XXXXXXXX")
 trap 'rm -rf "$WORK"' EXIT
+[ ! -L "$ROOT" ] || fail 'The installation root must not be a symlink.'
+if [ -e "$ROOT" ]; then
+  [ -d "$ROOT" ] || fail 'The installation root is not a directory.'
+  if [ "$(cat "$ROOT/.chroma-managed" 2>/dev/null || true)" != spoolsense-chroma-macos-v1 ]; then
+    [ -z "$(ls -A "$ROOT")" ] || fail 'This folder is not a managed Chroma installation. Choose an empty folder.'
+  fi
+fi
+mkdir -p "$ROOT"
+printf '%s\n' spoolsense-chroma-macos-v1 > "$ROOT/.chroma-managed"
 mkdir -p "$ROOT/tools" "$ROOT/logs"
 LOG="$ROOT/logs/install.log"
 printf 'Installing Chroma. Detailed output: %s\n' "$LOG"
@@ -63,7 +72,7 @@ tar -xzf "$WORK/chroma.tar.gz" --strip-components=1 -C "$WORK/source" >>"$LOG" 2
 export UV_PYTHON_INSTALL_DIR="$ROOT/python"
 export UV_CACHE_DIR="$ROOT/cache"
 export UV_PYTHON_PREFERENCE=only-managed
-"$ROOT/tools/uv" python install 3.12 >>"$LOG" 2>&1 || fail "Could not install Python. See $LOG"
+"$ROOT/tools/uv" python install --no-bin 3.12 >>"$LOG" 2>&1 || fail "Could not install Python. See $LOG"
 ARGS=(install --root "$ROOT" --source "$WORK/source" --ref "$REF" --port "$PORT")
 [ "$START" = 1 ] || ARGS+=(--no-start)
 [ "$OPEN" = 1 ] || ARGS+=(--no-open)

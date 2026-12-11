@@ -15,20 +15,24 @@ and updates. Intel and Apple Silicon downloads are selected automatically.
 Once the installer is merged into `dev`, run:
 
 ```sh
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/SpoolSense/spoolsense-chroma/dev/scripts/install-macos.sh)"
+chroma_installer=$(mktemp) &&
+  curl -fsSL https://raw.githubusercontent.com/SpoolSense/spoolsense-chroma/dev/scripts/install-macos.sh -o "$chroma_installer" &&
+  /bin/bash "$chroma_installer"
 ```
 
 For the installer branch before merge:
 
 ```sh
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/SpoolSense/spoolsense-chroma/work/macos-installer/scripts/install-macos.sh)" -- --ref work/macos-installer
+chroma_installer=$(mktemp) &&
+  curl -fsSL https://raw.githubusercontent.com/SpoolSense/spoolsense-chroma/work/macos-installer/scripts/install-macos.sh -o "$chroma_installer" &&
+  /bin/bash "$chroma_installer" --ref work/macos-installer
 ```
 
 Setup creates a **SpoolSense Chroma.command** launcher on the Desktop and opens
 <http://127.0.0.1:8000>. The service listens only on this Mac. It starts on demand,
 not automatically at login. Closing the browser does not stop it.
 
-If port 8000 is already occupied, append `-- --port 8001` to the first command.
+If port 8000 is already occupied, add `--port 8001` to the final `/bin/bash` line.
 For a downloaded script, use `/bin/bash install-macos.sh --port 8001`.
 `--no-start` installs without starting Chroma. `--no-open` starts without opening
 the browser.
@@ -81,5 +85,5 @@ the connected Mac. [Nix testing](nix-mini3.md) · [TD1S testing](scanner.md)
 ```
 
 This stops this installation's service and removes its program, runtime and
-desktop launcher. The `data` and `logs` folders remain. Delete those separately
+desktop launcher. The `data` and `logs` folders and the installation marker remain. Delete those separately
 in Finder only if their contents are no longer needed.

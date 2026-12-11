@@ -187,3 +187,87 @@ def test_bootstrap_syntax_and_help():
         ["/bin/bash", str(path), "--help"], capture_output=True, check=True
     )
     assert b"--port" in result.stdout
+
+
+def test_unmanaged_root_cannot_be_installed_or_uninstalled(manager, setup_args):
+    root = setup_args.root
+    (root / "tools").mkdir(parents=True)
+    unrelated = root / "tools/my-program"
+    unrelated.write_text("keep")
+    with pytest.raises(manager.MacInstallError, match="not a managed"):
+        manager.install(setup_args)
+    with pytest.raises(manager.MacInstallError, match="not a managed"):
+        manager.uninstall(root)
+    assert unrelated.read_text() == "keep"
+    manager.run.assert_not_called()
+
+
+def test_another_installation_cannot_replace_or_remove_launcher(
+    manager, setup_args, tmp_path
+):
+    manager.install(setup_args)
+    original_root = setup_args.root
+    original_launcher = setup_args.launcher.read_text()
+    setup_args.root = tmp_path / "second-root"
+    with pytest.raises(manager.MacInstallError, match="unrelated file"):
+        manager.install(setup_args)
+    assert setup_args.launcher.read_text() == original_launcher
+    replacement = original_launcher.replace(
+        manager.label(original_root), manager.label(setup_args.root)
+    )
+    setup_args.launcher.write_text(replacement)
+    manager.uninstall(original_root)
+    assert setup_args.launcher.read_text() == replacement
+
+
+def test_launcher_write_failure_restores_previous_release(
+    manager, setup_args, monkeypatch
+):
+    manager.install(setup_args)
+    root = setup_args.root
+    previous = (root / "current").resolve()
+    settings = (root / "install.json").read_bytes()
+    plist = (root / "service.plist").read_bytes()
+    launcher = setup_args.launcher.read_bytes()
+    monkeypatch.setattr(manager, "loaded", lambda root: True)
+    restart = Mock()
+    monkeypatch.setattr(manager, "start", restart)
+    original_write = manager.managed_write
+
+    def fail_launcher(path, content, marker):
+        if path == setup_args.launcher:
+            raise PermissionError("Desktop access denied")
+        return original_write(path, content, marker)
+
+    monkeypatch.setattr(manager, "managed_write", fail_launcher)
+    with pytest.raises(PermissionError, match="Desktop access"):
+        manager.install(setup_args)
+    assert (root / "current").resolve() == previous
+    assert (root / "install.json").read_bytes() == settings
+    assert (root / "service.plist").read_bytes() == plist
+    assert setup_args.launcher.read_bytes() == launcher
+    restart.assert_called_once_with(root, open_browser=False)
+
+
+def test_registered_but_exited_service_is_restarted(manager, setup_args, monkeypatch):
+    manager.install(setup_args)
+    manager.run.reset_mock()
+    monkeypatch.setattr(manager, "loaded", lambda root: True)
+    ready = [False]
+    monkeypatch.setattr(manager, "healthy", lambda port: ready[0])
+
+    def kickstart(*args, **kwargs):
+        assert args[:2] == ("launchctl", "kickstart")
+        ready[0] = True
+
+    manager.run.side_effect = kickstart
+    manager.start(setup_args.root, open_browser=False)
+    manager.run.assert_called_once()
+
+
+def test_browser_failure_keeps_running_service(manager, setup_args, monkeypatch):
+    manager.install(setup_args)
+    monkeypatch.setattr(manager, "loaded", lambda root: True)
+    monkeypatch.setattr(manager, "healthy", lambda port: True)
+    manager.run.side_effect = subprocess.CalledProcessError(1, "open")
+    manager.start(setup_args.root)

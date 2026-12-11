@@ -63,8 +63,13 @@ def healthy(port):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         with opener.open(f"http://127.0.0.1:{port}/api/config", timeout=1) as response:
-            return response.status == 200
-    except (OSError, urllib.error.URLError):
+            payload = json.load(response)
+            return (
+                response.status == 200
+                and isinstance(payload, dict)
+                and isinstance(payload.get("nix_available"), bool)
+            )
+    except (OSError, urllib.error.URLError, ValueError):
         return False
 
 
@@ -74,7 +79,8 @@ def config(root):
 
 def start(root, *, open_browser=True):
     port = config(root)["port"]
-    if not loaded(root):
+    needs_bootstrap = not loaded(root)
+    if needs_bootstrap:
         if not port_available(port):
             raise MacInstallError(
                 f"Port {port} is in use. Stop that application or reinstall with --port."
@@ -86,12 +92,18 @@ def start(root, *, open_browser=True):
             str(root / "service.plist"),
             capture_output=True,
         )
+    if needs_bootstrap or not healthy(port):
         run("launchctl", "kickstart", target(root), capture_output=True)
     for _ in range(60):
         if loaded(root) and healthy(port):
             url = f"http://127.0.0.1:{port}"
             if open_browser:
-                run("open", url, capture_output=True)
+                try:
+                    run("open", url, capture_output=True)
+                except (OSError, subprocess.CalledProcessError):
+                    print(
+                        f"Could not open the browser automatically. Open {url} manually."
+                    )
             print(f"Chroma is running at {url}")
             return
         time.sleep(0.5)
@@ -99,8 +111,8 @@ def start(root, *, open_browser=True):
     raise MacInstallError(f"Chroma did not start. See {root / 'logs/server.log'}")
 
 
-def managed_write(path, content):
-    if path.exists() and MARKER not in path.read_text():
+def managed_write(path, content, marker):
+    if path.exists() and marker not in path.read_text().splitlines():
         raise MacInstallError(f"Refusing to replace an unrelated file: {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content)
@@ -113,6 +125,24 @@ def set_current(root, release):
     temporary.replace(root / "current")
 
 
+def ensure_managed_root(root, *, initialize=False):
+    marker = root / ".chroma-managed"
+    if root.is_symlink() or (root.exists() and not root.is_dir()):
+        raise MacInstallError("The installation root must be a real directory.")
+    if marker.is_file() and marker.read_text().strip() == "spoolsense-chroma-macos-v1":
+        return
+    if not initialize or (root.exists() and any(root.iterdir())):
+        raise MacInstallError(
+            "This folder is not a managed Chroma installation. Choose an empty folder."
+        )
+    root.mkdir(parents=True, exist_ok=True)
+    marker.write_text("spoolsense-chroma-macos-v1\n")
+
+
+def owner_marker(root):
+    return f"{MARKER} {label(root)}"
+
+
 def install(args):
     root = args.root
     source = args.source.resolve()
@@ -121,9 +151,11 @@ def install(args):
             raise MacInstallError(f"Incomplete source checkout: missing {name}")
     if not 1024 <= args.port <= 65535:
         raise MacInstallError("Port must be from 1024 to 65535")
+    ensure_managed_root(root, initialize=True)
     launcher = args.launcher or Path.home() / "Desktop/SpoolSense Chroma.command"
+    marker = owner_marker(root)
     for path in (root / "chroma", launcher):
-        if path.exists() and MARKER not in path.read_text():
+        if path.exists() and marker not in path.read_text().splitlines():
             raise MacInstallError(f"Refusing to replace an unrelated file: {path}")
     was_running = loaded(root)
     if (root / "current").exists() and not (root / "current").is_symlink():
@@ -187,69 +219,85 @@ def install(args):
             f"Dependency installation failed. See {root / 'logs/install.log'}"
         ) from None
     previous = (root / "current").resolve() if (root / "current").is_symlink() else None
-    old_plist = (
-        (root / "service.plist").read_bytes()
-        if (root / "service.plist").exists()
+    paths = (root / "install.json", root / "service.plist", root / "chroma", launcher)
+    originals = {
+        path: (path.read_bytes(), path.stat().st_mode & 0o777)
+        if path.exists()
         else None
-    )
-    stop(root)
-    set_current(root, release)
-    settings = {"port": args.port, "ref": args.ref, "launcher": str(launcher)}
-    (root / "install.json").write_text(json.dumps(settings, indent=2) + "\n")
-    service = {
-        "Label": label(root),
-        "ProgramArguments": [
-            str(root / "current/.venv/bin/spoolsense-chroma"),
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(args.port),
-        ],
-        "WorkingDirectory": str(root),
-        "EnvironmentVariables": {
-            "CHROMA_DB": str(root / "data/colors.sqlite3"),
-            "CHROMA_COMPUTE_JOBS": "1",
-            "CHROMA_UPLOAD_CONCURRENCY": "1",
-            "OPENBLAS_NUM_THREADS": "1",
-            "OMP_NUM_THREADS": "1",
-        },
-        "RunAtLoad": True,
-        "StandardOutPath": str(root / "logs/server.log"),
-        "StandardErrorPath": str(root / "logs/server.log"),
+        for path in paths
     }
-    (root / "service.plist").write_bytes(plistlib.dumps(service))
-    quoted = shlex.quote(str(root))
-    managed_write(
-        root / "chroma",
-        f"""#!/bin/bash
-{MARKER}
+    try:
+        stop(root)
+        set_current(root, release)
+        settings = {"port": args.port, "ref": args.ref, "launcher": str(launcher)}
+        (root / "install.json").write_text(json.dumps(settings, indent=2) + "\n")
+        service = {
+            "Label": label(root),
+            "ProgramArguments": [
+                str(root / "current/.venv/bin/spoolsense-chroma"),
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(args.port),
+            ],
+            "WorkingDirectory": str(root),
+            "EnvironmentVariables": {
+                "CHROMA_DB": str(root / "data/colors.sqlite3"),
+                "CHROMA_COMPUTE_JOBS": "1",
+                "CHROMA_UPLOAD_CONCURRENCY": "1",
+                "OPENBLAS_NUM_THREADS": "1",
+                "OMP_NUM_THREADS": "1",
+            },
+            "RunAtLoad": True,
+            "StandardOutPath": str(root / "logs/server.log"),
+            "StandardErrorPath": str(root / "logs/server.log"),
+        }
+        (root / "service.plist").write_bytes(plistlib.dumps(service))
+        quoted = shlex.quote(str(root))
+        managed_write(
+            root / "chroma",
+            f"""#!/bin/bash
+{marker}
 exec {quoted}/current/.venv/bin/python {quoted}/current/scripts/macos-manager.py --root {quoted} "$@"
 """,
-    )
-    managed_write(
-        launcher,
-        f"""#!/bin/bash
-{MARKER}
+            marker,
+        )
+        managed_write(
+            launcher,
+            f"""#!/bin/bash
+{marker}
 {quoted}/chroma start
 if [ "$?" -ne 0 ]; then read -r -p "Press Return to close."; fi
 """,
-    )
-    if not args.no_start:
-        try:
+            marker,
+        )
+        if not args.no_start:
             start(root, open_browser=not args.no_open)
-        except (MacInstallError, subprocess.CalledProcessError):
+    except (MacInstallError, OSError, subprocess.CalledProcessError) as original_error:
+        try:
             stop(root)
-            if (
-                previous is not None
-                and previous_config is not None
-                and old_plist is not None
-            ):
+            if previous is not None:
                 set_current(root, previous)
-                (root / "install.json").write_text(json.dumps(previous_config))
-                (root / "service.plist").write_bytes(old_plist)
-                if was_running:
-                    start(root, open_browser=False)
-            raise
+            else:
+                (root / "current").unlink(missing_ok=True)
+            for path, content in originals.items():
+                if content is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.write_bytes(content[0])
+                    path.chmod(content[1])
+            if previous is not None and was_running:
+                start(root, open_browser=False)
+        except (
+            MacInstallError,
+            OSError,
+            subprocess.CalledProcessError,
+        ) as recovery_error:
+            raise MacInstallError(
+                f"Activation failed ({original_error}); recovery also failed ({recovery_error}). "
+                f"See {root / 'logs/server.log'}."
+            ) from original_error
+        raise
     print(f"Installed. Desktop launcher: {launcher}")
     print(
         f"Manage with: {shlex.quote(str(root / 'chroma'))} start|stop|status|update|uninstall"
@@ -277,10 +325,11 @@ def update(root):
 
 
 def uninstall(root):
+    ensure_managed_root(root)
     saved = config(root)
     stop(root)
     launcher = Path(saved["launcher"])
-    if launcher.is_file() and MARKER in launcher.read_text():
+    if launcher.is_file() and owner_marker(root) in launcher.read_text().splitlines():
         launcher.unlink()
     for name in ("current", "chroma", "service.plist", "install.json"):
         (root / name).unlink(missing_ok=True)
@@ -314,10 +363,12 @@ def main():
     for name in ("stop", "status", "update", "uninstall"):
         actions.add_parser(name)
     args = parser.parse_args()
-    args.root = args.root.expanduser().resolve()
+    args.root = args.root.expanduser().absolute()
     if sys.platform != "darwin" or os.getuid() == 0:
         parser.error("Run as your normal macOS user, without sudo")
     try:
+        if args.action != "install":
+            ensure_managed_root(args.root)
         if args.action == "install":
             install(args)
         elif args.action == "start":
