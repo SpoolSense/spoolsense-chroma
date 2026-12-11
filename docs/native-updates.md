@@ -1,0 +1,61 @@
+# Updating the native Linux installation
+
+For a Raspberry Pi or Debian installation made with `scripts/install.sh`, run
+this as your normal login user. It asks for sudo when needed:
+
+```sh
+/opt/spoolsense-chroma/scripts/install.sh --update
+```
+
+The updater checks the latest `dev` revision and asks before replacing the
+application. On a printer Pi, run updates while the printer is idle. Add
+`--yes` to skip the confirmation when running from a maintenance script.
+
+It preserves:
+
+- Measurements, catalogues and connection settings in `/var/lib/spoolsense-chroma`.
+- Systemd configuration, including port, allowed hosts and resource limits.
+- Scanner and MQTT extras selected in the installer. An existing serial-only
+  Nix installation is also retained.
+- Untracked files and local settings in the checkout.
+
+Tracked local changes or a diverged checkout stop the update for manual review.
+The updater never resets or cleans the checkout. If the installed revision is
+already current, it does not restart the service.
+
+The service is stopped before changing code or dependencies. If installation or
+startup fails, the updater attempts to restore the previous revision and its
+locked dependencies, then restarts it if it was previously running. An instance
+that was stopped before an update stays stopped. If recovery also fails, the
+updater reports that explicitly and gives the log location. Data migrations are
+not undone by restoring code; keep a data backup before updating.
+
+The updater runs from a temporary snapshot so it can safely update its own
+installed script. The checked-out application ends on the downloaded commit;
+future updates still follow the channel saved by the installer.
+
+## Older installations
+
+If the installed script does not recognize `--update`, download the updater
+from `dev` and run it against the existing installation:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/SpoolSense/spoolsense-chroma/dev/scripts/update.sh -o /tmp/chroma-update.sh
+bash /tmp/chroma-update.sh
+```
+
+This requires the installer-managed service account, uv executable and
+`/etc/spoolsense-chroma/installer.conf`. Manually installed checkouts without
+those files still need their existing manual update procedure.
+
+## Checks
+
+```sh
+systemctl status spoolsense-chroma.service
+sudo journalctl -u spoolsense-chroma.service -n 50
+```
+
+Automated tests exercise real Git updates with simulated service commands,
+including dependency failures, startup failures, readiness failures and local
+file conflicts. Physical Raspberry Pi/systemd acceptance remains a hardware
+check.
