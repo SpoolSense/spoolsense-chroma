@@ -57,7 +57,8 @@ def test_printer_pi_service_profile():
 
 @pytest.mark.parametrize("scanner", [False, True])
 @pytest.mark.parametrize("rfid", [False, True])
-def test_docker_device_flags_select_locked_uv_extras(scanner, rfid):
+@pytest.mark.parametrize("nix", [False, True])
+def test_docker_device_flags_select_locked_uv_extras(scanner, rfid, nix):
     dockerfile = (ROOT / "Dockerfile").read_text()
     settings = dict(
         line.removeprefix("ARG ").split("=", 1)
@@ -66,6 +67,7 @@ def test_docker_device_flags_select_locked_uv_extras(scanner, rfid):
     )
     assert settings["CHROMA_INSTALL_SCANNER"] == "0"
     assert settings["CHROMA_INSTALL_RFID"] == "0"
+    assert settings["CHROMA_INSTALL_NIX"] == "0"
     # Run the same shell block with a stub that records the arguments to uv.
     install = next(
         line.removeprefix("RUN ")
@@ -76,6 +78,8 @@ def test_docker_device_flags_select_locked_uv_extras(scanner, rfid):
         settings["CHROMA_INSTALL_SCANNER"] = "1"
     if rfid:
         settings["CHROMA_INSTALL_RFID"] = "1"
+    if nix:
+        settings["CHROMA_INSTALL_NIX"] = "1"
     result = subprocess.run(
         ["sh", "-c", "uv() { printf '%s\\n' \"$@\"; }; " + install],
         env={**os.environ, **settings},
@@ -88,12 +92,15 @@ def test_docker_device_flags_select_locked_uv_extras(scanner, rfid):
         expected.extend(["--extra", "scanner"])
     if rfid:
         expected.extend(["--extra", "rfid"])
+    if nix:
+        expected.extend(["--extra", "nix"])
     assert result.stdout.splitlines() == expected
 
 
 @pytest.mark.parametrize("scanner", [None, "1"])
 @pytest.mark.parametrize("rfid", [None, "1"])
-def test_compose_forwards_device_build_arguments(scanner, rfid):
+@pytest.mark.parametrize("nix", [None, "1"])
+def test_compose_forwards_device_build_arguments(scanner, rfid, nix):
     docker = shutil.which("docker")
     if (
         docker is None
@@ -106,6 +113,7 @@ def test_compose_forwards_device_build_arguments(scanner, rfid):
     for name, setting in (
         ("CHROMA_INSTALL_SCANNER", scanner),
         ("CHROMA_INSTALL_RFID", rfid),
+        ("CHROMA_INSTALL_NIX", nix),
     ):
         if setting is None:
             env.pop(name, None)
@@ -122,6 +130,7 @@ def test_compose_forwards_device_build_arguments(scanner, rfid):
     args = json.loads(result.stdout)["services"]["web"]["build"]["args"]
     assert args["CHROMA_INSTALL_SCANNER"] == (scanner or "0")
     assert args["CHROMA_INSTALL_RFID"] == (rfid or "0")
+    assert args["CHROMA_INSTALL_NIX"] == (nix or "0")
 
 
 @pytest.mark.parametrize(
