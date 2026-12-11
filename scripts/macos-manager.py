@@ -47,12 +47,20 @@ def loaded(root):
 
 def stop(root):
     if loaded(root):
+        port = config(root)["port"]
         run("launchctl", "bootout", target(root), capture_output=True)
+        # bootout can return before the old registration and listener disappear.
+        for _ in range(60):
+            if not loaded(root) and port_available(port):
+                return
+            time.sleep(0.5)
+        raise MacInstallError("Chroma did not finish stopping. Retry before updating.")
 
 
 def port_available(port):
     try:
         with socket.socket() as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind(("127.0.0.1", port))
         return True
     except OSError:

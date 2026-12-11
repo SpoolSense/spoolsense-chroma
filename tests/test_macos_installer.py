@@ -2,6 +2,7 @@ import argparse
 import importlib.util
 import json
 import plistlib
+import socket
 import subprocess
 from pathlib import Path
 from unittest.mock import Mock
@@ -97,6 +98,7 @@ def test_failed_update_start_restores_running_release(manager, setup_args, monke
     settings = (root / "install.json").read_bytes()
     service = (root / "service.plist").read_bytes()
     monkeypatch.setattr(manager, "loaded", lambda root: True)
+    monkeypatch.setattr(manager, "stop", Mock())
     start = Mock(side_effect=[manager.MacInstallError("startup failed"), None])
     monkeypatch.setattr(manager, "start", start)
     setup_args.no_start = False
@@ -230,6 +232,7 @@ def test_launcher_write_failure_restores_previous_release(
     plist = (root / "service.plist").read_bytes()
     launcher = setup_args.launcher.read_bytes()
     monkeypatch.setattr(manager, "loaded", lambda root: True)
+    monkeypatch.setattr(manager, "stop", Mock())
     restart = Mock()
     monkeypatch.setattr(manager, "start", restart)
     original_write = manager.managed_write
@@ -280,6 +283,7 @@ def test_persistent_desktop_write_denial_still_restarts_previous_release(
     root = setup_args.root
     previous = (root / "current").resolve()
     monkeypatch.setattr(manager, "loaded", lambda root: True)
+    monkeypatch.setattr(manager, "stop", Mock())
     restart = Mock()
     monkeypatch.setattr(manager, "start", restart)
     write_text = Path.write_text
@@ -301,3 +305,44 @@ def test_persistent_desktop_write_denial_still_restarts_previous_release(
         manager.install(setup_args)
     assert (root / "current").resolve() == previous
     restart.assert_called_once_with(root, open_browser=False)
+
+
+def test_stop_waits_for_registration_and_listener_to_disappear(
+    manager, setup_args, monkeypatch
+):
+    manager.install(setup_args)
+    manager.run.reset_mock()
+    monkeypatch.setattr(manager, "loaded", Mock(side_effect=[True, True, False, False]))
+    monkeypatch.setattr(manager, "port_available", Mock(side_effect=[False, True]))
+    pause = Mock()
+    monkeypatch.setattr(manager.time, "sleep", pause)
+    manager.stop(setup_args.root)
+    manager.run.assert_called_once_with(
+        "launchctl", "bootout", manager.target(setup_args.root), capture_output=True
+    )
+    assert pause.call_count == 2
+
+
+def test_stop_timeout_refuses_to_continue(manager, setup_args, monkeypatch):
+    manager.install(setup_args)
+    monkeypatch.setattr(manager, "loaded", lambda root: True)
+    monkeypatch.setattr(manager.time, "sleep", Mock())
+    with pytest.raises(manager.MacInstallError, match="did not finish stopping"):
+        manager.stop(setup_args.root)
+
+
+def test_port_probe_allows_recently_closed_connections_but_not_a_listener(
+    manager, monkeypatch
+):
+    monkeypatch.undo()
+    with socket.socket() as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        listener.listen()
+        assert not manager.port_available(port)
+        with socket.create_connection(("127.0.0.1", port)) as client:
+            connection, _ = listener.accept()
+            connection.close()
+            assert client.recv(1) == b""
+    assert manager.port_available(port)
