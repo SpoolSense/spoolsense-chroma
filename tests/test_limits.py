@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from spoolsense_chroma import app as app_module
 from spoolsense_chroma.app import create_app
+from spoolsense_chroma.demo import demo_3mf
 
 
 def test_upload_slot_rejects_before_consuming_body(tmp_path, monkeypatch):
@@ -30,7 +31,7 @@ def test_upload_slot_rejects_before_consuming_body(tmp_path, monkeypatch):
         TestClient(app, base_url="http://localhost") as http,
         ThreadPoolExecutor(max_workers=1) as pool,
     ):
-        held = pool.submit(http.post, "/api/preview", content=b"first")
+        held = pool.submit(http.post, "/api/preview", content=demo_3mf())
         try:
             assert entered_reader.wait(timeout=5)
             rejected = http.post("/api/preview", content=body())

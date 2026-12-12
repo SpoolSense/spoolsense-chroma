@@ -20,7 +20,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .advisor import AdvisorInput, advise
 from .colors import Lab
-from .limits import MAX_FILAMENTS
+from .limits import MAX_FILAMENTS, MAX_MODEL_BYTES
 from .planner import FilamentInput, SolveInput, _solve
 from .print_calibration import (
     PrintCalibrationBuildInput,
@@ -40,13 +40,20 @@ from .sync import (
     sync_catalogue,
 )
 
-MAX_UPLOAD = 25 * 1024 * 1024
+MAX_UPLOAD = MAX_MODEL_BYTES
 MAX_SETTINGS = 256 * 1024
 STATIC = Path(__file__).parent / "static"
 
 
-def preview_model(data: bytes) -> dict:
-    return annotate_reference(data, read_3mf(data))
+def preview_model(data: bytes, plate: int | None = None) -> dict:
+    from .plates import plate_options
+    plates = plate_options(data)
+    if len(plates) > 1 and plate is None:
+        return {"needs_plate_selection": True, "plates": plates}
+    scene = annotate_reference(data, read_3mf(data) if plate is None else read_3mf(data, plate=plate))
+    scene["selected_plate"] = plate
+    scene["plates"] = plates
+    return scene
 
 
 def _concurrency_setting(name: str, default: int, maximum: int) -> int:
@@ -60,6 +67,7 @@ def _concurrency_setting(name: str, default: int, maximum: int) -> int:
 
 
 class ConvertInput(SolveInput):
+    plate: int | None = Field(default=None, ge=1, le=4096)
     slicer: Literal["bambu", "orca"] = "bambu"
 
     @model_validator(mode="after")
@@ -78,6 +86,10 @@ class SwatchInput(ConvertInput):
         if len(set(values)) != len(values):
             raise ValueError("Choose distinct target colors")
         return values
+
+
+class ColorSamplesInput(SwatchInput):
+    targets: list[str] = Field(min_length=1, max_length=256)
 
 
 def _calibration_report(profile: PrintCalibrationProfile) -> dict:
@@ -100,6 +112,7 @@ def create_app(
     sync_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="catalogue")
     sync_lock = Lock()
     sync_futures = {}
+    from .hardware_settings import hardware_settings_router
     from .inventory_api import InventoryAccess
     from .nix_api import nix_router
     from .printer_api import PrinterAccess
@@ -138,6 +151,7 @@ def create_app(
         return JSONResponse(content={"detail": detail}, status_code=422)
 
     app.include_router(inventory.router())
+    app.include_router(hardware_settings_router(db_path, public=public))
     app.include_router(printers.router())
     app.include_router(rfid.router())
     app.include_router(saved_measurements_router(db_path, public=public))
@@ -246,11 +260,11 @@ def create_app(
         )
 
     @app.post("/api/preview")
-    async def preview(request: Request):
+    async def preview(request: Request, plate: Annotated[int | None, Query(ge=1, le=4096)] = None):
         data = await request.body()
         if not data:
             raise HTTPException(400, "Choose a 3MF file to preview")
-        return await compute(preview_model, data)
+        return await compute(preview_model, data, plate)
 
     @app.post("/api/solve")
     async def solve(body: SolveInput):
@@ -286,6 +300,27 @@ def create_app(
             return _calibration_report(profile)
 
         return await compute(build)
+
+    @app.post("/api/color-samples")
+    async def color_samples(body: ColorSamplesInput):
+        from .swatches import color_sample_download
+
+        def build():
+            result = _solve(body)
+            return color_sample_download(
+                [f.model_dump() for f in body.filaments], result["recipes"], body.targets,
+                target=body.slicer, warnings=result["warnings"],
+                mix_model=result["mix_model"], prediction=result["prediction"],
+                response_profile=result.get("response_profile"),
+                calibration=body.calibration.model_dump(mode="json") if body.calibration else None,
+                print_context=body.print_context.model_dump(mode="json") if body.print_context else None,
+            )
+
+        data, filename = await compute(build)
+        return Response(
+            data, media_type="model/3mf" if filename.endswith(".3mf") else "application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
     @app.post("/api/swatches")
     async def swatches(body: SwatchInput):
@@ -328,12 +363,16 @@ def create_app(
                 raise HTTPException(422, "Invalid conversion settings") from exc
             data = await file.read(MAX_UPLOAD + 1)
             if len(data) > MAX_UPLOAD:
-                raise HTTPException(413, "Model exceeds the 25 MiB upload limit")
+                raise HTTPException(
+                    413, f"Model exceeds the {MAX_UPLOAD // (1024 * 1024)} MiB upload limit"
+                )
 
             def build():
                 from .writer import convert_3mf
 
-                scene = preview_model(data)
+                scene = preview_model(data, body.plate)
+                if scene.get("needs_plate_selection"):
+                    raise ValueError("Choose a plate before converting this model")
                 targets = [target["hex"] for target in scene["targets"]]
                 if body.targets != targets:
                     raise ValueError(
@@ -346,6 +385,7 @@ def create_app(
                     result["recipes"],
                     targets,
                     scene=scene,
+                    **({"plate": body.plate} if body.plate is not None else {}),
                     target=body.slicer,
                     prediction=result["prediction"],
                     mix_model=result["mix_model"],
@@ -359,7 +399,7 @@ def create_app(
             converted = await compute(build)
             name = (file.filename or "model.3mf").replace("\\", "/").rsplit("/", 1)[-1]
             stem = name[:-4] if name.lower().endswith(".3mf") else name
-            filename = f"{stem or 'model'}-ss_chroma.3mf"
+            filename = f"{stem or 'model'}{f'-plate-{body.plate}' if body.plate else ''}-ss_chroma.3mf"
             encoded = quote(filename, safe="")
             disposition = (
                 f'attachment; filename="{filename}"'

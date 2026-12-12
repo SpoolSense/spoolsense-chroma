@@ -34,6 +34,7 @@ async function main() {
       measurement: { ...capture.result, id: capture.id }, palette_values: readings[0].palette_values,
     } }));
 
+    await page.route("**/api/hardware/settings", route => route.fulfill({ json: { source: "td1s", enabled: true, device_id: "fixture" } }));
     await page.goto(process.env.CHROMA_BROWSER_URL || "http://127.0.0.1:8791");
     const rows = page.locator("#recipes tr");
     await rows.first().waitFor();
@@ -41,7 +42,7 @@ async function main() {
     const autoNote = page.locator("#automatic-prediction-note");
     const advisor = page.locator("#palette-advisor");
     assert.equal(await selector.inputValue(), "automatic");
-    assert.match(await autoNote.textContent(), /Automatic is using color only/);
+    assert.match(await autoNote.textContent(), /Uses your filament colors, including measurements you have applied/);
     assert.equal(await page.locator("#advanced-settings").isVisible(), false);
     assert.equal(await page.locator("#download").isVisible(), false);
     assert.equal(await page.getByRole("button", { name: /^Edit recipe for / }).first().isVisible(), false);
@@ -80,7 +81,7 @@ async function main() {
     await openSlot(1);
     await page.locator("#filament-td").fill("2");
     await expectSolve(apply, "color-only");
-    assert.match(await autoNote.textContent(), /Automatic is using color only/);
+    assert.match(await autoNote.textContent(), /Uses your filament colors, including measurements you have applied/);
     assert.equal(await advisor.isEnabled(), true);
     await loadReading(1, readings[0], "td1s-sidewall");
     await openSlot(1);

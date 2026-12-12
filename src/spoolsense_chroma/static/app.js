@@ -1,5 +1,7 @@
 "use strict";
 
+const { configureMeasurementDevices, loadMeasurementSelection, measurementSelection, openNixMeasurement } = window.ChromaMeasurements;
+
 const byId = (id) => document.getElementById(id);
 const examplePalette = [
   { slot: 1, name: "Cyan", hex: "#009BAF" },
@@ -18,6 +20,7 @@ let maxFilaments;
 let scene;
 let modelName = "";
 let modelFile;
+let cancelPlateSelection;
 let activeExport;
 let conversionTargets = {};
 const defaultSwatchCount = 12;
@@ -164,6 +167,7 @@ function hexCell(hex, forTarget = false, tile) {
   if (forTarget) {
     const checkbox = element("input", "swatch-select");
     checkbox.type = "checkbox";
+    checkbox.hidden = !advancedOptions;
     checkbox.checked = selectedSwatches.has(hex);
     const targetLabel = tileLabel ? `${tileLabel} (${hex})` : hex;
     checkbox.setAttribute("aria-label", `Test swatch for ${targetLabel}`);
@@ -213,9 +217,9 @@ function renderRecipes() {
   const methods = {
     "spool-response": "Printed response estimate",
     "td1s-sidewall": "TD1S sidewall estimate",
-    "color-only": "Color only",
+    "color-only": "Color-based estimate",
     "td-experimental": "Experimental color + TD",
-    "color-only-missing-td": scannerHexOnly ? "Scanner hex only: missing TD" : "Color only: missing TD",
+    "color-only-missing-td": scannerHexOnly ? "Scanner hex only: missing TD" : "Color-based estimate: TD unavailable",
     "single-filament": "Single filament: no mixing",
     "measured-recipe": "Measured printed recipe",
   };
@@ -224,10 +228,10 @@ function renderRecipes() {
     const { hex } = scene.targets[index];
     const targetCell = hexCell(hex, true, tiles.get(hex));
     const predictedCell = hexCell(recipe.predicted_hex);
-    predictedCell.append(element("small", "match-label", methods[recipe.prediction_source] || "Color only"));
+    predictedCell.append(element("small", "match-label", methods[recipe.prediction_source] || "Color-based estimate"));
     if (mode !== "color-only" && recipe.color_only_comparison) {
       const comparison = recipe.color_only_comparison;
-      const basis = scannerHexOnly ? "scanner hex only" : mode === "spool-response" ? "raw palette" : "color only";
+      const basis = scannerHexOnly ? "scanner hex only" : mode === "spool-response" ? "raw palette" : "color-based estimate";
       const compared = element("small", "match-label", `Same recipe, ${basis}: ${comparison.predicted_hex} · ΔE ${comparison.delta_e.toFixed(1)}`);
       compared.hidden = !advancedOptions;
       predictedCell.append(compared);
@@ -253,6 +257,11 @@ function renderRecipes() {
     edit.hidden = !advancedOptions;
     edit.addEventListener("click", () => openRecipeEditor(hex, recipe, tiles.get(hex)));
     actions.append(edit);
+    const sample = element("button", "button secondary recipe-sample", "Download sample");
+    sample.type = "button";
+    sample.setAttribute("aria-label", `Download sample for ${hex}`);
+    sample.addEventListener("click", () => downloadColorSamples(hex));
+    actions.append(sample);
     if (recipe.overridden) actions.append(element("span", "", "Manual"));
     if (recipe.calibrated) actions.append(element("span", "measured-recipe", "Measured recipe"));
     mixCell.append(actions);
@@ -281,6 +290,7 @@ function renderRecipes() {
     if (recipe.out_of_gamut) {
       poorMatches += 1;
       metricCell.append(element("span", "match-label", "Poor predicted match"));
+      metricCell.append(element("span", "match-label", "Sample print recommended"));
     }
     row.append(targetCell, predictedCell, mixCell, metricCell);
     rows.append(row);
@@ -334,9 +344,9 @@ function resolvedPredictionMode() {
 function renderPredictionOptions() {
   const mode = resolvedPredictionMode();
   const automatic = byId("prediction-mode").value === "automatic";
-  showMessage("automatic-prediction-note", !automatic ? "" : mode === "td1s-sidewall"
-    ? "Automatic is using the TD1S sidewall estimate."
-    : "Automatic is using color only.");
+  showMessage("automatic-prediction-note", mode === "color-only"
+    ? "Uses your filament colors, including measurements you have applied. Transmission distance (TD) is not used."
+    : automatic && mode === "td1s-sidewall" ? "Automatic is using the TD1S sidewall estimate." : "");
   byId("scanner-prediction-note").hidden = mode !== "td1s-sidewall";
   byId("td-prediction-options").hidden = mode !== "td-experimental";
 }
@@ -424,6 +434,39 @@ function updatePalette(next) {
   if (wasCalibrated) setStatus("Print calibration cleared because the palette changed.");
 }
 
+function chooseModelPlate(plates) {
+  const dialog = byId("plate-dialog");
+  const select = byId("plate-choice");
+  select.replaceChildren(...plates.map((plate) => {
+    const option = document.createElement("option");
+    option.value = plate.id;
+    option.textContent = `${plate.id}. ${plate.name} (${plate.objects} objects)`;
+    option.disabled = plate.objects === 0;
+    return option;
+  }));
+  select.value = plates.find((plate) => plate.objects > 0)?.id ?? "";
+  byId("plate-load").disabled = !select.value;
+  return new Promise((resolve) => {
+    const finish = (value) => {
+      dialog.close();
+      byId("plate-load").removeEventListener("click", accept);
+      byId("plate-cancel").removeEventListener("click", cancel);
+      dialog.removeEventListener("cancel", cancel);
+      cancelPlateSelection = undefined;
+      resolve(value);
+    };
+    const accept = () => finish(Number(select.value));
+    const cancel = (event) => { event?.preventDefault(); finish(null); };
+    cancelPlateSelection = cancel;
+    byId("plate-load").addEventListener("click", accept);
+    byId("plate-cancel").addEventListener("click", cancel);
+    dialog.addEventListener("cancel", cancel);
+    dialog.showModal();
+  });
+}
+
+byId("change-plate").addEventListener("click", () => loadModel(modelFile));
+
 async function loadModel(file) {
   if (file && !file.name.toLowerCase().endsWith(".3mf")) {
     setStatus("Choose a file with the .3mf extension.", true);
@@ -434,6 +477,7 @@ async function loadModel(file) {
     setStatus(`Choose a 3MF smaller than ${maxUpload / (1024 * 1024)} MiB.`, true);
     return;
   }
+  cancelPlateSelection?.();
   const currentRequest = ++modelRequest;
   ++solveRequest;
   closeRecipeEditor();
@@ -442,10 +486,21 @@ async function loadModel(file) {
   renderRecipes();
   setStatus(file ? "Reading 3MF…" : "Loading the color test…");
   try {
-    const result = file
+    let result = file
       ? await request("/api/preview", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file })
       : await request("/api/demo");
     if (currentRequest !== modelRequest) return;
+    if (result.needs_plate_selection) {
+      setStatus("Choose a plate to load.");
+      const plate = await chooseModelPlate(result.plates);
+      if (currentRequest !== modelRequest) return;
+      if (plate === null) { setStatus(""); return; }
+      setStatus(`Reading plate ${plate}…`);
+      result = await request(`/api/preview?plate=${plate}`, {
+        method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
+      });
+      if (currentRequest !== modelRequest) return;
+    }
     const geometry = buildGeometry(result.meshes);
     scene = result;
     recipeOverrides.clear();
@@ -453,7 +508,9 @@ async function loadModel(file) {
     selectedSwatches = new Set(scene.targets.slice(0, reference ? maxSwatchCount : defaultSwatchCount).map(({ hex }) => hex));
     modelFile = file;
     modelName = file?.name ?? reference?.title ?? result.name ?? "Color test";
-    byId("model-label").textContent = file ? modelName : `${modelName} · Built-in 3MF`;
+    const plateName = scene.plates?.find((plate) => plate.id === scene.selected_plate)?.name;
+    byId("model-label").textContent = file ? `${modelName}${plateName ? ` · ${plateName}` : ""}` : `${modelName} · Built-in 3MF`;
+    byId("change-plate").hidden = !(file && scene.plates?.length > 1);
     byId("reference-note").hidden = !reference;
     const triangleCount = scene.meshes.reduce((total, mesh) => total + mesh.triangles.length, 0);
     const modelHeight = reference ? `${reference.height_mm} mm high · ` : "";
@@ -1078,8 +1135,8 @@ async function searchSavedMeasurements(offset = 0) {
     const data = await request(`/api/saved-measurements?${query}`, { cache: "no-store" });
     if (!current()) return;
     savedMeasurementsOffset = offset + data.entries.length;
-    status.textContent = data.total ? `Showing ${savedMeasurementsOffset} of ${data.total} saved spools.`
-      : "No matching saved readings. Only stable, saved readings for local spool labels appear here.";
+    status.textContent = data.total ? `Showing ${savedMeasurementsOffset} of ${data.total} saved readings.`
+      : "No matching saved readings. Save a stable TD1S reading or a Nix printed sample first.";
     for (const entry of data.entries) {
       const button = element("button", "catalogue-option");
       button.type = "button";
@@ -1087,10 +1144,15 @@ async function searchSavedMeasurements(offset = 0) {
       const date = new Date(entry.measured_at).toLocaleString();
       const td = entry.palette_values.td_mm;
       label.append(element("span", "slot-name", entry.label), element("span", "slot-detail",
-        `${entry.palette_values.hex}${td === null ? "" : ` · TD ${td} mm`} · ${date}`));
+        `${entry.sample_type === "printed_sample" ? "Printed sample" : "Raw filament"} · ${entry.palette_values.hex}${td === null ? "" : ` · TD ${td} mm`} · ${date}`));
       button.append(swatch(entry.palette_values.hex), label);
       button.addEventListener("click", () => {
         if (!savedMeasurementsDialog.open || !editor.open || savedMeasurementsEditorRevision !== editorRevision) return;
+        if (entry.sample_type === "printed_sample") {
+          applyNixColor(entry.palette_values, editorColor.scannerSpoolLabel || entry.label);
+          savedMeasurementsDialog.close();
+          return;
+        }
         const scannerInput = entry.td1s_device_values === true ? scannerInputFor(entry.palette_values) : undefined;
         fillEditor({ ...entry.palette_values, name: entry.label.slice(0, 120), manufacturer: "", material: "",
           source: "Saved measurement", tdSource: "Saved measurement", synthetic: false, scannerSpoolLabel: entry.label, scannerInput });
@@ -1157,6 +1219,23 @@ function fillEditor(filament) {
   updateEditorColorSource();
 }
 
+function applyNixColor(values, label) {
+  const td = tdInput.value === "" ? null : Number(tdInput.value);
+  const inventory = editorColor.inventory ? { ...editorColor.inventory } : undefined;
+  if (inventory) {
+    delete inventory.local_measurement_id;
+    inventory.palette_values = { ...values, td_mm: td };
+    inventory.color_source = "Nix printed sample, saved locally";
+  }
+  fillEditor({ ...editorColor, ...values, name: byId("filament-name").value,
+    manufacturer: byId("filament-brand").value, material: byId("filament-material").value,
+    td_mm: td, tdSource: editorColor.tdSource, inventory,
+    source: "Nix printed-sample measurement", synthetic: false, scannerInput: undefined,
+    scannerSpoolLabel: label });
+  byId("save-catalogue").checked = false;
+  updateEditorColorSource("Printed color saved locally. Use filament to update the palette. ");
+}
+
 function updateEditorColorSource(message = "") {
   const status = byId("editor-color-source");
   if (editorColor.inventory && !/^#[0-9a-f]{6}$/i.test(hexInput.value)) {
@@ -1176,6 +1255,7 @@ function updateEditorColorSource(message = "") {
 }
 
 function openEditor(slot) {
+  if (byId("nix-filament-dialog").open) byId("nix-filament-dialog").close();
   if (savedMeasurementsDialog.open) savedMeasurementsDialog.close();
   if (scannerDialog.open) closeScanner();
   if (inventoryPicker.open) closeInventoryPicker();
@@ -1364,6 +1444,7 @@ form.addEventListener("submit", async (event) => {
 });
 editor.addEventListener("cancel", (event) => { if (applyButton.disabled) event.preventDefault(); });
 editor.addEventListener("close", () => {
+  if (!editor.open && byId("nix-filament-dialog").open) byId("nix-filament-dialog").close();
   if (!editor.open && savedMeasurementsDialog.open) savedMeasurementsDialog.close();
   if (!editor.open && scannerDialog.open) closeScanner();
   if (!editor.open && inventoryPicker.open) closeInventoryPicker();
@@ -1796,7 +1877,7 @@ const scannerStart = byId("scanner-start");
 const scannerSave = byId("scanner-save");
 const scannerApplyValues = byId("scanner-apply-values");
 let scannerDiscovery = 0;
-let scannerDeviceId = "";
+let hardwareScannerDeviceId = "";
 let scannerSession;
 
 async function discoverScanners(prefix) {
@@ -1806,29 +1887,37 @@ async function discoverScanners(prefix) {
   const refresh = byId(`${prefix}-refresh`);
   const status = byId(`${prefix}-status`);
   const current = () => generation === scannerDiscovery && dialog.open;
-  const placeholder = element("option", "", "Select a scanner");
+  const measuring = prefix === "scanner";
+  const placeholder = element("option", "", measuring ? "Saved TD1S unavailable" : "Select a scanner");
   placeholder.value = "";
   select.replaceChildren(placeholder);
   select.disabled = true;
   refresh.disabled = true;
   refresh.dataset.loading = "true";
   status.textContent = "Looking for scanners…";
-  if (prefix === "scanner") scannerStart.disabled = true;
+  if (measuring) scannerStart.disabled = true;
   try {
     const { available, devices, simulated, message } = await request("/api/scanner", { cache: "no-store" });
     if (!current()) return;
+    const selected = measuring ? scannerSession?.deviceId : hardwareScannerDeviceId;
     if (available) {
       for (const device of devices) {
+        if (measuring && device.id !== selected) continue;
         const option = element("option", "", device.label);
         option.value = device.id;
         select.append(option);
       }
     }
-    if (devices.some(({ id }) => id === scannerDeviceId)) select.value = scannerDeviceId;
-    else if (select.options.length === 2) select.selectedIndex = 1;
-    select.disabled = select.options.length < 2;
-    scannerDeviceId = select.value;
-    const connection = select.disabled ? (message || "No TD1S scanner detected.") : "TD1S scanner detected.";
+    const detected = select.options.length > 1;
+    if ([...select.options].some(option => option.value === selected) && selected) select.value = selected;
+    else if (!measuring && select.options.length === 2) select.selectedIndex = 1;
+    if (!measuring) {
+      select.disabled = !detected;
+      hardwareScannerDeviceId = select.value;
+    }
+    const connection = measuring && !select.value
+      ? "Selected TD1S is unavailable. Reconnect it or select a device in Hardware."
+      : detected ? "TD1S scanner detected." : (message || "No TD1S scanner detected.");
     status.textContent = simulated ? `${connection} Simulation uses sample readings.` : connection;
   } catch (error) {
     if (current()) status.textContent = error.message;
@@ -1836,7 +1925,7 @@ async function discoverScanners(prefix) {
     if (current()) {
       delete refresh.dataset.loading;
       refresh.disabled = false;
-      if (prefix === "scanner") renderScanner(scannerSession);
+      if (measuring) renderScanner(scannerSession);
       document.dispatchEvent(new Event("scanner-devices-updated"));
     }
   }
@@ -1912,7 +2001,6 @@ function renderScanner(session) {
     if (capture?.inline_binding) scannerInventorySpool.textContent += ` · ${capture.inline_binding.printer_name} / ${capture.inline_binding.slot_name}`;
   }
   scannerSpool.disabled = Boolean(spool) || captureActive || session.inline;
-  scannerDevice.disabled = captureActive || scannerDevice.options.length < 2;
   scannerRefresh.disabled = captureActive || Boolean(scannerRefresh.dataset.loading);
   byId("scanner-close").disabled = session.pending === "saving";
   byId("scanner-cancel").hidden = !running;
@@ -1920,7 +2008,7 @@ function renderScanner(session) {
   byId("scanner-discard").hidden = !result;
   byId("scanner-discard").disabled = busy;
   scannerStart.hidden = running;
-  scannerStart.disabled = busy || !scannerDevice.value || (!session.inline && !spool && !scannerSpool.value.trim());
+  scannerStart.disabled = busy || scannerDevice.value !== session.deviceId || (!session.inline && !spool && !scannerSpool.value.trim());
   scannerStart.textContent = session.capture ? "Rescan" : "Start capture";
   scannerStart.classList.toggle("secondary", canSave);
   scannerStart.classList.toggle("primary", !canSave);
@@ -2097,6 +2185,7 @@ function closeScanner() {
 byId("hardware-settings").addEventListener("click", () => {
   hardwareDialog.showModal();
   hardwareDialog.dispatchEvent(new Event("nix:open"));
+  loadMeasurementSelection();
   discoverScanners("hardware");
 });
 byId("hardware-close").addEventListener("click", () => {
@@ -2104,13 +2193,27 @@ byId("hardware-close").addEventListener("click", () => {
 });
 for (const prefix of ["hardware", "scanner"]) {
   byId(`${prefix}-refresh`).addEventListener("click", () => discoverScanners(prefix));
-  byId(`${prefix}-device`).addEventListener("change", (event) => {
-    scannerDeviceId = event.target.value;
-    if (prefix === "scanner") renderScanner(scannerSession);
-  });
 }
+byId("hardware-device").addEventListener("change", event => { hardwareScannerDeviceId = event.target.value; });
 
 byId("measure-filament").addEventListener("click", () => {
+  const device = measurementSelection();
+  if (!device) return;
+  if (device.source === "nix") {
+    const revision = editorRevision;
+    const slot = editSlot;
+    openNixMeasurement({ deviceId: device.device_id,
+      context: `Slot ${slot} · ${byId("filament-name").value || "Unnamed filament"}`,
+      label: editorColor.scannerSpoolLabel || byId("filament-name").value || "",
+      currentHex: hexInput.value,
+      isCurrent: () => editor.open && editorRevision === revision && editSlot === slot,
+      apply: measurement => {
+        applyNixColor(measurement, measurement.scope_id.replace(/^local:/, ""));
+        applyButton.focus();
+      },
+    });
+    return;
+  }
   const filament = {
     ...editorColor,
     name: byId("filament-name").value,
@@ -2120,7 +2223,7 @@ byId("measure-filament").addEventListener("click", () => {
     lab: labInputs.map(({ value }) => value),
   };
   const { inventory } = editorColor;
-  scannerSession = { slot: editSlot, revision: editorRevision, filament, inventory, pollGeneration: 0 };
+  scannerSession = { slot: editSlot, revision: editorRevision, deviceId: device.device_id, filament, inventory, pollGeneration: 0 };
   scannerApplyValues.value = "color-and-td";
   scannerSpool.value = editorColor.scannerSpoolLabel ?? "";
   byId("scanner-context").textContent = inventory ? `Slot ${editSlot}` : [`Slot ${editSlot}`, filament.name || "Unnamed filament", filament.manufacturer, filament.material].filter(Boolean).join(" · ");
@@ -2141,7 +2244,7 @@ byId("scanner-inline").addEventListener("change", (event) => {
 scannerForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const session = scannerSession;
-  if (!session || scannerStart.disabled || scannerStart.hidden) return;
+  if (!scannerSessionIsCurrent(session) || scannerStart.disabled || scannerStart.hidden || scannerDevice.value !== session.deviceId) return;
   session.spoolLabel = scannerSpool.value.trim();
   session.pending = "starting";
   session.capture = undefined;
@@ -2155,7 +2258,7 @@ scannerForm.addEventListener("submit", async (event) => {
     const calibrationId = byId("scanner-calibration").value;
     if (calibrationId && !byId("scanner-calibration-confirm").checked) throw new Error("Confirm the device setup before using this calibration.");
     const snapshot = await postJSON("/api/scanner/captures", {
-      device_id: scannerDevice.value, ...identity,
+      device_id: session.deviceId, ...identity,
       ...(calibrationId ? { calibration_id: calibrationId, calibration_confirmed: true } : {}),
     });
     const capture = { token: snapshot.token, snapshot };
@@ -2308,6 +2411,10 @@ function updateExportControls() {
   const convertButton = byId("convert");
   convertButton.disabled = disabled;
   convertButton.querySelector("span").textContent = activeExport === "model" ? "Converting…" : "Download converted 3MF";
+  const samples = byId("download-color-samples");
+  samples.disabled = disabled;
+  samples.querySelector("span").textContent = activeExport === "color-samples" ? "Creating color samples…" : "Download color samples";
+  for (const button of byId("recipes").querySelectorAll(".recipe-sample")) button.disabled = disabled;
   const swatchButton = byId("download-swatches");
   swatchButton.disabled = disabled || !selectedSwatches.size;
   swatchButton.querySelector("span").textContent = activeExport === "swatches" ? "Creating test swatches…" : "Download test swatches";
@@ -2358,7 +2465,7 @@ byId("convert").addEventListener("click", async () => {
   const slicer = byId("conversion-slicer").value;
   const target = conversionTargets[slicer];
   if (!target?.available || !solution || activeExport || loadingModel) return;
-  const settings = { ...solveSettings(), slicer };
+  const settings = { ...solveSettings(), slicer, plate: scene.selected_plate ?? null };
   const file = modelFile;
   const requestId = modelRequest;
   activeExport = "model";
@@ -2388,6 +2495,39 @@ byId("convert").addEventListener("click", async () => {
     updateExportControls();
   }
 });
+
+byId("download-color-samples").addEventListener("click", () => downloadColorSamples());
+async function downloadColorSamples(onlyHex) {
+  const slicer = byId("conversion-slicer").value;
+  if (!conversionTargets[slicer]?.available || !solution || activeExport || loadingModel) return;
+  const targets = scene.targets.map(({ hex }) => hex).filter(hex => !onlyHex || hex === onlyHex);
+  if (!targets.length) return;
+  const overrides = new Map();
+  scene.targets.forEach(({ hex }, index) => {
+    if (onlyHex && hex !== onlyHex) return;
+    const { indices, ratios } = solution.recipes[index];
+    overrides.set(hex, { indices, ratios });
+  });
+  const settings = solveSettings(targets, overrides);
+  const requestId = modelRequest;
+  activeExport = "color-samples";
+  updateExportControls();
+  setStatus("Creating color samples…");
+  try {
+    const response = await fetch("/api/color-samples", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...settings, slicer }),
+    });
+    if (!response.ok) throw new Error(await responseError(response));
+    downloadBlob(await response.blob(), downloadFilename(response, "chroma-color-samples.3mf"));
+    if (requestId === modelRequest) setStatus("");
+  } catch (error) {
+    if (requestId === modelRequest) setStatus(error.message, true);
+  } finally {
+    activeExport = undefined;
+    updateExportControls();
+  }
+}
 
 byId("download-swatches").addEventListener("click", async () => {
   const slicer = byId("conversion-slicer").value;
@@ -2691,9 +2831,8 @@ request("/api/config").then(({ persistent_catalogue: canSave, saved_measurements
   }
   byId("save-catalogue-option").hidden = !canSave;
   byId("choose-saved-measurement").hidden = !canLoadSaved;
-  byId("hardware-settings").hidden = !canScan;
-  byId("nix-hardware").hidden = !canDetectNix;
-  byId("measure-filament").hidden = !canScan;
+  byId("hardware-settings").hidden = !canScan && !canDetectNix;
+  configureMeasurementDevices({ td1s: canScan, nix: canDetectNix });
   byId("inventory-settings").hidden = !canImportInventory;
   byId("choose-inventory").hidden = !canImportInventory;
   if (Number.isFinite(maxUpload)) byId("file").dataset.maxBytes = maxUpload;

@@ -45,6 +45,7 @@ const candidate = { id: "0123456789abcdef01234567", status: "candidate", transpo
       }
       await route.fulfill({ json: { transport: "usb", capture: { available: false }, devices } });
     });
+    await page.route("**/api/hardware/settings", route => route.fulfill({ json: { source: "nix", enabled: false, device_id: "" } }));
     await page.goto(url);
     const hardware = page.getByRole("button", { name: "Hardware", exact: true });
     const detect = page.getByRole("button", { name: "Detect Nix" });

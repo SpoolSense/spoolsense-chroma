@@ -78,6 +78,7 @@ def test_latest_eligible_local_measurement_preserves_palette_values(tmp_path):
                 "label": "Blue",
                 "measured_at": "2026-12-02T00:00:00.000000+00:00",
                 "source": "biqu-td1s",
+                "sample_type": "raw_filament",
                 "td1s_device_values": True,
                 "sample_count": 4,
                 "palette_values": {
@@ -143,6 +144,22 @@ def test_search_and_pagination_use_distinct_exact_labels(tmp_path):
             assert (
                 client.get("/api/saved-measurements", params=params).status_code == 422
             )
+
+
+def test_same_spool_keeps_latest_reading_of_each_sample_type(tmp_path):
+    db = tmp_path / "colors.sqlite3"
+    nix = {"sample_type": "printed_sample", "source": "nix-mini3-usb-experimental",
+           "td_mm": None, "stability": "unknown"}
+    seed(db, reading(1), reading(2, **nix), reading(3), reading(4, **nix))
+    with local_client(db) as client:
+        first = client.get("/api/saved-measurements?limit=1").json()
+        second = client.get("/api/saved-measurements?limit=1&offset=1").json()
+        assert first["total"] == second["total"] == 2
+        assert first["entries"][0]["id"] == str(UUID(int=4))
+        assert first["entries"][0]["sample_type"] == "printed_sample"
+        assert second["entries"][0]["id"] == str(UUID(int=3))
+        assert second["entries"][0]["sample_type"] == "raw_filament"
+        assert client.get("/api/saved-measurements?offset=2").json()["entries"] == []
 
 
 @pytest.mark.parametrize("existing", [False, True])
