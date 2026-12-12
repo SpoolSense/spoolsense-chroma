@@ -595,11 +595,15 @@ function showRecipePreview(recipe) {
   byId("recipe-preview-status").textContent = `Predicted ΔE ${recipe.delta_e.toFixed(1)}. Apply recipe to use this mix.`;
 }
 
+function selectedRecipeInputs() {
+  return recipeInputs.filter(({ slot, share }) => slot.value !== "" && share.valueAsNumber !== 0);
+}
+
 function queueRecipePreview() {
   cancelRecipePreview();
   const session = recipeEditor;
   if (!session || session.saving) return;
-  const selected = recipeInputs.filter(({ slot }) => slot.value !== "");
+  const selected = selectedRecipeInputs();
   const indices = selected.map(({ slot }) => Number(slot.value));
   const shares = selected.map(({ share }) => share.valueAsNumber);
   byId("recipe-preview").replaceChildren();
@@ -710,13 +714,13 @@ recipeRevert.addEventListener("click", () => applyRecipeOverride());
 recipeForm.addEventListener("submit", (event) => {
   event.preventDefault();
   if (!recipeEditor || recipeEditor.saving) return;
-  const selected = recipeInputs.filter(({ slot }) => slot.value !== "");
+  const selected = selectedRecipeInputs();
   const indices = selected.map(({ slot }) => Number(slot.value));
   const shares = selected.map(({ share }) => share.valueAsNumber);
   if (!indices.length || new Set(indices).size !== indices.length) {
     recipeError.textContent = "Choose one to three distinct filament slots.";
   } else if (shares.some((share) => !Number.isInteger(share) || share < 10 || share > 100)) {
-    recipeError.textContent = "Enter a whole percentage from 10% to 100% for each selected filament.";
+    recipeError.textContent = "Enter 0% to leave a filament out, or a whole percentage from 10% to 100% to use it.";
   } else if (shares.reduce((total, share) => total + share, 0) !== 100) {
     recipeError.textContent = "The selected shares must add to 100%.";
   } else {
