@@ -39,7 +39,7 @@ async function main() {
     result = await solved(() => mode.selectOption("td-experimental"));
     assert.equal(result.prediction.mode, "td-experimental");
     assert(result.recipes.some((r) => r.prediction_source === "color-only-missing-td"));
-    assert.match(await recipes.textContent(), /Same recipe, color only/);
+    assert.match(await recipes.textContent(), /Same recipe, color-based estimate/);
     assert.equal(await page.locator("#palette-advisor").isDisabled(), true);
 
     for (let slot = 1; slot <= 5; slot++) {
