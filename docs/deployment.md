@@ -1,20 +1,33 @@
 # Running Chroma as a service
 
 For the first installation, follow [Start here](start-here.md). It covers a
-printer Pi and Docker on a local computer or server. This guide covers access,
+printer Pi, native Mac installation and Docker on a local computer or server.
+This guide covers access,
 catalogue maintenance and optional public hosting.
 
-Use the native systemd service on the printer Pi or Docker Compose on a
-separate host. Both bind to localhost by default. Chroma has no login. Any
+Use the native service on a printer Pi or Linux host, the [Mac installer](macos.md),
+or Docker Compose. These setups bind to localhost by default. Chroma has no login. Any
 client that can reach a local-mode instance can use its shared settings and
 available catalogue, inventory and scanner functions. The host allowlist
 checks the HTTP Host header. [Install on the Pi or a separate host](raspberry-pi.md)
+
+## Optional Internet access
+
+Chroma does not provide a hosted public service. The following settings are for
+operators who choose to expose their own instance to visitors.
 
 Set `CHROMA_PUBLIC=1` for a public instance. Public mode disables host
 integrations and protects the private manual filament catalogue. Model files are
 request-scoped: preview bytes are held in memory, and temporary multipart files
 are closed after conversion. Returned files are sent in response bodies,
 not stored in a public directory. Do not add request-body logging at the proxy.
+Visitors can preview models, plan recipes and convert files. They can read synced
+catalogue swatches, but cannot read private manual entries, change the shared
+catalogue or start a refresh. Palettes stay in each visitor's browser; uploaded
+models and visitor palettes are not added to a shared database.
+
+The default local catalogue is `data/colors.sqlite3`; set `CHROMA_DB` to choose
+another path. Installer-managed data locations are listed in the setup guides.
 
 ## HTTPS reverse proxy
 
