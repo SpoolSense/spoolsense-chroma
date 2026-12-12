@@ -252,7 +252,11 @@ try {
     exit 1
 }
 '''
-COMMAND = '@echo off\r\nrem spoolsense-chroma-windows-v1\r\npowershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0chroma.ps1" %*\r\n'
+# CMD reads the complete block before running it, so uninstall can remove the
+# launcher without CMD trying to read another line from a deleted file.
+COMMAND = ('@echo off\r\nrem spoolsense-chroma-windows-v1\r\n(\r\n'
+           'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0chroma.ps1" %*\r\n'
+           'exit /b\r\n)\r\n')
 
 
 def install(args):
