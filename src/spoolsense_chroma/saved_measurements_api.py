@@ -13,8 +13,10 @@ _LOCAL_READINGS = """
     FROM measurements
     WHERE scope = 'spool'
       AND scope_id GLOB 'local:*'
-      AND sample_type = 'raw_filament'
-      AND stability = 'stable'
+      AND ((sample_type = 'raw_filament' AND stability = 'stable')
+        OR (sample_type = 'printed_sample'
+          AND stability != 'unstable'
+          AND json_extract(payload, '$.source') = 'nix-mini3-usb-experimental'))
       AND casefold(json_extract(payload, '$.source')) != 'simulated-td1s'
       AND COALESCE(json_type(payload, '$.raw_data.simulated'), 'null') IN ('null', 'false')
       AND instr(casefold(substr(scope_id, 7)), ?) > 0
@@ -36,13 +38,14 @@ def _read_page(
             return [], 0
         params = (query.casefold(),)
         total = connection.execute(
-            "SELECT COUNT(DISTINCT scope_id) " + _LOCAL_READINGS, params
+            "SELECT COUNT(*) FROM (SELECT DISTINCT scope_id, sample_type "
+            + _LOCAL_READINGS + ")", params
         ).fetchone()[0]
         rows = connection.execute(
             """
             SELECT payload FROM (
                 SELECT payload, measured_at, id, ROW_NUMBER() OVER (
-                    PARTITION BY scope_id ORDER BY measured_at DESC, id DESC
+                    PARTITION BY scope_id, sample_type ORDER BY measured_at DESC, id DESC
                 ) AS position
             """
             + _LOCAL_READINGS
@@ -78,6 +81,7 @@ def saved_measurements_router(db_path: Path, *, public: bool) -> APIRouter:
                     "label": record.scope_id.removeprefix("local:"),
                     "measured_at": record.format_timestamp(record.measured_at),
                     "source": record.source,
+                    "sample_type": record.sample_type,
                     "td1s_device_values": (
                         record.source == "biqu-td1s"
                         and record.td_mm is not None

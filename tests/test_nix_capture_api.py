@@ -61,6 +61,35 @@ def approve(client, result, action="save"):
     )
 
 
+def test_filament_sample_is_saved_for_local_spool_without_inventing_td(capture_client):
+    client, capture, _ = capture_client
+    response = client.post("/api/nix/captures", json={
+        "device_id": DEVICE, "label": "Sidewall", "spool_label": "  Example spool  ",
+    })
+    assert response.status_code == 200
+    result = response.json()
+    assert result["measurement"]["scope"] == "spool"
+    assert result["measurement"]["scope_id"] == "local:Example spool"
+    assert client.get("/api/saved-measurements").json()["entries"] == []
+    assert approve(client, result).status_code == 200
+    entry = client.get("/api/saved-measurements").json()["entries"][0]
+    assert entry["label"] == "Example spool"
+    assert entry["sample_type"] == "printed_sample"
+    assert entry["td1s_device_values"] is False
+    assert entry["palette_values"]["td_mm"] is None
+    assert entry["palette_values"]["lab"] == RESULT["colors"]["D65"]["lab"]
+    capture.assert_called_once()
+
+
+@pytest.mark.parametrize("label", ["", "  ", "bad\nlabel", "a" * 121])
+def test_invalid_spool_label_never_opens_nix(capture_client, label):
+    client, capture, _ = capture_client
+    assert client.post("/api/nix/captures", json={
+        "device_id": DEVICE, "label": "Sidewall", "spool_label": label,
+    }).status_code == 422
+    capture.assert_not_called()
+
+
 def test_capture_requires_explicit_save_and_preserves_measured_lab(capture_client):
     client, capture, _ = capture_client
     result = scan(client)

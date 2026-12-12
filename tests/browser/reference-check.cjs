@@ -13,6 +13,7 @@ async function waitText(page, selector, text) {
   const errors=[],saves=[];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('request',r=>{if(r.url().includes('/api/scanner/')&&r.url().endsWith('/save')) saves.push(r.url());});
+  await page.route("**/api/hardware/settings", route => route.fulfill({ json: { source: "td1s", enabled: true, device_id: "simulated-td1s" } }));
   await page.goto(url);
   await page.getByRole('button',{name:'Hardware',exact:true}).click();
   await page.getByText('TD1S calibration and reference checks',{exact:true}).click();
