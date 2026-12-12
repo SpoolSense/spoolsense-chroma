@@ -114,6 +114,12 @@ uv run spoolsense-chroma solve settings.json
 **Download color samples** sits beside **Download converted 3MF** and exports
 a sample of every displayed recipe. **Download sample** on a recipe row exports
 that color alone. Both use the current mixes, including manual adjustments.
+**Download coupon** beside the row's sample button exports the same recipe on the
+fitted [Nix coupon](hardware/nix-fixture/README.md): 40 × 24 × 4 mm, upright,
+three walls, 100% rectilinear infill and a 5 mm brim. Keep it upright when slicing.
+The original C001 engraving stays on the top edge; the download filename identifies
+the target color. Confirm physical filament mapping and use slower printing if
+needed to keep the tall coupon attached to the bed.
 Open the sample 3MF directly in the chosen slicer, confirm the physical filament
 mapping and print settings, then print and compare the vertical faces. To tweak
 a mix, open **Advanced**, choose **Edit recipe**, and download another sample.

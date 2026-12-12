@@ -262,6 +262,12 @@ function renderRecipes() {
     sample.setAttribute("aria-label", `Download sample for ${hex}`);
     sample.addEventListener("click", () => downloadColorSamples(hex));
     actions.append(sample);
+    const coupon = element("button", "button secondary recipe-coupon", "Download coupon");
+    coupon.type = "button";
+    coupon.setAttribute("aria-label", `Download coupon for ${hex}`);
+    coupon.title = "40 × 24 × 4 mm upright coupon for the Nix fixture";
+    coupon.addEventListener("click", () => downloadColorSamples(hex, true));
+    actions.append(coupon);
     if (recipe.overridden) actions.append(element("span", "", "Manual"));
     if (recipe.calibrated) actions.append(element("span", "measured-recipe", "Measured recipe"));
     mixCell.append(actions);
@@ -2414,7 +2420,7 @@ function updateExportControls() {
   const samples = byId("download-color-samples");
   samples.disabled = disabled;
   samples.querySelector("span").textContent = activeExport === "color-samples" ? "Creating color samples…" : "Download color samples";
-  for (const button of byId("recipes").querySelectorAll(".recipe-sample")) button.disabled = disabled;
+  for (const button of byId("recipes").querySelectorAll(".recipe-sample, .recipe-coupon")) button.disabled = disabled;
   const swatchButton = byId("download-swatches");
   swatchButton.disabled = disabled || !selectedSwatches.size;
   swatchButton.querySelector("span").textContent = activeExport === "swatches" ? "Creating test swatches…" : "Download test swatches";
@@ -2497,7 +2503,7 @@ byId("convert").addEventListener("click", async () => {
 });
 
 byId("download-color-samples").addEventListener("click", () => downloadColorSamples());
-async function downloadColorSamples(onlyHex) {
+async function downloadColorSamples(onlyHex, coupon = false) {
   const slicer = byId("conversion-slicer").value;
   if (!conversionTargets[slicer]?.available || !solution || activeExport || loadingModel) return;
   const targets = scene.targets.map(({ hex }) => hex).filter(hex => !onlyHex || hex === onlyHex);
@@ -2510,16 +2516,16 @@ async function downloadColorSamples(onlyHex) {
   });
   const settings = solveSettings(targets, overrides);
   const requestId = modelRequest;
-  activeExport = "color-samples";
+  activeExport = coupon ? "coupon" : "color-samples";
   updateExportControls();
-  setStatus("Creating color samples…");
+  setStatus(coupon ? "Creating fixture coupon…" : "Creating color samples…");
   try {
-    const response = await fetch("/api/color-samples", {
+    const response = await fetch(coupon ? "/api/coupon" : "/api/color-samples", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...settings, slicer }),
     });
     if (!response.ok) throw new Error(await responseError(response));
-    downloadBlob(await response.blob(), downloadFilename(response, "chroma-color-samples.3mf"));
+    downloadBlob(await response.blob(), downloadFilename(response, coupon ? "chroma-coupon.3mf" : "chroma-color-samples.3mf"));
     if (requestId === modelRequest) setStatus("");
   } catch (error) {
     if (requestId === modelRequest) setStatus(error.message, true);

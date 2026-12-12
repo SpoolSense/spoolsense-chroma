@@ -5,3 +5,4 @@ recursive-include examples *.md *.txt *.json *.3mf
 recursive-include tests *.py *.cjs
 recursive-include tests/fixtures *.3mf *.json *.md
 recursive-include tools *.py
+include hardware/nix-fixture/print/coupon.3mf
