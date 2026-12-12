@@ -20,7 +20,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .advisor import AdvisorInput, advise
 from .colors import Lab
-from .limits import MAX_FILAMENTS
+from .limits import MAX_FILAMENTS, MAX_MODEL_BYTES
 from .planner import FilamentInput, SolveInput, _solve
 from .print_calibration import (
     PrintCalibrationBuildInput,
@@ -40,7 +40,7 @@ from .sync import (
     sync_catalogue,
 )
 
-MAX_UPLOAD = 25 * 1024 * 1024
+MAX_UPLOAD = MAX_MODEL_BYTES
 MAX_SETTINGS = 256 * 1024
 STATIC = Path(__file__).parent / "static"
 
@@ -328,7 +328,9 @@ def create_app(
                 raise HTTPException(422, "Invalid conversion settings") from exc
             data = await file.read(MAX_UPLOAD + 1)
             if len(data) > MAX_UPLOAD:
-                raise HTTPException(413, "Model exceeds the 25 MiB upload limit")
+                raise HTTPException(
+                    413, f"Model exceeds the {MAX_UPLOAD // (1024 * 1024)} MiB upload limit"
+                )
 
             def build():
                 from .writer import convert_3mf

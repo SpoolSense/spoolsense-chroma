@@ -51,13 +51,13 @@ open the workbench, upload a model and verify its preview, solve its color
 recipes, and download the converted 3MF.
 
 Set the proxy's request-body limit slightly above
-25 MiB to accommodate multipart overhead, and enforce request-rate and connection
+64 MiB to accommodate multipart overhead, and enforce request-rate and connection
 limits. `CHROMA_UPLOAD_CONCURRENCY` limits POST requests in body buffering per
 process. It defaults to one in the printer-Pi service, two in Compose, and
 four when running Chroma directly without an override. Requests above the
 configured limit receive HTTP 503 before their bodies are read. Buffering,
 multipart parsing and conversion can hold several copies of an upload plus its
-expanded geometry; the 25 MiB upload limit is not a per-job memory budget. Set a request
+expanded geometry; the 64 MiB upload limit is not a per-job memory budget. Set a request
 timeout appropriate for the host, and run the application
 under a supervisor with a memory limit and process restart policy. Avoid adding
 workers without budgeting for two simultaneous geometry jobs per worker. This

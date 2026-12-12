@@ -322,7 +322,7 @@ Preview uploads stay in memory; multipart conversion requests may use temporary
 files, which are closed after processing. The frontend uses no external scripts
 or CDN requests.
 
-The HTTP upload limit is 25 MiB. Archive expansion, geometry, XML complexity and
+The HTTP upload limit is 64 MiB. Archive expansion, geometry, XML complexity and
 target counts are also bounded. Two compute jobs per server process are allowed;
 additional work receives a retryable busy response. For an Internet deployment,
 place the app behind HTTPS with request-rate limits, matching upload limits,

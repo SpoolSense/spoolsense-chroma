@@ -12,6 +12,8 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 import numpy as np
 from lxml import etree as ET
 
+from .limits import MAX_MODEL_BYTES
+
 CORE = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
 MATERIAL = "http://schemas.microsoft.com/3dmanufacturing/material/2015/02"
 PRODUCTION = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06"
@@ -30,7 +32,7 @@ UNITS = {
 }
 UNASSIGNED = "#A0A0A0"
 MIB = 1024 * 1024
-MAX_UPLOAD = 32 * MIB
+MAX_UPLOAD = MAX_MODEL_BYTES
 MAX_TRIANGLES = 1_000_000
 MAX_VERTICES = 600_000
 MAX_TARGETS = 256
@@ -634,7 +636,7 @@ class _Preview:
 def read_3mf(data: bytes, *, simplify: bool = True) -> dict:
     """Resolve placed meshes, per-triangle RGB and target surface areas in mm²."""
     if len(data) > MAX_UPLOAD:
-        raise _InputError("3MF upload exceeds 32 MiB")
+        raise _InputError(f"3MF upload exceeds {MAX_UPLOAD // MIB} MiB")
     # Bound central-directory allocation before ZipFile creates its entry objects.
     if data.count(b"PK\x01\x02") > 4096:
         raise _InputError("3MF package has too many ZIP entries")

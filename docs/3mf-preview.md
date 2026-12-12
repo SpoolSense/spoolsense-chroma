@@ -12,7 +12,7 @@ Unresolved assignments, unsupported material properties and malformed paint appe
 
 ## Size and display limits
 
-The HTTP upload limit is 25 MiB. The Python reader accepts up to 32 MiB of ZIP data, 128 MiB of declared expanded data and 64 MiB per model XML. It accepts stored and deflated parts. Parsing takes place in memory with external entities and network access disabled. The following bounds apply during parsing.
+The HTTP upload limit is 64 MiB. The Python reader accepts up to 64 MiB of ZIP data, 128 MiB of declared expanded data and 64 MiB per model XML. It accepts stored and deflated parts. Parsing takes place in memory with external entities and network access disabled. The following bounds apply during parsing.
 
 - Up to 4,096 archive entries and 4,096 component visits, including build items.
 - Up to 32 component levels, 1.55 million XML elements and 30,000 non-geometry elements.
