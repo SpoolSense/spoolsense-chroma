@@ -3,11 +3,12 @@
 import io
 import zlib
 from collections import defaultdict
+from dataclasses import dataclass
 from zipfile import BadZipFile, ZipFile
 
 from lxml import etree as ET
 
-from .reader import MAX_UPLOAD, MIB, C, P, _InputError, _Package, _part_path
+from .reader import MAX_UPLOAD, MIB, C, P, _InputError, _model, _Package, _part_path
 
 PARTS = "Metadata/model_settings.config"
 
@@ -41,8 +42,15 @@ def plate_options(data):
         raise _InputError("Invalid 3MF plate metadata") from exc
 
 
-def select_plate(package, root, path, plate_id):
-    """Return build indices and root resources reachable from a chosen plate."""
+@dataclass
+class PlateSelection:
+    indices: set[int]
+    object_ids: set[str]
+    metadata: ET._Element
+
+
+def select_plate(package, root, plate_id):
+    """Match a plate's assignments to build items in source order."""
     plates = _plates(package)
     if not 1 <= plate_id <= len(plates):
         raise _InputError("Choose an available plate from this model")
@@ -57,7 +65,7 @@ def select_plate(package, root, path, plate_id):
     except (TypeError, ValueError) as exc:
         raise _InputError("Invalid plate instance assignment") from exc
     counts = defaultdict(int)
-    indices, objects, found = set(), set(), set()
+    indices, found = set(), set()
     for index, item in enumerate(root.iterfind(C + "build/" + C + "item")):
         ident = item.get("objectid")
         key = (ident, counts[ident])
@@ -65,32 +73,40 @@ def select_plate(package, root, path, plate_id):
         if key in requested:
             indices.add(index)
             found.add(key)
-            item_path = (
-                _part_path(item.get(P + "path"), path)
-                if P + "path" in item.attrib
-                else path
-            )
-            if item_path == path:
-                objects.add(ident)
     if found != requested or not indices:
         raise _InputError("The selected plate is empty or references missing instances")
-    resources = {
-        obj.get("id"): obj for obj in root.iterfind(C + "resources/" + C + "object")
-    }
-    pending = list(objects)
+    return PlateSelection(indices, {ident for ident, _ in requested}, plate)
+
+
+def _object_ref(element, path):
+    reference = element.get(P + "path")
+    return (
+        _part_path(reference, path) if reference is not None else path,
+        element.get("objectid"),
+    )
+
+
+def plate_resources(package, root_model, root_path, selection):
+    """Collect the resources reachable from the chosen build items in each model part."""
+    models = {root_path: root_model.objects}
+    objects = defaultdict(set)
+    pending = [
+        _object_ref(item, root_path)
+        for index, item in enumerate(root_model.root.iterfind(C + "build/" + C + "item"))
+        if index in selection.indices
+    ]
     while pending:
-        ident = pending.pop()
-        obj = resources.get(ident)
+        path, ident = pending.pop()
+        if ident in objects[path]:
+            continue
+        if path not in models:
+            models[path] = _model(package, path, set()).objects
+        obj = models[path].get(ident)
         if obj is None:
             raise _InputError("Plate references an unknown object")
-        for ref in obj.iterfind(C + "components/" + C + "component"):
-            child_path = (
-                _part_path(ref.get(P + "path"), path)
-                if P + "path" in ref.attrib
-                else path
-            )
-            child = ref.get("objectid")
-            if child_path == path and child not in objects:
-                objects.add(child)
-                pending.append(child)
-    return indices, objects, plate
+        objects[path].add(ident)
+        pending.extend(
+            _object_ref(ref, path)
+            for ref in obj.iterfind(C + "components/" + C + "component")
+        )
+    return objects

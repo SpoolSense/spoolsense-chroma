@@ -404,6 +404,10 @@ class _Preview:
         self.palette, self.settings = _slicer_settings(package, self.warnings)
         self.meshes = []
         self.targets = {}
+        self.plate_bounds = (
+            np.array([[np.inf, np.inf], [-np.inf, -np.inf]])
+            if plate is not None else None
+        )
         self.vertex_count = self.triangle_count = self.instance_count = 0
 
     def model(self, path):
@@ -516,7 +520,12 @@ class _Preview:
         sums = np.zeros(len(colors))
         for start in range(0, len(triangles), 32768):
             batch = slice(start, start + 32768)
-            a, b, c = points[triangles[batch]].transpose(1, 0, 2)
+            placed = points[triangles[batch]]
+            if self.plate_bounds is not None:
+                xy = placed[:, :, :2]
+                self.plate_bounds[0] = np.minimum(self.plate_bounds[0], xy.min(axis=(0, 1)))
+                self.plate_bounds[1] = np.maximum(self.plate_bounds[1], xy.max(axis=(0, 1)))
+            a, b, c = placed.transpose(1, 0, 2)
             areas = np.linalg.norm(np.cross(b - a, c - a), axis=1) * 0.5
             sums += np.bincount(
                 face_colors[batch], weights=areas, minlength=len(colors)
@@ -636,7 +645,7 @@ class _Preview:
         selected = None
         if self.plate is not None:
             from .plates import select_plate
-            selected, _, _ = select_plate(self.package, model.root, path, self.plate)
+            selected = select_plate(self.package, model.root, self.plate).indices
         for index, item in enumerate(model.root.iterfind(C + "build/" + C + "item")):
             if selected is not None and index not in selected:
                 continue
@@ -653,12 +662,16 @@ class _Preview:
         if not self.meshes:
             raise _InputError("No printable mesh instances in the 3MF build")
         name = model.root.findtext(C + 'metadata[@name="Title"]')
-        return {
+        scene = {
             "name": (name or "").strip()[:256] or None,
             "meshes": self.display_meshes(),
             "targets": sorted(self.targets.values(), key=lambda t: -t["area"]),
             "warnings": sorted(self.warnings),
         }
+        if self.plate_bounds is not None:
+            scene["selected_plate"] = self.plate
+            scene["plate_bounds"] = self.plate_bounds.tolist()
+        return scene
 
 
 def read_3mf(data: bytes, *, simplify: bool = True, plate: int | None = None) -> dict:

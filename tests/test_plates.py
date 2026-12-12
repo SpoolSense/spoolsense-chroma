@@ -14,7 +14,7 @@ from spoolsense_chroma import app, reader, writer
 from spoolsense_chroma.plates import plate_options
 
 
-def multi_plate(subtype="negative_part"):
+def multi_plate(subtype="negative_part", first_extruder=1):
     resources = obj(ident="1") + obj(ident="2") + obj(ident="3")
     resources += (
         '<object id="10"><components><component objectid="1"/>'
@@ -28,7 +28,7 @@ def multi_plate(subtype="negative_part"):
         '<item objectid="10" transform="1 0 0 0 1 0 0 0 1 700 50 0"/>'
     )
     settings = (
-        '<config><object id="10"><metadata key="extruder" value="1"/>'
+        f'<config><object id="10"><metadata key="extruder" value="{first_extruder}"/>'
         '<part id="1" subtype="normal_part"/>'
         f'<part id="3" subtype="{subtype}"/></object>'
         '<object id="20"><metadata key="extruder" value="2"/>'
@@ -49,6 +49,151 @@ def multi_plate(subtype="negative_part"):
             writer.SETTINGS: json.dumps({"filament_colour": ["#FF0000", "#0000FF"]}),
         },
     )
+
+
+def _update_primary_triangle(data, face):
+    buffer = io.BytesIO()
+    with ZipFile(io.BytesIO(data)) as source, ZipFile(buffer, "w") as output:
+        for name in source.namelist():
+            raw = source.read(name)
+            if name == "3D/root.model":
+                root = ET.fromstring(raw)
+                C = reader.C
+                mesh = root.find(f"{C}resources/{C}object[@id='1']/{C}mesh")
+                face(mesh, mesh.find(f"{C}triangles/{C}triangle"))
+                raw = ET.tostring(root)
+            output.writestr(name, raw)
+    return buffer.getvalue()
+
+
+def _export_first_plate(data, scene=None):
+    scene = app.preview_model(data, 1) if scene is None else scene
+    return writer.convert_3mf(
+        data,
+        [{"hex": "#00FF00"}],
+        [{"indices": [0], "ratios": [1.0]}],
+        [scene["targets"][0]["hex"]],
+        scene=scene,
+        plate=1,
+        target="orca",
+    )
+
+
+@pytest.mark.parametrize("direct_external_build", [False, True])
+def test_selected_plate_exports_only_reachable_external_objects(direct_external_build):
+    group = (
+        '<object id="10"><components><component objectid="1"{path}/>'
+        '<component objectid="3"{path}/></components></object>'
+    )
+    selected_item = '<item objectid="10"/>'
+    if direct_external_build:
+        selected_item = '<item objectid="10" p:path="/3D/shared.model"/>'
+    second_group = (
+        '<object id="20"><components><component objectid="2" '
+        'p:path="/3D/shared.model"/></components></object>'
+    )
+    local_resources = second_group
+    external_resources = obj() + obj(ident="2", face='paint_color="8"') + obj(ident="3")
+    if direct_external_build:
+        external_resources += group.format(path="")
+    else:
+        local_resources += group.format(path=' p:path="/3D/shared.model"')
+    parts = (
+        '<object id="10"><metadata key="extruder" value="1"/>'
+        '<part id="1" subtype="normal_part"/>'
+        '<part id="3" subtype="negative_part"/></object>'
+        '<object id="20"><metadata key="extruder" value="2"/></object>'
+    )
+    plates = "".join(
+        '<plate><model_instance>'
+        f'<metadata key="object_id" value="{ident}"/>'
+        '<metadata key="instance_id" value="0"/></model_instance></plate>'
+        for ident in (10, 20)
+    )
+    data = package(
+        model(local_resources, selected_item + '<item objectid="20"/>'),
+        {
+            writer.PARTS: f"<config>{parts}{plates}</config>",
+            writer.SETTINGS: json.dumps({"filament_colour": ["#FF0000", "#0000FF"]}),
+            "3D/shared.model": model(external_resources, '<item objectid="2"/>'),
+        },
+    )
+    result = _export_first_plate(data)
+    with ZipFile(io.BytesIO(result)) as archive:
+        C = reader.C
+        root = ET.fromstring(archive.read("3D/shared.model"))
+        assert {obj.get("id") for obj in root.findall(f"{C}resources/{C}object")} == (
+            {"1", "3", "10"} if direct_external_build else {"1", "3"}
+        )
+        assert not root.findall(f"{C}build/{C}item")
+        config = ET.fromstring(archive.read(writer.PARTS))
+        assert config.find("object[@id='10']/part[@id='3']").get("subtype") == "negative_part"
+        assert config.find("object[@id='20']") is None
+    scene = reader.read_3mf(result)
+    assert len(scene["meshes"]) == 1
+    assert scene["warnings"] == [reader.NEGATIVE_WARNING]
+
+
+def test_fully_painted_plate_can_use_a_different_default_filament():
+    data = _update_primary_triangle(multi_plate(), lambda mesh, face: face.set("paint_color", "881"))
+    scene = app.preview_model(data, 1)
+    assert [target["hex"] for target in scene["targets"]] == ["#0000FF"]
+    result = _export_first_plate(data, scene)
+    assert [target["hex"] for target in reader.read_3mf(result)["targets"]] == ["#00FF00"]
+
+
+def test_plate_rejects_paint_referencing_an_invalid_slot():
+    data = _update_primary_triangle(multi_plate(), lambda mesh, face: face.set("paint_color", "1C81"))
+    scene = app.preview_model(data, 1)
+    assert [target["hex"] for target in scene["targets"]] == ["#0000FF"]
+    with pytest.raises(ValueError, match="Faces without a resolved color"):
+        _export_first_plate(data, scene)
+
+
+def test_plate_rejects_an_out_of_palette_default_even_when_fully_painted():
+    data = _update_primary_triangle(
+        multi_plate(first_extruder=99), lambda mesh, face: face.set("paint_color", "881")
+    )
+    scene = app.preview_model(data, 1)
+    assert [target["hex"] for target in scene["targets"]] == ["#0000FF"]
+    with pytest.raises(ValueError, match="An object or part uses an unmapped filament"):
+        _export_first_plate(data, scene)
+
+
+def test_unpainted_leaves_keep_their_remapped_default_filament():
+    data = _update_primary_triangle(multi_plate(), lambda mesh, face: face.set("paint_color", "081"))
+    result = writer.convert_3mf(
+        data,
+        [{"hex": "#0000FF"}, {"hex": "#FF0000"}],
+        [{"indices": [1], "ratios": [1.0]}, {"indices": [0], "ratios": [1.0]}],
+        ["#0000FF", "#FF0000"],
+        plate=1,
+        target="orca",
+    )
+    scene = reader.read_3mf(result)
+    assert {target["hex"]: target["triangle_count"] for target in scene["targets"]} == {
+        "#0000FF": 1,
+        "#FF0000": 1,
+    }
+    with ZipFile(io.BytesIO(result)) as archive:
+        config = ET.fromstring(archive.read(writer.PARTS))
+        assert config.find("object/metadata[@key='extruder']").get("value") == "1"
+
+
+def test_export_uses_full_resolution_placement_when_display_faces_collapse():
+    def collapse_display(mesh, face):
+        C = reader.C
+        ET.SubElement(mesh.find(C + "vertices"), C + "vertex", x="1000", y="0", z="0")
+        triangles = face.getparent()
+        for _ in range(reader.PREVIEW_TRIANGLES):
+            ET.SubElement(triangles, C + "triangle", **face.attrib)
+
+    data = _update_primary_triangle(multi_plate(), collapse_display)
+    scene = app.preview_model(data, 1)
+    assert not scene["meshes"][0]["triangles"]
+    result = _export_first_plate(data, scene)
+    vertices = reader.read_3mf(result, simplify=False)["meshes"][0]["vertices"][:3]
+    assert vertices == [[127.0, 127.0, 0.0], [129.0, 127.0, 0.0], [127.0, 129.0, 0.0]]
 
 
 def test_plate_prompt_does_not_parse_meshes(monkeypatch):
