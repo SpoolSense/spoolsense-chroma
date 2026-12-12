@@ -693,6 +693,7 @@ async function applyRecipeOverride(override) {
     session.saving = false;
     updateRecipeEditor();
     recipeError.textContent = result?.error || "Could not update this recipe.";
+    queueRecipePreview();
     (override ? recipeApply : recipeRevert).focus();
   }
 }

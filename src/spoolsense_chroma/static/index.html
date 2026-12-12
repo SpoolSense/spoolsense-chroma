@@ -166,11 +166,11 @@
       <p class="form-help">Use one to three distinct slots totaling 100%. Set a share to 0% to leave that filament out; used shares must be whole percentages of at least 10%.</p>
       <div class="recipe-editor-mix">
         <label>Filament 1 <select id="recipe-slot-1" autofocus></select></label>
-        <label>Share 1 (%) <input id="recipe-share-1" type="number" min="0" max="100" step="10"></label>
+        <label>Share 1 (%) <input id="recipe-share-1" aria-describedby="recipe-share-total recipe-error" type="number" min="0" max="100" step="10"></label>
         <label>Filament 2 <select id="recipe-slot-2"></select></label>
-        <label>Share 2 (%) <input id="recipe-share-2" type="number" min="0" max="100" step="10"></label>
+        <label>Share 2 (%) <input id="recipe-share-2" aria-describedby="recipe-share-total recipe-error" type="number" min="0" max="100" step="10"></label>
         <label>Filament 3 <select id="recipe-slot-3"></select></label>
-        <label>Share 3 (%) <input id="recipe-share-3" type="number" min="0" max="100" step="10"></label>
+        <label>Share 3 (%) <input id="recipe-share-3" aria-describedby="recipe-share-total recipe-error" type="number" min="0" max="100" step="10"></label>
       </div>
       <p id="recipe-share-total" class="form-help" role="status"></p>
       <p id="recipe-error" class="form-error" role="alert"></p>
