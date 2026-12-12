@@ -77,6 +77,10 @@ class ConvertInput(SolveInput):
         return self
 
 
+class RecipePreviewInput(SolveInput):
+    targets: list[str] = Field(min_length=1, max_length=1)
+
+
 class SwatchInput(ConvertInput):
     targets: list[str] = Field(min_length=1, max_length=36)
 
@@ -268,6 +272,10 @@ def create_app(
 
     @app.post("/api/solve")
     async def solve(body: SolveInput):
+        return await compute(_solve, body)
+
+    @app.post("/api/recipe-preview")
+    async def recipe_preview(body: RecipePreviewInput):
         return await compute(_solve, body)
 
     @app.post("/api/advisor")

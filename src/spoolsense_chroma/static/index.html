@@ -158,15 +158,19 @@
   <dialog id="recipe-dialog" aria-labelledby="recipe-heading" aria-describedby="recipe-target">
     <div class="dialog-head"><h2 id="recipe-heading">Edit recipe</h2><button type="button" id="recipe-close" class="button secondary" aria-label="Close recipe editor">×</button></div>
     <form id="recipe-form" class="dialog-body" novalidate>
-      <p id="recipe-target" class="swatch-cell"></p>
+      <div class="recipe-preview-grid">
+        <div><h3>Target</h3><p id="recipe-target" class="swatch-cell"></p></div>
+        <div><h3>Predicted mix</h3><p id="recipe-preview" class="swatch-cell"></p></div>
+      </div>
+      <p id="recipe-preview-status" class="form-help" role="status"></p>
       <p class="form-help">Choose one to three distinct slots. Each share must be a whole percentage of at least 10%. Shares must add to 100%.</p>
       <div class="recipe-editor-mix">
         <label>Filament 1 <select id="recipe-slot-1" autofocus></select></label>
-        <label>Share 1 (%) <input id="recipe-share-1" type="number" min="10" max="100" step="1"></label>
+        <label>Share 1 (%) <input id="recipe-share-1" type="number" min="10" max="100" step="10"></label>
         <label>Filament 2 <select id="recipe-slot-2"></select></label>
-        <label>Share 2 (%) <input id="recipe-share-2" type="number" min="10" max="100" step="1"></label>
+        <label>Share 2 (%) <input id="recipe-share-2" type="number" min="10" max="100" step="10"></label>
         <label>Filament 3 <select id="recipe-slot-3"></select></label>
-        <label>Share 3 (%) <input id="recipe-share-3" type="number" min="10" max="100" step="1"></label>
+        <label>Share 3 (%) <input id="recipe-share-3" type="number" min="10" max="100" step="10"></label>
       </div>
       <p id="recipe-share-total" class="form-help" role="status"></p>
       <p id="recipe-error" class="form-error" role="alert"></p>
