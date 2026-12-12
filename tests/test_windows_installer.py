@@ -35,7 +35,7 @@ def args(tmp_path, manager):
     root = tmp_path / 'Local AppData/Chroma'
     manager.ensure_root(root, initialize=True)
     return argparse.Namespace(root=root, source=source, ref='dev', port=8123, no_start=True,
-                              no_open=True, launcher=tmp_path / 'Chroma.lnk')
+                              no_open=True, launcher=tmp_path / 'Chroma.lnk', expected_release=None)
 
 
 def test_install_isolates_dependencies_and_preserves_data(manager, args):
@@ -136,14 +136,15 @@ def test_stop_timeout_blocks_update_activation(manager, args, monkeypatch):
     assert (args.root / 'install.json').read_bytes() == previous
 
 
-def test_update_keeps_user_settings_and_stopped_state(manager, args):
+def test_update_keeps_user_settings_and_passes_expected_release(manager, args):
     manager.install(args)
     manager.subprocess.run.reset_mock()
     manager.update(args.root)
     command = manager.subprocess.run.call_args.args[0]
     for option, value in [('-Root',str(args.root)),('-Ref','dev'),('-Port','8123'),('-Launcher',str(args.launcher))]:
         assert command[command.index(option)+1] == value
-    assert '-NoStart' in command
+    assert '-NoStart' not in command
+    assert command[command.index('-ExpectedRelease')+1] == manager.release_path(args.root).name
     assert '-NoOpen' in command
 
 
@@ -261,3 +262,106 @@ def test_desktop_restore_error_does_not_prevent_server_recovery(manager, args, m
         manager.install(args)
     assert (args.root / 'install.json').read_bytes() == previous
     restart.assert_called_once_with(args.root, open_browser=False)
+
+
+def test_start_timeout_cancels_a_child_that_has_not_acquired_the_lock(manager, args, monkeypatch):
+    manager.install(args)
+    child = Mock()
+    child.poll.return_value = None
+    monkeypatch.setattr(manager.subprocess, 'Popen', Mock(return_value=child))
+    monkeypatch.setattr(manager.time, 'sleep', Mock())
+    with pytest.raises(manager.InstallError, match='Startup timed out'):
+        manager.start(args.root, open_browser=False)
+    token = manager.read_json(args.root / 'run.json')['token']
+    assert manager.read_json(args.root / 'stop.json') == {'token': token}
+    # A delayed child must return without starting a server.
+    import uvicorn
+    server = Mock()
+    monkeypatch.setattr(uvicorn, 'Server', server)
+    manager.serve(args.root, token)
+    server.assert_not_called()
+
+
+def test_shortcut_error_includes_the_powershell_reason(manager):
+    manager.subprocess.run.side_effect = subprocess.CalledProcessError(
+        1, 'powershell.exe', stderr=b'The desktop shortcut belongs to another application.')
+    with pytest.raises(manager.InstallError, match='belongs to another application'):
+        manager.powershell('test', {})
+
+
+@pytest.mark.parametrize('removed', [False, True])
+def test_pending_update_rejects_changed_or_removed_installation(manager, args, removed):
+    manager.install(args)
+    args.expected_release = manager.release_path(args.root).name
+    if removed:
+        (args.root / 'install.json').unlink()
+    else:
+        config = manager.read_json(args.root / 'install.json')
+        config['release'] = '0' * 32
+        manager.write_json(args.root / 'install.json', config)
+    manager.subprocess.run.reset_mock()
+    manager.shortcut.reset_mock()
+    with pytest.raises(manager.InstallError, match='changed or was removed'):
+        manager.install(args)
+    manager.subprocess.run.assert_not_called()
+    manager.shortcut.assert_not_called()
+
+
+@pytest.mark.parametrize('currently_running', [False, True])
+def test_update_preserves_server_state_at_activation(manager, args, monkeypatch, currently_running):
+    manager.install(args)
+    args.expected_release = manager.release_path(args.root).name
+    args.no_start = False
+    monkeypatch.setattr(manager, 'running', lambda root: currently_running)
+    monkeypatch.setattr(manager, 'stop', Mock())
+    launch = Mock()
+    monkeypatch.setattr(manager, 'start', launch)
+    manager.install(args)
+    assert launch.call_count == int(currently_running)
+
+
+@pytest.mark.parametrize('activation_fails', [False, True])
+def test_changed_shortcut_is_removed_and_restored_on_failure(manager, args, monkeypatch, activation_fails):
+    manager.install(args)
+    old = args.launcher
+    old.write_bytes(b'old shortcut')
+    args.launcher = old.with_name('New Chroma.lnk')
+
+    def shortcut(root, path, action):
+        if action == 'write':
+            path.write_bytes(b'new shortcut')
+        elif action == 'remove':
+            path.unlink()
+
+    manager.shortcut.side_effect = shortcut
+    args.no_start = False
+    monkeypatch.setattr(manager, 'start', Mock(side_effect=manager.InstallError('failed') if activation_fails else None))
+    if activation_fails:
+        with pytest.raises(manager.InstallError, match='previous configuration restored'):
+            manager.install(args)
+        assert old.read_bytes() == b'old shortcut'
+        assert not args.launcher.exists()
+    else:
+        manager.install(args)
+        assert not old.exists()
+        assert args.launcher.read_bytes() == b'new shortcut'
+    manager.shortcut.assert_any_call(args.root, old, 'check')
+
+
+def test_config_restore_staging_failure_does_not_corrupt_live_json(manager, args, monkeypatch):
+    manager.install(args)
+    previous = (args.root / 'install.json').read_bytes()
+    write_bytes = Path.write_bytes
+
+    def partial_restore(path, content):
+        if path.name == 'install.json.new' and content == previous:
+            write_bytes(path, b'{')
+            raise OSError('disk full during restore')
+        return write_bytes(path, content)
+
+    monkeypatch.setattr(Path, 'write_bytes', partial_restore)
+    manager.shortcut.side_effect = [None, PermissionError('shortcut failed')]
+    with pytest.raises(manager.InstallError, match='disk full during restore'):
+        manager.install(args)
+    assert manager.read_json(args.root / 'install.json')['port'] == args.port
+    assert not (args.root / 'install.json.new').exists()

@@ -26,9 +26,13 @@ class InstallError(RuntimeError):
 
 
 def write_json(path, value):
+    write_bytes_atomic(path, (json.dumps(value, indent=2) + "\n").encode("utf-8"))
+
+
+def write_bytes_atomic(path, content):
     temporary = path.with_name(path.name + ".new")
-    temporary.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
     try:
+        temporary.write_bytes(content)
         for attempt in range(10):
             try:
                 temporary.replace(path)
@@ -157,6 +161,7 @@ def start(root, open_browser=True):
                 break
             time.sleep(0.25)
         else:
+            write_json(root / "stop.json", {"token": token})
             stop(root)
             raise InstallError(f"Startup timed out. See {root / 'logs/server.log'}")
     url = f"http://127.0.0.1:{settings['port']}"
@@ -183,6 +188,8 @@ def serve(root, token):
     with lock(root / "server.lock"):
         if read_json(root / "run.json")["token"] != token:
             raise InstallError("This launch was superseded")
+        if (root / "stop.json").exists() and read_json(root / "stop.json").get("token") == token:
+            return
         os.environ.update(runtime_environment(root))
         server = uvicorn.Server(uvicorn.Config(
             "spoolsense_chroma.app:app", host="127.0.0.1",
@@ -208,10 +215,14 @@ def serve(root, token):
 
 def powershell(script, env):
     encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
-    return subprocess.run(
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
-        env=env, check=True, capture_output=True,
-    )
+    try:
+        return subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+            env=env, check=True, capture_output=True,
+        )
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or b"").decode(errors="replace").strip()
+        raise InstallError(f"Shortcut operation failed: {detail[:1000] or 'PowerShell returned an error'}") from exc
 
 
 def shortcut(root, path, action):
@@ -267,9 +278,15 @@ def install(args):
     for path in (root / "chroma.ps1", root / "chroma.cmd"):
         if path.is_symlink() or (path.exists() and MARKER not in path.read_text(encoding="utf-8")):
             raise InstallError(f"Refusing to overwrite an unrelated launcher: {path}")
-    shortcut(root, args.launcher, "check")
     previous = read_json(root / "install.json") if (root / "install.json").exists() else None
+    if args.expected_release and (not previous or previous["release"] != args.expected_release):
+        raise InstallError("The installation changed or was removed while updating. Run update again if needed.")
+    shortcut(root, args.launcher, "check")
+    old_launcher = Path(previous["launcher"]) if previous else args.launcher
+    if old_launcher != args.launcher:
+        shortcut(root, old_launcher, "check")
     was_running = running(root)
+    should_start = not args.no_start and (was_running if args.expected_release else True)
     if not port_available(args.port) and not (was_running and previous and previous["port"] == args.port):
         raise InstallError(f"Port {args.port} is in use. Retry with -Port 8001.")
     release = root / "releases" / uuid.uuid4().hex
@@ -293,7 +310,7 @@ def install(args):
     except subprocess.CalledProcessError:
         shutil.rmtree(release)
         raise InstallError(f"Dependency installation failed. See {root / 'logs/install.log'}") from None
-    paths = (root / "install.json", root / "chroma.ps1", root / "chroma.cmd", args.launcher)
+    paths = (root / "install.json", root / "chroma.ps1", root / "chroma.cmd", args.launcher, old_launcher)
     originals = {p: p.read_bytes() if p.exists() else None for p in paths}
     try:
         stop(root)
@@ -302,7 +319,9 @@ def install(args):
         (root / "chroma.ps1").write_text(WRAPPER, encoding="utf-8")
         (root / "chroma.cmd").write_bytes(COMMAND.encode("ascii"))
         shortcut(root, args.launcher, "write")
-        if not args.no_start:
+        if old_launcher != args.launcher:
+            shortcut(root, old_launcher, "remove")
+        if should_start:
             start(root, open_browser=not args.no_open)
     except (InstallError, OSError, ValueError, subprocess.CalledProcessError) as exc:
         recovery_errors = []
@@ -316,7 +335,10 @@ def install(args):
                 if content is None:
                     path.unlink(missing_ok=True)
                 elif not path.exists() or path.read_bytes() != content:
-                    path.write_bytes(content)
+                    if path == root / "install.json":
+                        write_bytes_atomic(path, content)
+                    else:
+                        path.write_bytes(content)
             except OSError as error:
                 recovery_errors.append(str(error))
                 if path == root / "install.json":
@@ -336,9 +358,8 @@ def update(root):
     saved = read_json(root / "install.json")
     command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                str(release_path(root) / "scripts/install-windows.ps1"), "-Root", str(root),
-               "-Ref", saved["ref"], "-Port", str(saved["port"]), "-Launcher", saved["launcher"], "-NoOpen"]
-    if not running(root):
-        command.append("-NoStart")
+               "-Ref", saved["ref"], "-Port", str(saved["port"]), "-Launcher", saved["launcher"],
+               "-ExpectedRelease", saved["release"], "-NoOpen"]
     # The bootstrap takes the operation lock when it invokes the new manager.
     subprocess.run(command, check=True)
 
@@ -364,6 +385,7 @@ def main():
     setup.add_argument("--launcher", type=Path, required=True)
     setup.add_argument("--ref", default="dev")
     setup.add_argument("--port", type=int, default=8000)
+    setup.add_argument("--expected-release")
     setup.add_argument("--no-start", action="store_true")
     setup.add_argument("--no-open", action="store_true")
     launch = commands.add_parser("start")

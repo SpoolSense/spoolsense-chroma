@@ -6,6 +6,7 @@ param(
     [ValidateRange(1024,65535)][int]$Port = 8000,
     [string]$Launcher = (Join-Path ([Environment]::GetFolderPath('Desktop')) 'SpoolSense Chroma.lnk'),
     [string]$Source,
+    [ValidatePattern('^[a-f0-9]{32}$')][string]$ExpectedRelease,
     [switch]$NoStart,
     [switch]$NoOpen
 )
@@ -86,6 +87,7 @@ try {
     if ($result -ne 0) { throw "Python installation failed. See $log" }
     $arguments = @('run','--no-project','--python','3.12',"$Source/scripts/windows-manager.py",
         '--root',$Root,'install','--source',$Source,'--ref',$Ref,'--port',"$Port",'--launcher',$Launcher)
+    if ($ExpectedRelease) { $arguments += @('--expected-release', $ExpectedRelease) }
     if ($NoStart) { $arguments += '--no-start' }
     if ($NoOpen) { $arguments += '--no-open' }
     & $uv @arguments
