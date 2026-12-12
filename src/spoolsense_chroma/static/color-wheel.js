@@ -1,7 +1,7 @@
 "use strict";
 
 window.ChromaColorWheel = function ({ wheel, marker, brightness, valueLabel, preview, onChange }) {
-  let hue = 0, saturation = 0, value = 1, emitting = false;
+  let hue = 0, saturation = 0, value = 1, emitting = false, selected = false;
   const clamp = (number, min, max) => Math.max(min, Math.min(max, number));
 
   function hex(v = value) {
@@ -17,20 +17,22 @@ window.ChromaColorWheel = function ({ wheel, marker, brightness, valueLabel, pre
   function render() {
     const color = hex();
     const angle = hue * Math.PI / 180;
+    marker.hidden = !selected;
     marker.style.left = `${50 + 50 * saturation * Math.cos(angle)}%`;
     marker.style.top = `${50 + 50 * saturation * Math.sin(angle)}%`;
     wheel.style.setProperty("--wheel-darkness", String(1 - value));
     wheel.setAttribute("aria-valuenow", String(Math.round(hue) % 360));
-    wheel.setAttribute("aria-valuetext", `${color}; hue ${Math.round(hue)} degrees, saturation ${Math.round(saturation * 100)} percent`);
+    wheel.setAttribute("aria-valuetext", selected ? `${color}; hue ${Math.round(hue)} degrees, saturation ${Math.round(saturation * 100)} percent` : "No color selected");
     brightness.value = String(Math.round(value * 100));
     brightness.style.setProperty("--bright-color", hex(1));
     valueLabel.textContent = `${Math.round(value * 100)}%`;
-    preview.style.backgroundColor = color;
-    preview.setAttribute("aria-label", `Selected color ${color}`);
+    preview.style.backgroundColor = selected ? color : "";
+    preview.setAttribute("aria-label", selected ? `Selected color ${color}` : "No color selected");
     return color;
   }
 
   function emit() {
+    selected = true;
     const color = render();
     emitting = true;
     try { onChange(color); } finally { emitting = false; }
@@ -77,7 +79,14 @@ window.ChromaColorWheel = function ({ wheel, marker, brightness, valueLabel, pre
 
   return {
     setColor(color) {
-      if (emitting || !/^#[0-9a-f]{6}$/i.test(color)) return;
+      if (emitting) return;
+      selected = /^#[0-9a-f]{6}$/i.test(color);
+      if (!selected) {
+        hue = saturation = 0;
+        value = 1;
+        render();
+        return;
+      }
       const [r, g, b] = [1, 3, 5].map(index => parseInt(color.slice(index, index + 2), 16) / 255);
       value = Math.max(r, g, b);
       const difference = value - Math.min(r, g, b);

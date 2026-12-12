@@ -1246,7 +1246,7 @@ function fillEditor(filament) {
   byId("filament-material").value = filament.material ?? "PLA";
   eyedropperAbort?.abort();
   hexInput.value = filament.hex ?? "";
-  colorWheel.setColor(/^#[0-9a-f]{6}$/i.test(hexInput.value) ? hexInput.value : "#808080");
+  colorWheel.setColor(hexInput.value);
   labInputs.forEach((input, index) => { input.value = filament.lab?.[index] ?? ""; });
   tdInput.value = filament.td_mm ?? "";
   showMessage("editor-td-source", tdDetails(editorColor));
