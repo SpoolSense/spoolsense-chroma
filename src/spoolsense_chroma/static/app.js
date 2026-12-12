@@ -262,7 +262,7 @@ function renderRecipes() {
     sample.setAttribute("aria-label", `Download sample for ${hex}`);
     sample.addEventListener("click", () => downloadColorSamples(hex));
     actions.append(sample);
-    const coupon = element("button", "button secondary recipe-sample", "Download coupon");
+    const coupon = element("button", "button secondary recipe-coupon", "Download coupon");
     coupon.type = "button";
     coupon.setAttribute("aria-label", `Download coupon for ${hex}`);
     coupon.title = "40 × 24 × 4 mm upright coupon for the Nix fixture";
@@ -2420,7 +2420,7 @@ function updateExportControls() {
   const samples = byId("download-color-samples");
   samples.disabled = disabled;
   samples.querySelector("span").textContent = activeExport === "color-samples" ? "Creating color samples…" : "Download color samples";
-  for (const button of byId("recipes").querySelectorAll(".recipe-sample")) button.disabled = disabled;
+  for (const button of byId("recipes").querySelectorAll(".recipe-sample, .recipe-coupon")) button.disabled = disabled;
   const swatchButton = byId("download-swatches");
   swatchButton.disabled = disabled || !selectedSwatches.size;
   swatchButton.querySelector("span").textContent = activeExport === "swatches" ? "Creating test swatches…" : "Download test swatches";
@@ -2516,7 +2516,7 @@ async function downloadColorSamples(onlyHex, coupon = false) {
   });
   const settings = solveSettings(targets, overrides);
   const requestId = modelRequest;
-  activeExport = "color-samples";
+  activeExport = coupon ? "coupon" : "color-samples";
   updateExportControls();
   setStatus(coupon ? "Creating fixture coupon…" : "Creating color samples…");
   try {
