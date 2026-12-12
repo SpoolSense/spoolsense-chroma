@@ -213,9 +213,9 @@ function renderRecipes() {
   const methods = {
     "spool-response": "Printed response estimate",
     "td1s-sidewall": "TD1S sidewall estimate",
-    "color-only": "Color only",
+    "color-only": "Color-based estimate",
     "td-experimental": "Experimental color + TD",
-    "color-only-missing-td": scannerHexOnly ? "Scanner hex only: missing TD" : "Color only: missing TD",
+    "color-only-missing-td": scannerHexOnly ? "Scanner hex only: missing TD" : "Color-based estimate: TD unavailable",
     "single-filament": "Single filament: no mixing",
     "measured-recipe": "Measured printed recipe",
   };
@@ -224,10 +224,10 @@ function renderRecipes() {
     const { hex } = scene.targets[index];
     const targetCell = hexCell(hex, true, tiles.get(hex));
     const predictedCell = hexCell(recipe.predicted_hex);
-    predictedCell.append(element("small", "match-label", methods[recipe.prediction_source] || "Color only"));
+    predictedCell.append(element("small", "match-label", methods[recipe.prediction_source] || "Color-based estimate"));
     if (mode !== "color-only" && recipe.color_only_comparison) {
       const comparison = recipe.color_only_comparison;
-      const basis = scannerHexOnly ? "scanner hex only" : mode === "spool-response" ? "raw palette" : "color only";
+      const basis = scannerHexOnly ? "scanner hex only" : mode === "spool-response" ? "raw palette" : "color-based estimate";
       const compared = element("small", "match-label", `Same recipe, ${basis}: ${comparison.predicted_hex} · ΔE ${comparison.delta_e.toFixed(1)}`);
       compared.hidden = !advancedOptions;
       predictedCell.append(compared);
@@ -281,6 +281,7 @@ function renderRecipes() {
     if (recipe.out_of_gamut) {
       poorMatches += 1;
       metricCell.append(element("span", "match-label", "Poor predicted match"));
+      metricCell.append(element("span", "match-label", "Sample print recommended"));
     }
     row.append(targetCell, predictedCell, mixCell, metricCell);
     rows.append(row);
@@ -334,9 +335,9 @@ function resolvedPredictionMode() {
 function renderPredictionOptions() {
   const mode = resolvedPredictionMode();
   const automatic = byId("prediction-mode").value === "automatic";
-  showMessage("automatic-prediction-note", !automatic ? "" : mode === "td1s-sidewall"
-    ? "Automatic is using the TD1S sidewall estimate."
-    : "Automatic is using color only.");
+  showMessage("automatic-prediction-note", mode === "color-only"
+    ? "Uses your filament colors, including measurements you have applied. Transmission distance (TD) is not used."
+    : automatic && mode === "td1s-sidewall" ? "Automatic is using the TD1S sidewall estimate." : "");
   byId("scanner-prediction-note").hidden = mode !== "td1s-sidewall";
   byId("td-prediction-options").hidden = mode !== "td-experimental";
 }

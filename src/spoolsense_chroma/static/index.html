@@ -81,7 +81,7 @@
           <p id="custom-prediction-note" class="table-note" role="status" hidden></p>
           <div id="advanced-settings" hidden>
           <div class="recipe-preference">
-            <label>Prediction method <select id="prediction-mode"><option value="automatic">Automatic</option><option value="color-only">Color only</option><option value="td1s-sidewall">TD1S sidewall estimate (preview)</option><option value="td-experimental">Color + TD (experimental)</option><option value="spool-response" id="response-mode-option" disabled>Printed response (experimental)</option></select></label>
+            <label>Prediction method <select id="prediction-mode"><option value="automatic">Automatic</option><option value="color-only">Color-based estimate</option><option value="td1s-sidewall">TD1S sidewall estimate (preview)</option><option value="td-experimental">Color + TD (experimental)</option><option value="spool-response" id="response-mode-option" disabled>Printed response (experimental)</option></select></label>
           </div>
           <p id="scanner-prediction-note" class="table-note" hidden>Use the original TD1S color and transmission distance from the same reading in each slot. This preview estimates printed color without a printed response profile. Accuracy on other spools and print settings still needs validation.</p>
           <button type="button" id="response-profile-open" class="button secondary" aria-haspopup="dialog">Printed response profile</button>
@@ -91,7 +91,7 @@
             <legend>TD sensitivity experiment</legend>
             <label>Assumed optical path (mm) <input id="td-path" type="number" min="0.001" max="5" step="any" value="0.2"></label>
             <label>Assumed cross-band fraction (0–1) <input id="td-cross-band" type="number" min="0" max="1" step="any" value="0.5"></label>
-            <p class="form-help">Trial assumptions, not measured geometry or slicer layer height. This model has not been validated against printed colors. Missing TD uses the color-only model for that recipe. The comparison below uses the same recipe in both models.</p>
+            <p class="form-help">Trial assumptions, not measured geometry or slicer layer height. This model has not been validated against printed colors. Missing TD uses the color-based estimate for that recipe. The comparison below uses the same recipe in both models.</p>
             <p id="prediction-settings-error" class="form-error" role="alert" hidden></p>
           </fieldset>
           <div class="recipe-preference">
