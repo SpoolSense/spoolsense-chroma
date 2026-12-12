@@ -44,7 +44,8 @@ def test_coupon_keeps_upright_geometry_exact_recipe_and_print_settings(tmp_path,
             assert 'wall_loops' in json.loads(metadata['orca_published_keys'])
         assert settings['wall_loops'] == '3'
         assert settings['sparse_infill_density'] == '100%'
-        assert settings['sparse_infill_pattern'] == 'rectilinear'
+        # Rectilinear has different serialized names in the two slicers.
+        assert settings['sparse_infill_pattern'] == ('zig-zag' if slicer == 'bambu' else 'rectilinear')
         assert settings['brim_width'] == '5'
         assert settings['brim_type'] == 'outer_only'
         assert settings['layer_height'] == '0.2'

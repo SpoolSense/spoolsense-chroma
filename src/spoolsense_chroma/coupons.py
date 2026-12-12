@@ -42,6 +42,8 @@ def coupon_download(filaments, recipes, targets, *, target, mix_model, predictio
                     response_profile=None, print_context=None):
     if len(targets) != 1 or len(recipes) != 1:
         raise ValueError("Choose one recipe for a fixture coupon")
+    coupon_settings = {**COUPON_SETTINGS,
+                       "sparse_infill_pattern": "zig-zag" if target == "bambu" else "rectilinear"}
     converted = convert_3mf(
         _colored_coupon(targets[0]), filaments, recipes, targets, target=target,
         prediction=prediction, mix_model=mix_model, response_profile=response_profile,
@@ -53,17 +55,17 @@ def coupon_download(filaments, recipes, targets, *, target, mix_model, predictio
             content = source.read(entry.filename)
             if entry.filename == SETTINGS:
                 settings = json.loads(content)
-                settings.update(COUPON_SETTINGS)
+                settings.update(coupon_settings)
                 changed = settings["different_settings_to_system"]
-                changed[0] = ";".join([changed[0], *COUPON_SETTINGS])
+                changed[0] = ";".join([changed[0], *coupon_settings])
                 content = json.dumps(settings).encode()
             elif entry.filename == MODEL and target == "orca":
                 model = ET.fromstring(content)
                 metadata = {node.get("name"): node for node in model.findall(f"{{{CORE}}}metadata")}
                 keys = metadata["orca_published_keys"]
-                keys.text = json.dumps([*json.loads(keys.text), *COUPON_SETTINGS])
+                keys.text = json.dumps([*json.loads(keys.text), *coupon_settings])
                 config = metadata["orca_published_config"]
-                config.text += "".join(f"{key} = {value}\n" for key, value in COUPON_SETTINGS.items())
+                config.text += "".join(f"{key} = {value}\n" for key, value in coupon_settings.items())
                 content = ET.tostring(model)
             result.writestr(entry.filename, content)
     return output.getvalue(), f"chroma-coupon-{targets[0][1:]}.3mf"
