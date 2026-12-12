@@ -106,6 +106,14 @@ output. [Settings example and options](docs/recipe-cli.md)
 uv run spoolsense-chroma solve settings.json
 ```
 
+## Choose a filament color
+
+The filament editor includes a color selector beside the hex field. Either input
+updates the other. **Pick screen color** is available when the browser supports
+the eyedropper, typically on localhost or HTTPS. Without it, the color selector
+still works. These are screen estimates; changing the color clears measured Lab
+values but keeps transmission distance. Choose **Use filament** to apply it.
+
 ## Print a small recipe test
 
 **Download color samples** sits beside **Download converted 3MF** and exports

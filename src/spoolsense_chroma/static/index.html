@@ -285,9 +285,13 @@
           <label>Name <input id="filament-name" required maxlength="120"></label>
           <label>Brand <input id="filament-brand" maxlength="120"></label>
           <label>Material <input id="filament-material" required maxlength="60"></label>
-          <label>Hex color <input id="filament-hex" required pattern="#[0-9A-Fa-f]{6}" placeholder="#0599AD" maxlength="7" aria-describedby="hex-help"></label>
+          <div class="filament-color-controls">
+            <label>Color <input id="filament-color" type="color" value="#808080" aria-describedby="hex-help"></label>
+            <label>Hex color <input id="filament-hex" required pattern="#[0-9A-Fa-f]{6}" placeholder="#0599AD" maxlength="7" aria-describedby="hex-help"></label>
+            <button type="button" id="filament-eyedropper" class="button secondary" hidden>Pick screen color</button>
+          </div>
         </div>
-        <p id="hex-help" class="form-help">Changing the hex color clears the CIELAB fields. Enter all three values after setting the hex color to use measured CIELAB.</p>
+        <p id="hex-help" class="form-help">Choose a color or enter its hex code. Screen colors are estimates. Changing the color clears the CIELAB fields. Enter all three values after setting the hex color to use measured CIELAB.</p>
         <fieldset><legend>CIELAB (optional)</legend>
           <div class="form-grid lab-grid">
             <label>L* <input id="lab-l" type="number" min="0" max="100" step="any"></label>

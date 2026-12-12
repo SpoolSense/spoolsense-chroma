@@ -1099,6 +1099,39 @@ const catalogueMore = byId("catalogue-more");
 const catalogueSync = byId("catalogue-sync");
 const catalogueSource = byId("catalogue-source");
 const hexInput = byId("filament-hex");
+const colorInput = byId("filament-color");
+const eyedropperButton = byId("filament-eyedropper");
+let eyedropperAbort;
+eyedropperButton.hidden = typeof window.EyeDropper !== "function";
+
+function syncColorPicker() {
+  if (/^#[0-9a-f]{6}$/i.test(hexInput.value)) colorInput.value = hexInput.value;
+}
+
+colorInput.addEventListener("input", () => {
+  hexInput.value = colorInput.value.toUpperCase();
+  hexInput.dispatchEvent(new Event("input", { bubbles: true }));
+});
+eyedropperButton.addEventListener("click", async () => {
+  const revision = editorRevision;
+  eyedropperAbort = new AbortController();
+  const capture = eyedropperAbort;
+  eyedropperButton.disabled = true;
+  try {
+    const { sRGBHex } = await new window.EyeDropper().open({ signal: capture.signal });
+    if (editor.open && revision === editorRevision && !capture.signal.aborted) {
+      hexInput.value = sRGBHex.toUpperCase();
+      hexInput.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  } catch (error) {
+    if (editor.open && revision === editorRevision && error.name !== "AbortError") {
+      byId("form-error").textContent = "Screen color could not be picked. Use the color selector instead.";
+    }
+  } finally {
+    if (eyedropperAbort === capture) eyedropperButton.disabled = false;
+  }
+});
+editor.addEventListener("close", () => eyedropperAbort?.abort());
 const labInputs = [byId("lab-l"), byId("lab-a"), byId("lab-b")];
 const tdInput = byId("filament-td");
 const applyButton = byId("apply-filament");
@@ -1207,7 +1240,9 @@ function fillEditor(filament) {
   byId("filament-name").value = filament.name ?? "";
   byId("filament-brand").value = filament.manufacturer ?? "";
   byId("filament-material").value = filament.material ?? "PLA";
+  eyedropperAbort?.abort();
   hexInput.value = filament.hex ?? "";
+  colorInput.value = /^#[0-9a-f]{6}$/i.test(hexInput.value) ? hexInput.value : "#808080";
   labInputs.forEach((input, index) => { input.value = filament.lab?.[index] ?? ""; });
   tdInput.value = filament.td_mm ?? "";
   showMessage("editor-td-source", tdDetails(editorColor));
@@ -1379,6 +1414,7 @@ async function refreshCatalogueStatus(sync = false, refreshResults = false) {
 }
 
 hexInput.addEventListener("input", () => {
+  syncColorPicker();
   if (hexInput.value.toUpperCase() === (editorColor.hex ?? "").toUpperCase()) return;
   const hadLab = labInputs.some((input) => input.value !== "");
   labInputs.forEach((input) => { input.value = ""; });
