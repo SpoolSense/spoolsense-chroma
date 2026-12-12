@@ -1,10 +1,11 @@
 # SpoolSense Chroma
 
-SpoolSense Chroma converts multicolor 3MF models into recipes for the filaments
-you have loaded. Run it alongside Klipper on your Raspberry Pi, or in Docker on
-your local computer or home server, then use it through a browser.
+SpoolSense Chroma is a self-hosted web app that converts multicolor 3MF models
+into recipes for the filaments you have loaded. Run it natively on your Mac,
+Raspberry Pi or Linux computer, or use Docker on a local computer or home server.
+Open it in your browser to work with models and filaments.
 
-**[Start here: Raspberry Pi and Docker setup](docs/start-here.md)**
+**[Start here: choose your setup](docs/start-here.md)**
 
 Current version: **0.99.0 prerelease** on `dev`.
 [Changelog](CHANGELOG.md) · [Setup guide](docs/start-here.md)
@@ -34,14 +35,17 @@ The workbench above uses the built-in 16-color reference and example filaments.
 
 ## Install and run
 
-The application currently lives on the `dev` branch. Start from that branch:
+**On a Mac**, use the [native installer](docs/macos.md). It includes USB scanner
+support and creates a desktop launcher. The guide also explains how to update.
+
+For Docker or a manual source install, start from the `dev` branch:
 
 ```sh
 git clone --branch dev https://github.com/SpoolSense/spoolsense-chroma.git
 cd spoolsense-chroma
 ```
 
-For **Docker on a local computer or server**, install Docker with Compose, then:
+For **Docker**, install Docker with Compose, then:
 
 ```sh
 docker compose up -d --build
@@ -63,9 +67,13 @@ uv sync --locked --python 3.12
 uv run spoolsense-chroma
 ```
 
-Both deployment paths default to localhost. Follow the guide for SSH access or
+The installers and Docker setup default to localhost. Follow the guide for SSH access or
 deliberate LAN exposure. Chroma has no login; local-mode settings and integrations
-are shared with anyone who can reach it.
+are shared with anyone who can reach it. For storage, network access and resource
+limits, see [deployment notes](docs/deployment.md).
+
+For USB scanners on a Mac, use the native installer. Docker on macOS and Windows
+does not include USB forwarding; it can run the workbench without USB scanners.
 
 ## First conversion
 
@@ -303,35 +311,6 @@ color groups and supported Bambu filament paint. Large previews are simplified
 while target areas use full geometry. Unsupported features produce explicit
 warnings. See [preview support and limits](docs/3mf-preview.md).
 
-## Optional public hosting
-
-Self-hosted local use is the primary setup. A public instance can offer model
-uploads and conversion without exposing the host's measurement and inventory tools.
-
-```sh
-CHROMA_PUBLIC=1 uv run spoolsense-chroma --host 0.0.0.0 --port 8000
-```
-
-Public mode enables the same upload/preview/recipe workflow and read-only access
-to synced swatches. Private manual entries and overrides are excluded, and
-visitors cannot refresh or write the shared catalogue. Each visitor edits a palette in their own browser.
-Spoolman and host scanner access are disabled in public mode. No model or
-palette is added to a shared database. The default
-local catalogue is `data/colors.sqlite3`; set `CHROMA_DB` to choose another path.
-Preview uploads stay in memory; multipart conversion requests may use temporary
-files, which are closed after processing. The frontend uses no external scripts
-or CDN requests.
-
-The HTTP upload limit is 25 MiB. Archive expansion, geometry, XML complexity and
-target counts are also bounded. Two compute jobs per server process are allowed;
-additional work receives a retryable busy response. For an Internet deployment,
-place the app behind HTTPS with request-rate limits, matching upload limits,
-timeouts and a process memory limit. Concurrency is configurable with
-`CHROMA_COMPUTE_JOBS` and `CHROMA_UPLOAD_CONCURRENCY`. This repository does not
-publish a site. For an ARM64 self-hosted setup with persistent storage and lower
-concurrency, see [Raspberry Pi setup](docs/raspberry-pi.md). See also
-[deployment notes](docs/deployment.md).
-
 ## Development
 
 Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/).
@@ -395,6 +374,14 @@ reader and recipe solver do not establish printed-color accuracy.
 SpoolSense Chroma is licensed under [GPL-3.0-only](LICENSE). The original bundled
 rocket and numbered test geometry use the same license. Third-party components
 retain their own notices; see [third-party notices](docs/third-party-notices.md).
+
+TD1S support uses [biqu-td1s](https://github.com/j-mak/biqu-td1s) by Jozef Mak,
+licensed under MIT. Its [copyright and license notice](src/spoolsense_chroma/biqu-td1s-LICENSE.txt)
+is included with Chroma. USB serial communication uses
+[pySerial](https://github.com/pyserial/pyserial), licensed under
+[BSD-3-Clause](src/spoolsense_chroma/pyserial-LICENSE.txt).
+These dependencies are installed with the optional scanner support and retain
+their own license notices.
 
 Layer prediction is adapted from [Prusa's FDM mixer](https://github.com/prusa3d/prusa-fdm-mixer),
 with its [MIT notice](src/spoolsense_chroma/prusa-fdm-mixer-LICENSE.txt) preserved.
