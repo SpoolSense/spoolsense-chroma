@@ -38,7 +38,9 @@ try {
     if (-not (Test-Path -LiteralPath $sentinel)) { throw 'Uninstall removed data' }
     Write-Host 'Windows install, start, update activation, stop, restart and data retention passed.'
 } finally {
-    if (Test-Path -LiteralPath "$root/install.json") { & "$root/chroma.cmd" stop }
+    if ((Test-Path -LiteralPath "$root/install.json") -and (Test-Path -LiteralPath "$root/chroma.cmd")) {
+        & "$root/chroma.cmd" stop
+    }
     if (Test-Path -LiteralPath $launcher) { Remove-Item -LiteralPath $launcher }
     # Remove only the unique temporary installation created by this smoke test.
     if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
