@@ -11,6 +11,7 @@ const url = process.env.CHROMA_BROWSER_URL || "http://127.0.0.1:8013";
     const page = await browser.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("**/api/hardware/settings", route => route.fulfill({ json: { source: "td1s", enabled: true, device_id: "simulated-td1s" } }));
     await page.goto(url);
     await page.getByRole("button", { name: "Hardware", exact: true }).click();
     await page.getByRole("button", { name: "Device calibration", exact: true }).click();

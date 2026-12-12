@@ -1,5 +1,7 @@
 "use strict";
 
+const { configureMeasurementDevices, loadMeasurementSelection, measurementSelection, openNixMeasurement } = window.ChromaMeasurements;
+
 const byId = (id) => document.getElementById(id);
 const examplePalette = [
   { slot: 1, name: "Cyan", hex: "#009BAF" },
@@ -1079,7 +1081,7 @@ async function searchSavedMeasurements(offset = 0) {
     if (!current()) return;
     savedMeasurementsOffset = offset + data.entries.length;
     status.textContent = data.total ? `Showing ${savedMeasurementsOffset} of ${data.total} saved spools.`
-      : "No matching saved readings. Only stable, saved readings for local spool labels appear here.";
+      : "No matching saved spool readings. Save a stable TD1S reading or a Nix printed sample first.";
     for (const entry of data.entries) {
       const button = element("button", "catalogue-option");
       button.type = "button";
@@ -1091,6 +1093,11 @@ async function searchSavedMeasurements(offset = 0) {
       button.append(swatch(entry.palette_values.hex), label);
       button.addEventListener("click", () => {
         if (!savedMeasurementsDialog.open || !editor.open || savedMeasurementsEditorRevision !== editorRevision) return;
+        if (entry.sample_type === "printed_sample") {
+          applyNixColor(entry.palette_values, entry.label);
+          savedMeasurementsDialog.close();
+          return;
+        }
         const scannerInput = entry.td1s_device_values === true ? scannerInputFor(entry.palette_values) : undefined;
         fillEditor({ ...entry.palette_values, name: entry.label.slice(0, 120), manufacturer: "", material: "",
           source: "Saved measurement", tdSource: "Saved measurement", synthetic: false, scannerSpoolLabel: entry.label, scannerInput });
@@ -1157,6 +1164,23 @@ function fillEditor(filament) {
   updateEditorColorSource();
 }
 
+function applyNixColor(values, label) {
+  const td = tdInput.value === "" ? null : Number(tdInput.value);
+  const inventory = editorColor.inventory ? { ...editorColor.inventory } : undefined;
+  if (inventory) {
+    delete inventory.local_measurement_id;
+    inventory.palette_values = { ...values, td_mm: td };
+    inventory.color_source = "Nix printed sample, saved locally";
+  }
+  fillEditor({ ...editorColor, ...values, name: byId("filament-name").value,
+    manufacturer: byId("filament-brand").value, material: byId("filament-material").value,
+    td_mm: td, tdSource: editorColor.tdSource, inventory,
+    source: "Nix printed-sample measurement", synthetic: false, scannerInput: undefined,
+    scannerSpoolLabel: label });
+  byId("save-catalogue").checked = false;
+  updateEditorColorSource("Printed color saved locally. Use filament to update the palette. ");
+}
+
 function updateEditorColorSource(message = "") {
   const status = byId("editor-color-source");
   if (editorColor.inventory && !/^#[0-9a-f]{6}$/i.test(hexInput.value)) {
@@ -1176,6 +1200,7 @@ function updateEditorColorSource(message = "") {
 }
 
 function openEditor(slot) {
+  if (byId("nix-filament-dialog").open) byId("nix-filament-dialog").close();
   if (savedMeasurementsDialog.open) savedMeasurementsDialog.close();
   if (scannerDialog.open) closeScanner();
   if (inventoryPicker.open) closeInventoryPicker();
@@ -1364,6 +1389,7 @@ form.addEventListener("submit", async (event) => {
 });
 editor.addEventListener("cancel", (event) => { if (applyButton.disabled) event.preventDefault(); });
 editor.addEventListener("close", () => {
+  if (!editor.open && byId("nix-filament-dialog").open) byId("nix-filament-dialog").close();
   if (!editor.open && savedMeasurementsDialog.open) savedMeasurementsDialog.close();
   if (!editor.open && scannerDialog.open) closeScanner();
   if (!editor.open && inventoryPicker.open) closeInventoryPicker();
@@ -1825,7 +1851,7 @@ async function discoverScanners(prefix) {
       }
     }
     if (devices.some(({ id }) => id === scannerDeviceId)) select.value = scannerDeviceId;
-    else if (select.options.length === 2) select.selectedIndex = 1;
+    else if (prefix === "hardware" && select.options.length === 2) select.selectedIndex = 1;
     select.disabled = select.options.length < 2;
     scannerDeviceId = select.value;
     const connection = select.disabled ? (message || "No TD1S scanner detected.") : "TD1S scanner detected.";
@@ -2097,6 +2123,7 @@ function closeScanner() {
 byId("hardware-settings").addEventListener("click", () => {
   hardwareDialog.showModal();
   hardwareDialog.dispatchEvent(new Event("nix:open"));
+  loadMeasurementSelection();
   discoverScanners("hardware");
 });
 byId("hardware-close").addEventListener("click", () => {
@@ -2111,6 +2138,24 @@ for (const prefix of ["hardware", "scanner"]) {
 }
 
 byId("measure-filament").addEventListener("click", () => {
+  const device = measurementSelection();
+  if (!device) return;
+  if (device.source === "nix") {
+    const revision = editorRevision;
+    const slot = editSlot;
+    openNixMeasurement({ deviceId: device.device_id,
+      context: `Slot ${slot} · ${byId("filament-name").value || "Unnamed filament"}`,
+      label: editorColor.scannerSpoolLabel || byId("filament-name").value || "",
+      currentHex: hexInput.value,
+      isCurrent: () => editor.open && editorRevision === revision && editSlot === slot,
+      apply: measurement => {
+        applyNixColor(measurement, measurement.scope_id.replace(/^local:/, ""));
+        applyButton.focus();
+      },
+    });
+    return;
+  }
+  scannerDeviceId = device.device_id;
   const filament = {
     ...editorColor,
     name: byId("filament-name").value,
@@ -2691,9 +2736,8 @@ request("/api/config").then(({ persistent_catalogue: canSave, saved_measurements
   }
   byId("save-catalogue-option").hidden = !canSave;
   byId("choose-saved-measurement").hidden = !canLoadSaved;
-  byId("hardware-settings").hidden = !canScan;
-  byId("nix-hardware").hidden = !canDetectNix;
-  byId("measure-filament").hidden = !canScan;
+  byId("hardware-settings").hidden = !canScan && !canDetectNix;
+  configureMeasurementDevices({ td1s: canScan, nix: canDetectNix });
   byId("inventory-settings").hidden = !canImportInventory;
   byId("choose-inventory").hidden = !canImportInventory;
   if (Number.isFinite(maxUpload)) byId("file").dataset.maxBytes = maxUpload;

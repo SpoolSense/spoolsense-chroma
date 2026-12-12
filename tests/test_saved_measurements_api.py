@@ -78,6 +78,7 @@ def test_latest_eligible_local_measurement_preserves_palette_values(tmp_path):
                 "label": "Blue",
                 "measured_at": "2026-12-02T00:00:00.000000+00:00",
                 "source": "biqu-td1s",
+                "sample_type": "raw_filament",
                 "td1s_device_values": True,
                 "sample_count": 4,
                 "palette_values": {

@@ -42,7 +42,9 @@ $env:CHROMA_SCANNER_SIMULATED = "1"
 uv run spoolsense-chroma
 ```
 
-Open the local workbench. **Hardware** lists the simulated device. Edit a palette
+Open the local workbench. In **Hardware**, select **TD1S**, select the simulated
+device, check **Enable this device for filament measurements**, and choose
+**Save hardware selection**. Edit a palette
 slot, choose **Measure filament**, enter a unique local spool label, and capture.
 Review the old/new colors, TD and stability. **Save measurement and use color**
 saves the approved reading and fills the editor. **Use filament** applies that
@@ -68,7 +70,10 @@ uv run --extra scanner spoolsense-chroma scanner discover
 uv run --extra scanner spoolsense-chroma
 ```
 
-In **Hardware**, refresh the device list and select the scanner. No serial port
+In **Hardware**, select **TD1S**, refresh the device list, and select the scanner.
+Check **Enable this device for filament measurements**, then choose
+**Save hardware selection**. Measure filament uses this saved selection.
+No serial port
 opens merely from listing devices. Close any other program using the TD1S.
 In a filament editor, choose **Measure filament**. Enter a local spool label or
 verify the details of the Spoolman spool you selected. Start capture and insert

@@ -27,6 +27,7 @@ async function simulatedWorkflow(page) {
     if (request.url().endsWith("/api/scanner/captures")) starts.push(request);
     if (request.url().endsWith("/save") && request.url().includes("/api/scanner/")) saves.push(request);
   });
+  await page.route("**/api/hardware/settings", route => route.fulfill({ json: { source: "td1s", enabled: true, device_id: device.id } }));
   await page.goto(url);
   await page.getByRole("button", { name: "Hardware", exact: true }).click();
   await waitForText(page, "#hardware-status", "Simulation uses sample readings.");
@@ -174,6 +175,7 @@ async function interruptedWorkflow(page) {
     cancelled.push({ id, token: route.request().headers()["x-chroma-scanner-token"] });
     return route.fulfill({ json: snapshot(id, "cancelled") });
   });
+  await page.route("**/api/hardware/settings", route => route.fulfill({ json: { source: "td1s", enabled: true, device_id: device.id } }));
   await page.goto(url);
   await openSlot(page, 1);
   await openScanner(page, "cancel fixture");
@@ -226,7 +228,7 @@ async function publicWorkflow(page) {
   });
   await page.route("**/api/config", async (route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), scanner_available: false, persistent_catalogue: false } });
+    await route.fulfill({ response, json: { ...await response.json(), scanner_available: false, nix_available: false, persistent_catalogue: false } });
   });
   await page.goto(url);
   await page.locator("#conversion-warning").waitFor();

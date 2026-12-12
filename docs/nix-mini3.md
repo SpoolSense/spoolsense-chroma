@@ -108,7 +108,8 @@ References:
 
 ## Native diagnostics
 
-In a private installation, open **Hardware**, then choose **Detect Nix**.
+In a private installation, open **Hardware**, select **Nix Mini 3** as the
+measurement device, then choose **Detect Nix**.
 Detection runs only when that button is pressed. It reports possible Nix USB
 devices, an empty result, or an actionable dependency error. Scanning is a separate
 button. Closing the dialog discards unsaved
@@ -141,7 +142,7 @@ enumeration before accessing serial metadata.
 ## Test the Nix in Hardware
 
 1. Close the phone connection and any other program using the Nix.
-2. Open **Hardware → Detect Nix** and select the device. Repeat detection after
+2. Open **Hardware**, select **Nix Mini 3**, choose **Detect Nix**, and select the device. Repeat detection after
    reconnecting USB if the device path has changed.
 3. Place the Nix flush against a flat, fully covered sample area and press
    **Test Nix**. No calibration or settings are written to the device. The test
@@ -155,9 +156,27 @@ enumeration before accessing serial metadata.
 **Saved Nix measurements** lists the latest 50 readings for viewing and export.
 Each record keeps full-precision D65/2 Lab, both reference results, M2 mode,
 firmware and capture time. It is a printed sample with one reading and unknown
-repeatability, not a TD reading. Saving does not replace a filament color, write
+repeatability, not a TD reading. Saving from Hardware does not replace a filament color, write
 Spoolman or activate a mixing profile. Associating readings with a print
 calibration recipe is a separate step.
+
+## Measure a filament's printed color
+
+In **Hardware**, select **Nix Mini 3**, detect and select the connected device,
+check **Enable this device for filament measurements**, then choose
+**Save hardware selection**. This setting is stored on the Chroma server.
+
+Edit a filament slot and choose **Measure filament**. The measurement screen now
+uses the selected Nix. Place it against a printed sample made entirely from
+that spool, with its opening fully covered. For sidewall predictions, measure
+a sidewall. Enter a unique local spool label and choose **Scan printed sample**.
+
+**Save measurement and use color** saves the reading locally and fills the
+editor with measured D65/2° Lab and hex. Existing TD stays unchanged because
+Nix does not measure TD. Choose **Use filament** to apply the color to the slot.
+The reading is also available under **Saved measurements**. This does not write
+to Spoolman or activate a printed-response profile. A mixed-color swatch must
+not be used as the color of a single filament.
 
 Unsaved readings expire after ten minutes or when the server restarts. Closing
 Hardware discards its pending reading; previously saved records stay in the ledger.

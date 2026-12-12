@@ -13,8 +13,10 @@ _LOCAL_READINGS = """
     FROM measurements
     WHERE scope = 'spool'
       AND scope_id GLOB 'local:*'
-      AND sample_type = 'raw_filament'
-      AND stability = 'stable'
+      AND ((sample_type = 'raw_filament' AND stability = 'stable')
+        OR (sample_type = 'printed_sample'
+          AND stability != 'unstable'
+          AND json_extract(payload, '$.source') = 'nix-mini3-usb-experimental'))
       AND casefold(json_extract(payload, '$.source')) != 'simulated-td1s'
       AND COALESCE(json_type(payload, '$.raw_data.simulated'), 'null') IN ('null', 'false')
       AND instr(casefold(substr(scope_id, 7)), ?) > 0
@@ -78,6 +80,7 @@ def saved_measurements_router(db_path: Path, *, public: bool) -> APIRouter:
                     "label": record.scope_id.removeprefix("local:"),
                     "measured_at": record.format_timestamp(record.measured_at),
                     "source": record.source,
+                    "sample_type": record.sample_type,
                     "td1s_device_values": (
                         record.source == "biqu-td1s"
                         and record.td_mm is not None

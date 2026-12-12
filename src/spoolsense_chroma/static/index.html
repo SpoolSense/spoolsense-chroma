@@ -7,6 +7,7 @@
   <title>SpoolSense Chroma · Color workbench</title>
   <link rel="icon" type="image/png" href="/static/chroma-icon.png">
   <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/hardware-measurement.js" defer></script>
   <script src="/static/app.js" defer></script>
   <script src="/static/integrations.js" defer></script>
   <script src="/static/reader.js" defer></script>
@@ -303,13 +304,14 @@
           <button type="button" id="measure-filament" class="button secondary" aria-haspopup="dialog" hidden>Measure filament</button>
           <button type="submit" class="button primary" id="apply-filament">Use filament</button>
         </div>
+        <p id="measurement-device-hint" class="form-help" hidden>Enable a measurement device in Hardware to measure this filament.</p>
       </form>
     </div>
   </dialog>
   <dialog id="saved-measurements-dialog" aria-labelledby="saved-measurements-heading">
     <div class="dialog-head"><h2 id="saved-measurements-heading">Saved measurements</h2><button type="button" id="saved-measurements-close" class="button secondary" aria-label="Close saved measurements">×</button></div>
     <div class="dialog-body">
-      <p>Latest stable reading for each local spool label. Select a reading to fill the filament editor, then choose Use filament to update the slot.</p>
+      <p>Latest saved color for each local spool label: stable TD1S readings or approved Nix printed samples. Select a reading to fill the filament editor, then choose Use filament to update the slot.</p>
       <p class="form-help">For readings attached to Spoolman spools, use Choose from Spoolman.</p>
       <label for="saved-measurements-search">Search saved spool labels</label>
       <input type="search" id="saved-measurements-search" maxlength="256" placeholder="e.g. white-pla2" autofocus>
@@ -411,9 +413,32 @@
     </div>
   </dialog>
   <form id="reference-form"></form>
+  <dialog id="nix-filament-dialog" aria-labelledby="nix-filament-heading">
+    <div class="dialog-head"><h2 id="nix-filament-heading">Measure filament · Nix Mini 3</h2><button type="button" id="nix-filament-close" class="button secondary" aria-label="Close Nix measurement">×</button></div>
+    <div class="dialog-body">
+      <p id="nix-filament-context"></p>
+      <p>Place the Nix flat against a printed sample made entirely from this spool. Use a surface large enough to cover the opening. For sidewall colors, measure a sidewall.</p>
+      <label for="nix-filament-label">Printed sample's spool label</label>
+      <input id="nix-filament-label" maxlength="120" required>
+      <p class="form-help">Use a unique label for this physical spool. Reuse it for later readings.</p>
+      <p id="nix-filament-status" class="form-help" role="status"></p>
+      <button type="button" id="nix-filament-capture" class="button secondary" disabled>Scan printed sample</button>
+      <div id="nix-filament-result" hidden>
+        <div class="form-grid"><div><h3>Current color</h3><p id="nix-filament-current"></p></div><div><h3>Captured color</h3><p><span id="nix-filament-swatch" class="swatch" aria-hidden="true"></span> <code id="nix-filament-hex"></code></p></div></div>
+        <p id="nix-filament-lab"></p>
+        <p class="form-help">Nix measures surface color, not transmission distance. Saving keeps this printed-sample reading in Chroma and fills the filament editor. Any existing TD stays unchanged. Choose Use filament there to update the palette.</p>
+        <button type="button" id="nix-filament-save" class="button primary">Save measurement and use color</button>
+      </div>
+    </div>
+  </dialog>
   <dialog id="hardware-dialog" aria-labelledby="hardware-heading">
     <div class="dialog-head"><h2 id="hardware-heading">Hardware</h2><button type="button" id="hardware-close" class="button secondary" aria-label="Close hardware settings">×</button></div>
     <div class="dialog-body">
+      <label for="hardware-measurement-source">Measurement device</label>
+      <select id="hardware-measurement-source" disabled><option value="td1s">TD1S · loose filament color and TD</option><option value="nix">Nix Mini 3 · printed-sample color</option></select>
+      <label class="checkbox"><input type="checkbox" id="hardware-measurement-enabled" disabled> Enable this device for filament measurements</label>
+      <p class="form-help">Select a connected device below, then save. Measure filament uses this selection. The setting is saved on this Chroma server.</p>
+      <section id="hardware-td1s">
       <label for="hardware-device">TD1S scanner</label>
       <select id="hardware-device" class="scanner-device" aria-describedby="hardware-status" disabled></select>
       <p id="hardware-status" class="form-help" role="status"></p>
@@ -426,6 +451,7 @@
         <p>A repeatable reading does not prove accuracy. Chroma's reference check reports differences without correcting readings. Software device calibration and printed-color calibration are separate steps.</p>
       </details>
       <div class="dialog-actions"><button type="button" id="hardware-refresh" class="button secondary">Refresh devices</button></div>
+      </section>
       <section id="nix-hardware" aria-labelledby="nix-heading" hidden>
         <h3 id="nix-heading">Nix Mini 3 USB</h3>
         <p class="form-help">Test the connection and color reading. Place the Nix flat on a gray card or sample with the opening fully covered, and disconnect the phone app. A test does not calibrate the device, change filament colors, or save a reading automatically.</p>
@@ -458,6 +484,10 @@
           <select id="nix-history"><option value="">No saved reading selected</option></select>
         </details>
       </section>
+      <div class="hardware-selection-actions">
+        <button type="button" id="hardware-measurement-save" class="button primary" disabled>Save hardware selection</button>
+        <p id="hardware-measurement-status" class="form-help" role="status"></p>
+      </div>
     </div>
   </dialog>
   <dialog id="device-calibration-dialog" aria-labelledby="device-calibration-heading">
@@ -486,7 +516,7 @@
     </div>
   </dialog>
   <dialog id="scanner-dialog" aria-labelledby="scanner-heading">
-    <div class="dialog-head"><h2 id="scanner-heading">Measure filament</h2><button type="button" id="scanner-close" class="button secondary" aria-label="Close measurement">×</button></div>
+    <div class="dialog-head"><h2 id="scanner-heading">Measure filament · TD1S</h2><button type="button" id="scanner-close" class="button secondary" aria-label="Close measurement">×</button></div>
     <div class="dialog-body">
       <p id="scanner-context" class="scanner-context"></p>
       <form id="scanner-form">
