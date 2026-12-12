@@ -21,6 +21,7 @@ async function main() {
         { name: "Fixture white", manufacturer: "Fixture brand", material: "PLA", hex: "#F0F0F0", origin: "manual" },
       ],
     } }));
+    await page.route("**/api/hardware/settings", route => route.fulfill({ json: { source: "td1s", enabled: true, device_id: "simulated-td1s" } }));
     await page.goto(url);
     await page.locator("#recipes tr").first().waitFor();
 

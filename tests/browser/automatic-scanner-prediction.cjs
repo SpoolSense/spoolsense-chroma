@@ -34,6 +34,7 @@ async function main() {
       measurement: { ...capture.result, id: capture.id }, palette_values: readings[0].palette_values,
     } }));
 
+    await page.route("**/api/hardware/settings", route => route.fulfill({ json: { source: "td1s", enabled: true, device_id: "fixture" } }));
     await page.goto(process.env.CHROMA_BROWSER_URL || "http://127.0.0.1:8791");
     const rows = page.locator("#recipes tr");
     await rows.first().waitFor();

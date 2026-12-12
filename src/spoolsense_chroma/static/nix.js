@@ -100,7 +100,11 @@ byId("detect").addEventListener("click", async () => {
   } catch (error) {
     if (version === generation && dialog.open) byId("status").textContent = error.message;
   } finally {
-    if (version === generation) { discovery = undefined; controls(); }
+    if (version === generation) {
+      discovery = undefined;
+      controls();
+      document.dispatchEvent(new Event("nix-devices-updated"));
+    }
   }
 });
 byId("capture").addEventListener("click", async () => {

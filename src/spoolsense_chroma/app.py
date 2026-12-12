@@ -100,6 +100,7 @@ def create_app(
     sync_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="catalogue")
     sync_lock = Lock()
     sync_futures = {}
+    from .hardware_settings import hardware_settings_router
     from .inventory_api import InventoryAccess
     from .nix_api import nix_router
     from .printer_api import PrinterAccess
@@ -138,6 +139,7 @@ def create_app(
         return JSONResponse(content={"detail": detail}, status_code=422)
 
     app.include_router(inventory.router())
+    app.include_router(hardware_settings_router(db_path, public=public))
     app.include_router(printers.router())
     app.include_router(rfid.router())
     app.include_router(saved_measurements_router(db_path, public=public))
