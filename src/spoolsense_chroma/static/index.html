@@ -436,8 +436,7 @@
     <div class="dialog-body">
       <label for="hardware-measurement-source">Measurement device</label>
       <select id="hardware-measurement-source" disabled><option value="td1s">TD1S · loose filament color and TD</option><option value="nix">Nix Mini 3 · printed-sample color</option></select>
-      <label class="checkbox"><input type="checkbox" id="hardware-measurement-enabled" disabled> Enable this device for filament measurements</label>
-      <p class="form-help">Select a connected device below, then save. Measure filament uses this selection. The setting is saved on this Chroma server.</p>
+      <p class="form-help">Select a connected device below, then save to enable it. Measure filament uses this selection. The setting is saved on this Chroma server.</p>
       <section id="hardware-td1s">
       <label for="hardware-device">TD1S scanner</label>
       <select id="hardware-device" class="scanner-device" aria-describedby="hardware-status" disabled></select>
@@ -486,6 +485,7 @@
       </section>
       <div class="hardware-selection-actions">
         <button type="button" id="hardware-measurement-save" class="button primary" disabled>Save hardware selection</button>
+        <button type="button" id="hardware-measurement-disable" class="button secondary" hidden>Disable measurements</button>
         <p id="hardware-measurement-status" class="form-help" role="status"></p>
       </div>
     </div>

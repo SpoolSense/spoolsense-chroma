@@ -23,8 +23,9 @@ function renderSelection() {
   byId("nix-hardware").hidden = source !== "nix" || !supported.nix;
   const busy = loading || savePending;
   byId("hardware-measurement-source").disabled = busy;
-  byId("hardware-measurement-enabled").disabled = busy;
   byId("hardware-measurement-save").disabled = busy;
+  byId("hardware-measurement-disable").disabled = busy;
+  byId("hardware-measurement-disable").hidden = !ready || !selection.enabled;
   const active = measurementSelection();
   byId("measure-filament").hidden = !active;
   byId("measurement-device-hint").hidden = Boolean(active) || !Object.values(supported).some(Boolean);
@@ -48,10 +49,9 @@ async function loadMeasurementSelection() {
     selection = await request("/api/hardware/settings");
     ready = true;
     byId("hardware-measurement-source").value = selection.source;
-    byId("hardware-measurement-enabled").checked = selection.enabled;
     byId("hardware-measurement-status").textContent = selection.enabled
       ? `${selection.source === "nix" ? "Nix Mini 3" : "TD1S"} enabled for filament measurements.`
-      : "Filament measurements are disabled. Select and enable a device to begin.";
+      : "Filament measurements are disabled. Select a device and save to enable it.";
     restoreDevice();
     document.dispatchEvent(new Event("measurement-selection-changed"));
   } catch (error) {
@@ -72,19 +72,15 @@ function configureMeasurementDevices({ td1s, nix }) {
 byId("hardware-measurement-source").addEventListener("change", () => {
   renderSelection();
   restoreDevice();
-  byId("hardware-measurement-status").textContent = "Select a connected device below and save this selection.";
-});
-byId("hardware-measurement-enabled").addEventListener("change", () => {
-  byId("hardware-measurement-status").textContent = "Save to apply this change.";
+  byId("hardware-measurement-status").textContent = "Select a connected device, then save to enable it for measurements.";
 });
 document.addEventListener("scanner-devices-updated", restoreDevice);
 document.addEventListener("nix-devices-updated", restoreDevice);
-byId("hardware-measurement-save").addEventListener("click", async () => {
+async function saveMeasurementSelection(enabled) {
   if (loading || savePending) return;
-  const source = byId("hardware-measurement-source").value;
-  const enabled = byId("hardware-measurement-enabled").checked;
+  const source = enabled ? byId("hardware-measurement-source").value : selection.source;
   const devices = byId(source === "nix" ? "nix-devices" : "hardware-device");
-  const deviceId = devices.value;
+  const deviceId = enabled ? devices.value : selection.device_id;
   if (enabled && !deviceId) {
     byId("hardware-measurement-status").textContent = "Detect and select a connected device first.";
     return;
@@ -107,7 +103,9 @@ byId("hardware-measurement-save").addEventListener("click", async () => {
     savePending = false;
     renderSelection();
   }
-});
+}
+byId("hardware-measurement-save").addEventListener("click", () => saveMeasurementSelection(true));
+byId("hardware-measurement-disable").addEventListener("click", () => saveMeasurementSelection(false));
 
 const dialog = byId("nix-filament-dialog");
 const field = id => byId(`nix-filament-${id}`);

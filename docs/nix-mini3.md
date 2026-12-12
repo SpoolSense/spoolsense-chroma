@@ -163,8 +163,9 @@ calibration recipe is a separate step.
 ## Measure a filament's printed color
 
 In **Hardware**, select **Nix Mini 3**, detect and select the connected device,
-check **Enable this device for filament measurements**, then choose
-**Save hardware selection**. This setting is stored on the Chroma server.
+choose **Save hardware selection**. Saving enables the device for filament
+measurements. **Disable measurements** turns this off without forgetting the
+selected device. This setting is stored on the Chroma server.
 
 Edit a filament slot and choose **Measure filament**. The measurement screen now
 uses the selected Nix. Place it against a printed sample made entirely from

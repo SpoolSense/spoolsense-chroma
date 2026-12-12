@@ -255,7 +255,7 @@ USB devices on the Mac. Docker and Homebrew are not required.
 
 The optional `nix` extra adds **Hardware → Nix Mini 3 USB** for detecting a device,
 scanning a printed surface, reviewing D50/2 or D65/2 color, and saving or downloading
-an approved reading. Enable the selected Nix in Hardware to use it from
+an approved reading. Save the selected Nix in Hardware to enable it for
 **Measure filament**. An approved single-filament sample fills the editor with
 measured color while preserving TD; **Use filament** applies it to the palette.
 Saved printed measurements stay separate from TD1S raw-filament readings.
