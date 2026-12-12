@@ -8,6 +8,7 @@
   <link rel="icon" type="image/png" href="/static/chroma-icon.png">
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/hardware-measurement.js" defer></script>
+  <script src="/static/color-wheel.js" defer></script>
   <script src="/static/app.js" defer></script>
   <script src="/static/integrations.js" defer></script>
   <script src="/static/reader.js" defer></script>
@@ -75,7 +76,7 @@
             <button type="button" id="download-color-samples" class="button secondary" aria-describedby="color-samples-help" disabled>↓ <span>Download color samples</span></button>
             <span id="conversion-target"></span>
           </div>
-          <p class="table-note" id="color-samples-help">Print a sample of every recipe before printing the model, or use Download sample on an individual row. Samples use the displayed mixes. Compare their sides, then use Advanced → Edit recipe to adjust a mix and test again.</p>
+          <p class="table-note" id="color-samples-help">Print a sample of every recipe before printing the model, or use Download sample on an individual row. Download coupon on a row creates a 40 × 24 × 4 mm Nix fixture coupon; keep it upright and retain its brim. Both use the displayed mixes. Compare their sides, then use Advanced → Edit recipe to adjust a mix and test again.</p>
           <p class="table-note" id="conversion-note" role="status">Checking slicer availability…</p>
           <p class="table-note" id="conversion-warning" hidden>Slicer color previews may differ from the printed result. <span id="conversion-warning-bambu" hidden>In Bambu Studio, check the filament mapping in the Send print job dialog.</span></p>
           <button type="button" id="advanced-toggle" class="button secondary" aria-expanded="false" aria-controls="advanced-settings">Advanced</button>
@@ -177,15 +178,19 @@
   <dialog id="recipe-dialog" aria-labelledby="recipe-heading" aria-describedby="recipe-target">
     <div class="dialog-head"><h2 id="recipe-heading">Edit recipe</h2><button type="button" id="recipe-close" class="button secondary" aria-label="Close recipe editor">×</button></div>
     <form id="recipe-form" class="dialog-body" novalidate>
-      <p id="recipe-target" class="swatch-cell"></p>
-      <p class="form-help">Choose one to three distinct slots. Each share must be a whole percentage of at least 10%. Shares must add to 100%.</p>
+      <div class="recipe-preview-grid">
+        <div><h3>Target</h3><p id="recipe-target" class="swatch-cell"></p></div>
+        <div><h3>Predicted mix</h3><p id="recipe-preview" class="swatch-cell"></p></div>
+      </div>
+      <p id="recipe-preview-status" class="form-help" role="status"></p>
+      <p class="form-help">Use one to three distinct slots totaling 100%. Set a share to 0% to leave that filament out; used shares must be whole percentages of at least 10%.</p>
       <div class="recipe-editor-mix">
         <label>Filament 1 <select id="recipe-slot-1" autofocus></select></label>
-        <label>Share 1 (%) <input id="recipe-share-1" type="number" min="10" max="100" step="1"></label>
+        <label>Share 1 (%) <input id="recipe-share-1" aria-describedby="recipe-share-total recipe-error" type="number" min="0" max="100" step="10"></label>
         <label>Filament 2 <select id="recipe-slot-2"></select></label>
-        <label>Share 2 (%) <input id="recipe-share-2" type="number" min="10" max="100" step="1"></label>
+        <label>Share 2 (%) <input id="recipe-share-2" aria-describedby="recipe-share-total recipe-error" type="number" min="0" max="100" step="10"></label>
         <label>Filament 3 <select id="recipe-slot-3"></select></label>
-        <label>Share 3 (%) <input id="recipe-share-3" type="number" min="10" max="100" step="1"></label>
+        <label>Share 3 (%) <input id="recipe-share-3" aria-describedby="recipe-share-total recipe-error" type="number" min="0" max="100" step="10"></label>
       </div>
       <p id="recipe-share-total" class="form-help" role="status"></p>
       <p id="recipe-error" class="form-error" role="alert"></p>
@@ -286,9 +291,25 @@
           <label>Name <input id="filament-name" required maxlength="120"></label>
           <label>Brand <input id="filament-brand" maxlength="120"></label>
           <label>Material <input id="filament-material" required maxlength="60"></label>
-          <label>Hex color <input id="filament-hex" required pattern="#[0-9A-Fa-f]{6}" placeholder="#0599AD" maxlength="7" aria-describedby="hex-help"></label>
+          <div class="filament-color-controls" role="group" aria-label="Choose filament color">
+            <div class="color-wheel-row">
+              <div id="filament-color-wheel" class="color-wheel" role="slider" tabindex="0" aria-label="Color wheel" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0" aria-describedby="color-wheel-help">
+                <span id="color-wheel-marker" class="color-wheel-marker" aria-hidden="true"></span>
+              </div>
+              <label class="color-brightness">Brightness
+                <input id="filament-brightness" type="range" min="0" max="100" value="100" step="1" aria-label="Color brightness">
+                <output id="filament-brightness-value" for="filament-brightness">100%</output>
+              </label>
+            </div>
+            <div class="color-wheel-details">
+              <span id="filament-color-preview" class="color-preview" role="img" aria-label="Selected color"></span>
+              <label>Hex color <input id="filament-hex" required pattern="#[0-9A-Fa-f]{6}" placeholder="#0599AD" maxlength="7" aria-describedby="hex-help"></label>
+              <button type="button" id="filament-eyedropper" class="button secondary" hidden>Pick screen color</button>
+            </div>
+            <p id="color-wheel-help" class="form-help">Drag on the wheel to choose a color. Left/right arrow keys change hue; up/down change saturation.</p>
+          </div>
         </div>
-        <p id="hex-help" class="form-help">Changing the hex color clears the CIELAB fields. Enter all three values after setting the hex color to use measured CIELAB.</p>
+        <p id="hex-help" class="form-help">Choose a color or enter its hex code. Screen colors are estimates. Changing the color clears the CIELAB fields. Enter all three values after setting the hex color to use measured CIELAB.</p>
         <fieldset><legend>CIELAB (optional)</legend>
           <div class="form-grid lab-grid">
             <label>L* <input id="lab-l" type="number" min="0" max="100" step="any"></label>
