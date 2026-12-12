@@ -53,6 +53,19 @@ No part needs supports.
 > flat top shows only the last few layers. A coupon printed flat gives the
 > wrong colour.
 
+> [!WARNING]
+> **The coupon can come off the plate.**
+>
+> The coupon stands 24 mm tall on a 4 mm edge. A tall, thin part like this
+> comes loose easily, in one colour or in a colour mix. At high speed the
+> nozzle can knock it off the plate.
+>
+> To prevent this:
+> - Print it slower (for example, a slower speed mode in your slicer).
+> - Use glue stick, or the adhesive that is right for your filament and
+>   plate.
+> - Keep the 5 mm brim.
+
 ### Change the coupon ID in Bambu Studio
 
 1. Open `print/coupon_bambu.3mf`.
