@@ -10,6 +10,7 @@ Choose a setup:
 | --- | --- |
 | Raspberry Pi alongside Klipper or a similar printer stack | [Native service](#raspberry-pi-with-klipper), with a separate Python environment and resource limits |
 | Mac with USB scanners | [Native Mac installer](macos.md), with a desktop launcher |
+| Windows with USB scanners | [Native Windows installer](windows.md), with a desktop shortcut; hardware validation pending |
 | Linux computer or home server | [Docker Compose](#docker-on-a-local-computer-or-server), with persistent storage |
 | Mac or Windows without USB scanners | Docker Compose for the browser workbench; USB forwarding is not included |
 
@@ -187,8 +188,8 @@ Docker Compose merges this file with `compose.yaml` automatically. Rebuild with
 
 Docker Desktop runs Linux inside a VM; the Linux device mapping alone does not
 provide macOS or Windows USB access. For a TD1S on those systems, use a
-[native installation](../README.md#install-and-run) with the scanner extra,
-or connect it to a Linux Chroma host.
+[Mac installer](macos.md) or [Windows installer](windows.md),
+or connect it to a Linux Chroma host. Windows hardware validation is pending.
 
 ## Your first conversion
 
