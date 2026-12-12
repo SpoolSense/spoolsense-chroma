@@ -206,3 +206,39 @@ def test_malformed_saved_reading_returns_generic_error(tmp_path):
 
     assert response.status_code == 503
     assert response.json() == {"detail": "Saved measurements are unavailable"}
+
+
+def test_remove_local_filament_history_keeps_other_types_and_inventory(tmp_path):
+    db = tmp_path / "colors.sqlite3"
+    printed = {"sample_type": "printed_sample", "source": "nix-mini3-usb-experimental",
+               "td_mm": None, "stability": "unknown"}
+    seed(db, reading(1), reading(2), reading(3, **printed),
+         reading(4, "Other"), reading(5, scope_id="spoolman:server:spool:1"))
+    with local_client(db) as client:
+        assert client.delete(f"/api/saved-measurements/{UUID(int=1)}").status_code == 409
+        response = client.delete(f"/api/saved-measurements/{UUID(int=2)}")
+        assert response.status_code == 200
+        assert response.json() == {"deleted": 2}
+        entries = client.get("/api/saved-measurements").json()["entries"]
+        assert {entry["id"] for entry in entries} == {str(UUID(int=3)), str(UUID(int=4))}
+        assert client.delete(f"/api/saved-measurements/{UUID(int=5)}").status_code == 404
+    with ColorStore(db) as store:
+        assert store.connection.execute("SELECT COUNT(*) FROM measurements").fetchone()[0] == 3
+
+
+def test_remove_local_filament_denies_public_and_cross_origin(tmp_path):
+    db = tmp_path / "colors.sqlite3"
+    seed(db, reading(1))
+    path = f"/api/saved-measurements/{UUID(int=1)}"
+    with TestClient(create_app(db, public=True), base_url="http://localhost") as client:
+        assert client.delete(path).status_code == 403
+    with local_client(db) as client:
+        assert client.delete(path, headers={"origin": "https://other.example"}).status_code == 403
+        assert len(client.get("/api/saved-measurements").json()["entries"]) == 1
+
+
+def test_remove_unknown_local_filament_does_not_create_storage(tmp_path):
+    db = tmp_path / "missing.sqlite3"
+    with local_client(db) as client:
+        assert client.delete(f"/api/saved-measurements/{UUID(int=1)}").status_code == 404
+    assert not db.exists()

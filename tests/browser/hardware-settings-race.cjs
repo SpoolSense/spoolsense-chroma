@@ -40,6 +40,7 @@ const second = "222222222222222222222222";
     await page.goto(url);
     await page.waitForFunction(() => window.ChromaMeasurements?.measurementSelection()?.source === "nix");
     const load = delayNextSettings();
+    if (!await page.locator("#settings-dialog").isVisible()) await page.locator("#settings-open").click();
     await page.locator("#hardware-settings").click();
     await load.started;
     await page.locator("#nix-detect").click();
@@ -54,7 +55,9 @@ const second = "222222222222222222222222";
 
     // A later dialog opening must load its new saved device, not the old draft.
     await page.locator("#hardware-close").click();
+    await page.locator("#settings-close").click();
     await page.request.post(`${url}/api/hardware/settings`, { data: savedA });
+    if (!await page.locator("#settings-dialog").isVisible()) await page.locator("#settings-open").click();
     await page.locator("#hardware-settings").click();
     await page.waitForFunction(() => !document.querySelector("#hardware-measurement-save").disabled);
     await page.locator("#nix-detect").click();
@@ -63,13 +66,17 @@ const second = "222222222222222222222222";
 
     // Closing and reopening during a pending load must also discard the old draft.
     await page.locator("#hardware-close").click();
+    await page.locator("#settings-close").click();
     const abandoned = delayNextSettings();
+    if (!await page.locator("#settings-dialog").isVisible()) await page.locator("#settings-open").click();
     await page.locator("#hardware-settings").click();
     await abandoned.started;
     await page.locator("#nix-detect").click();
     await page.waitForFunction(() => document.querySelector("#nix-devices").options.length === 2);
     await page.locator("#nix-devices").selectOption(second);
     await page.locator("#hardware-close").click();
+    await page.locator("#settings-close").click();
+    if (!await page.locator("#settings-dialog").isVisible()) await page.locator("#settings-open").click();
     await page.locator("#hardware-settings").click();
     await page.locator("#nix-detect").click();
     await page.waitForFunction(() => document.querySelector("#nix-devices").options.length === 2);

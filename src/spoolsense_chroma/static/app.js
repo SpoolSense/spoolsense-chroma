@@ -116,19 +116,34 @@ function paletteUsesMixedMaterials() {
   return new Set(palette.map(({ material }) => material.trim().toLowerCase())).size > 1;
 }
 
+function filamentTitle(filament) {
+  const name = filament.name?.trim() || "Unnamed filament";
+  const brand = filament.manufacturer?.trim();
+  const type = filament.type?.trim() || filament.material?.trim();
+  return [brand, type].filter(value => value && !name.toLocaleLowerCase().includes(value.toLocaleLowerCase()))
+    .concat(name).join(" ");
+}
+
+function renderSelectedFilament() {
+  const filament = { name: byId("filament-name").value, manufacturer: byId("filament-brand").value, material: byId("filament-material").value, type: editorColor.type };
+  const summary = byId("selected-filament");
+  summary.replaceChildren(element("strong", "", filamentTitle(filament)),
+    element("span", "slot-detail", [byId("filament-material").value, colorSource(editorColor)].filter(Boolean).join(" · ")));
+}
+
 function renderPalette() {
   const list = byId("palette-slots");
   list.replaceChildren();
   for (const filament of palette) {
     const button = element("button", "slot");
     button.type = "button";
-    button.setAttribute("aria-label", `Edit slot ${filament.slot}, ${filament.name}`);
+    button.setAttribute("aria-label", `Edit slot ${filament.slot}, ${filamentTitle(filament)}`);
     const text = element("span");
     const details = [filament.manufacturer, filament.material, filament.lab && filament.lab_provenance !== "derived" ? "Measured CIELAB" : "Hex estimate", colorSource(filament), tdDetails(filament)];
     const description = element("span", "slot-detail", details.filter(Boolean).join(" · "));
     description.id = `slot-${filament.slot}-details`;
     button.setAttribute("aria-describedby", description.id);
-    text.append(element("span", "slot-name", filament.name), description);
+    text.append(element("span", "slot-name", filamentTitle(filament)), description);
     button.append(element("span", "slot-number", String(filament.slot).padStart(2, "0")), swatch(filament.hex), text, element("span", "chevron", "›"));
     button.addEventListener("click", () => openEditor(filament.slot));
     list.append(button);
@@ -1105,7 +1120,19 @@ const applyButton = byId("apply-filament");
 const cataloguePreference = "chroma.catalogue-source";
 let catalogues = {};
 let editorRevision = 0;
+let editorLibraryOnly = false;
 const savedMeasurementsDialog = byId("saved-measurements-dialog");
+const settingsDialog = byId("settings-dialog");
+byId("settings-open").addEventListener("click", () => {
+  settingsDialog.showModal();
+  refreshCatalogueStatus();
+});
+byId("settings-close").addEventListener("click", () => settingsDialog.close());
+settingsDialog.addEventListener("close", () => { ++catalogueStatusRequest; clearTimeout(cataloguePoll); });
+for (const id of ["filament-name", "filament-brand", "filament-material"]) {
+  byId(id).addEventListener("input", renderSelectedFilament);
+}
+let savedMeasurementsManage = false;
 let savedMeasurementsRequest = 0;
 let savedMeasurementsTimer;
 let savedMeasurementsOffset = 0;
@@ -1119,8 +1146,9 @@ function scannerInputFor({ hex, td_mm }) {
 
 async function searchSavedMeasurements(offset = 0) {
   const generation = ++savedMeasurementsRequest;
-  const current = () => generation === savedMeasurementsRequest && savedMeasurementsDialog.open
-    && editor.open && savedMeasurementsEditorRevision === editorRevision;
+  const active = () => savedMeasurementsDialog.open
+    && (savedMeasurementsManage || (editor.open && savedMeasurementsEditorRevision === editorRevision));
+  const current = () => generation === savedMeasurementsRequest && active();
   const results = byId("saved-measurements-results");
   const status = byId("saved-measurements-status");
   const more = byId("saved-measurements-more");
@@ -1147,9 +1175,21 @@ async function searchSavedMeasurements(offset = 0) {
         `${entry.sample_type === "printed_sample" ? "Printed sample" : "Raw filament"} · ${entry.palette_values.hex}${td === null ? "" : ` · TD ${td} mm`} · ${date}`));
       button.append(swatch(entry.palette_values.hex), label);
       button.addEventListener("click", () => {
-        if (!savedMeasurementsDialog.open || !editor.open || savedMeasurementsEditorRevision !== editorRevision) return;
+        if (!active()) return;
+        if (savedMeasurementsManage) {
+          if (maxFilaments !== undefined && palette.length >= maxFilaments) {
+            status.textContent = "The palette is full. Open a slot and choose a local filament to replace it.";
+            return;
+          }
+          savedMeasurementsDialog.close();
+          openEditor(palette.length + 1);
+        }
         if (entry.sample_type === "printed_sample") {
-          applyNixColor(entry.palette_values, editorColor.scannerSpoolLabel || entry.label);
+          editorColor = { manufacturer: "", material: "" };
+          byId("filament-brand").value = "";
+          byId("filament-material").value = "";
+          tdInput.value = "";
+          applyNixColor(entry.palette_values, entry.label);
           savedMeasurementsDialog.close();
           return;
         }
@@ -1161,7 +1201,22 @@ async function searchSavedMeasurements(offset = 0) {
         savedMeasurementsDialog.close();
         byId("filament-material").focus();
       });
-      results.append(button);
+      const row = element("div", "local-filament-row");
+      const remove = element("button", "button text-button destructive", "Remove");
+      remove.type = "button";
+      remove.setAttribute("aria-label", `Remove saved ${entry.label}, ${entry.sample_type === "printed_sample" ? "printed sample" : "raw filament"}`);
+      remove.addEventListener("click", async () => {
+        if (!confirm(`Remove all saved ${entry.sample_type === "printed_sample" ? "printed-sample" : "raw-filament"} readings for “${entry.label}”? Filaments already loaded in the palette will stay unchanged.`)) return;
+        remove.disabled = true;
+        try {
+          await request(`/api/saved-measurements/${encodeURIComponent(entry.id)}`, { method: "DELETE" });
+          if (active()) searchSavedMeasurements();
+        } catch (error) {
+          if (active()) { status.textContent = error.message; remove.disabled = false; }
+        }
+      });
+      row.append(button, remove);
+      results.append(row);
     }
     more.hidden = data.entries.length === 0 || savedMeasurementsOffset >= data.total;
     if (offset) results.children[offset]?.focus();
@@ -1172,11 +1227,25 @@ async function searchSavedMeasurements(offset = 0) {
   }
 }
 
-byId("choose-saved-measurement").addEventListener("click", () => {
+function openLocalFilaments(manage) {
+  savedMeasurementsManage = manage;
   savedMeasurementsEditorRevision = editorRevision;
+  byId("saved-measurements-help").textContent = manage
+    ? "Saved TD1S filament readings and Nix printed-sample measurements. Select one to add it to the palette."
+    : "Select a saved filament to replace this slot, then choose Use filament.";
+  byId("local-filaments-add").hidden = !manage;
   byId("saved-measurements-search").value = "";
   savedMeasurementsDialog.showModal();
   searchSavedMeasurements();
+}
+byId("choose-saved-measurement").addEventListener("click", () => openLocalFilaments(false));
+byId("local-filaments-open").addEventListener("click", () => openLocalFilaments(true));
+byId("local-filaments-add").addEventListener("click", () => {
+  savedMeasurementsDialog.close();
+  openEditor(null, true);
+  fillEditor({ name: "", manufacturer: "", material: "PLA", hex: "#FFFFFF" });
+  byId("catalogue-picker").open = false;
+  updateEditorColorSource("Name the physical filament, then choose Measure filament. Saving the measurement adds it to Local filaments.");
 });
 byId("saved-measurements-search").addEventListener("input", () => {
   ++savedMeasurementsRequest;
@@ -1217,6 +1286,7 @@ function fillEditor(filament) {
   inventoryDetail.replaceChildren();
   if (filament.inventory) inventoryDetail.append(inventoryDetails(filament.inventory));
   updateEditorColorSource();
+  renderSelectedFilament();
 }
 
 function applyNixColor(values, label) {
@@ -1227,13 +1297,13 @@ function applyNixColor(values, label) {
     inventory.palette_values = { ...values, td_mm: td };
     inventory.color_source = "Nix printed sample, saved locally";
   }
-  fillEditor({ ...editorColor, ...values, name: byId("filament-name").value,
+  fillEditor({ ...editorColor, ...values, name: label.slice(0, 120),
     manufacturer: byId("filament-brand").value, material: byId("filament-material").value,
     td_mm: td, tdSource: editorColor.tdSource, inventory,
     source: "Nix printed-sample measurement", synthetic: false, scannerInput: undefined,
     scannerSpoolLabel: label });
   byId("save-catalogue").checked = false;
-  updateEditorColorSource("Printed color saved locally. Use filament to update the palette. ");
+  updateEditorColorSource(editorLibraryOnly ? "Saved to Local filaments. You can close this window. " : "Printed color saved locally. Use filament to update the palette. ");
 }
 
 function updateEditorColorSource(message = "") {
@@ -1254,7 +1324,8 @@ function updateEditorColorSource(message = "") {
   status.textContent = `${colorSource(editorColor)}. ${message}${prediction}`;
 }
 
-function openEditor(slot) {
+function openEditor(slot, libraryOnly = false) {
+  editorLibraryOnly = libraryOnly;
   if (byId("nix-filament-dialog").open) byId("nix-filament-dialog").close();
   if (savedMeasurementsDialog.open) savedMeasurementsDialog.close();
   if (scannerDialog.open) closeScanner();
@@ -1265,17 +1336,17 @@ function openEditor(slot) {
   const filament = palette.find((entry) => entry.slot === slot);
   const extraCount = palette.filter(({ optional }) => optional === "extra").length;
   fillEditor(filament ?? extraFilamentSuggestions[extraCount] ?? {});
-  byId("edit-heading").textContent = `${filament ? "Edit" : "Add"} filament · Slot ${slot}`;
+  byId("edit-heading").textContent = libraryOnly ? "Add local filament" : `${filament ? "Edit" : "Add"} filament · Slot ${slot}`;
+  applyButton.hidden = libraryOnly;
   byId("remove-slot").hidden = !filament?.optional;
   byId("remove-slot").disabled = false;
   applyButton.disabled = false;
   byId("close-dialog").disabled = false;
   for (const input of [searchInput, brandInput, typeInput]) input.value = "";
-  catalogueSync.hidden = true;
-  if (catalogueDatabase.value) catalogueSource.textContent = "Checking catalogue download status…";
   editor.showModal();
+  byId("catalogue-picker").open = !filament;
+  byId("filament-name").focus();
   searchCatalogue();
-  refreshCatalogueStatus();
 }
 
 async function searchCatalogue(offset = 0) {
@@ -1330,7 +1401,7 @@ async function searchCatalogue(offset = 0) {
 async function refreshCatalogueStatus(sync = false, refreshResults = false) {
   clearTimeout(cataloguePoll);
   const generation = ++catalogueStatusRequest;
-  const current = () => generation === catalogueStatusRequest && editor.open;
+  const current = () => generation === catalogueStatusRequest && settingsDialog.open;
   const source = catalogueDatabase.value;
   if (!source) return;
   const query = new URLSearchParams({ source });
@@ -1366,7 +1437,7 @@ async function refreshCatalogueStatus(sync = false, refreshResults = false) {
     catalogueSource.textContent = details.join(" ");
     if (syncing) {
       cataloguePoll = setTimeout(() => refreshCatalogueStatus(false, true), 1000);
-    } else if (refreshResults) {
+    } else if (refreshResults && editor.open) {
       clearTimeout(catalogueTimer);
       searchCatalogue();
     }
@@ -1400,6 +1471,7 @@ tdInput.addEventListener("input", () => {
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (editorLibraryOnly) return;
   const values = labInputs.map(({ value }) => value);
   const hasLab = values.some(Boolean);
   const errorNode = byId("form-error");
@@ -1437,7 +1509,7 @@ form.addEventListener("submit", async (event) => {
     }
   }
   const previous = palette.find((entry) => entry.slot === slot);
-  const updated = { ...filament, slot, synthetic, source, tdSource, scannerSpoolLabel, inventory, printer_slot: printerSlot, scannerInput, optional: previous ? previous.optional : "extra" };
+  const updated = { ...filament, type: editorColor.type, slot, synthetic, source, tdSource, scannerSpoolLabel, inventory, printer_slot: printerSlot, scannerInput, optional: previous ? previous.optional : "extra" };
   updatePalette(previous ? palette.map((entry) => entry.slot === slot ? updated : entry) : [...palette, updated]);
   editor.close();
   byId("palette-slots").children[slot - 1]?.focus();
@@ -1479,7 +1551,7 @@ catalogueDatabase.addEventListener("change", () => {
   catalogueSync.hidden = true;
   catalogueSource.textContent = "Checking catalogue download status…";
   updateCatalogueCredit();
-  searchCatalogue();
+  if (editor.open) searchCatalogue();
   refreshCatalogueStatus();
 });
 
@@ -2203,7 +2275,7 @@ byId("measure-filament").addEventListener("click", () => {
     const revision = editorRevision;
     const slot = editSlot;
     openNixMeasurement({ deviceId: device.device_id,
-      context: `Slot ${slot} · ${byId("filament-name").value || "Unnamed filament"}`,
+      context: `${editorLibraryOnly ? "Local filament" : `Slot ${slot}`} · ${byId("filament-name").value || "Unnamed filament"}`,
       label: editorColor.scannerSpoolLabel || byId("filament-name").value || "",
       currentHex: hexInput.value,
       isCurrent: () => editor.open && editorRevision === revision && editSlot === slot,
@@ -2226,7 +2298,7 @@ byId("measure-filament").addEventListener("click", () => {
   scannerSession = { slot: editSlot, revision: editorRevision, deviceId: device.device_id, filament, inventory, pollGeneration: 0 };
   scannerApplyValues.value = "color-and-td";
   scannerSpool.value = editorColor.scannerSpoolLabel ?? "";
-  byId("scanner-context").textContent = inventory ? `Slot ${editSlot}` : [`Slot ${editSlot}`, filament.name || "Unnamed filament", filament.manufacturer, filament.material].filter(Boolean).join(" · ");
+  byId("scanner-context").textContent = inventory ? `Slot ${editSlot}` : [editorLibraryOnly ? "Local filament" : `Slot ${editSlot}`, filament.name || "Unnamed filament", filament.manufacturer, filament.material].filter(Boolean).join(" · ");
   byId("scanner-current-color").replaceChildren(...scannerColor(hexInput.value));
   renderScanner(scannerSession);
   scannerDialog.showModal();
@@ -2325,9 +2397,9 @@ scannerSave.addEventListener("click", async () => {
     const scannerInput = !tdOnly && !capture.snapshot.simulated && measurement.source === "biqu-td1s"
       && !measurement.raw_data?.simulated && !Object.hasOwn(measurement.raw_data || {}, "device_calibration")
       ? scannerInputFor(values) : undefined;
-    fillEditor({ ...color, name, manufacturer, material, td_mm: values.td_mm, tdSource: source, scannerSpoolLabel: inventory ? undefined : session.spoolLabel, inventory, scannerInput });
+    fillEditor({ ...color, name: inventory ? name : session.spoolLabel.slice(0, 120), manufacturer, material, td_mm: values.td_mm, tdSource: source, scannerSpoolLabel: inventory ? undefined : session.spoolLabel, inventory, scannerInput });
     byId("save-catalogue").checked = false;
-    updateEditorColorSource(`Measurement saved in Chroma's local ledger. Use filament to update the palette.${inventory && !capture.snapshot.simulated ? " Open Integrations to review and save it to Spoolman." : ""} `);
+    updateEditorColorSource(`Measurement saved in Chroma's local ledger. ${editorLibraryOnly ? "You can close this window." : "Use filament to update the palette."}${inventory && !capture.snapshot.simulated ? " Open Integrations to review and save it to Spoolman." : ""} `);
     closeScanner();
     applyButton.focus();
   } catch (error) {
@@ -2825,12 +2897,11 @@ request("/api/config").then(({ persistent_catalogue: canSave, saved_measurements
   catalogueDatabase.disabled = false;
   updatePaletteAdvisorAvailability();
   updateCatalogueCredit();
-  if (editor.open) {
-    searchCatalogue();
-    refreshCatalogueStatus();
-  }
+  if (editor.open) searchCatalogue();
+  if (settingsDialog.open) refreshCatalogueStatus();
   byId("save-catalogue-option").hidden = !canSave;
   byId("choose-saved-measurement").hidden = !canLoadSaved;
+  byId("local-filaments-open").hidden = !canLoadSaved;
   byId("hardware-settings").hidden = !canScan && !canDetectNix;
   configureMeasurementDevices({ td1s: canScan, nix: canDetectNix });
   byId("inventory-settings").hidden = !canImportInventory;
