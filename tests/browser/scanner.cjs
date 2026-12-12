@@ -129,7 +129,7 @@ async function simulatedWorkflow(page) {
   await openSlot(page, 1);
   await page.getByRole("button", { name: "Measure filament" }).click();
   assert.equal(await page.getByLabel("Local spool label").inputValue(), "browser test spool");
-  await waitForText(page, "#scanner-status", "No TD1S found");
+  await waitForText(page, "#scanner-status", "Selected TD1S is unavailable");
   assert.equal(await page.getByRole("button", { name: "Start capture" }).isDisabled(), true);
   assert.equal(starts.length, 1);
 }

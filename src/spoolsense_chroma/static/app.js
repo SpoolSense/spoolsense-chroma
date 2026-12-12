@@ -1080,8 +1080,8 @@ async function searchSavedMeasurements(offset = 0) {
     const data = await request(`/api/saved-measurements?${query}`, { cache: "no-store" });
     if (!current()) return;
     savedMeasurementsOffset = offset + data.entries.length;
-    status.textContent = data.total ? `Showing ${savedMeasurementsOffset} of ${data.total} saved spools.`
-      : "No matching saved spool readings. Save a stable TD1S reading or a Nix printed sample first.";
+    status.textContent = data.total ? `Showing ${savedMeasurementsOffset} of ${data.total} saved readings.`
+      : "No matching saved readings. Save a stable TD1S reading or a Nix printed sample first.";
     for (const entry of data.entries) {
       const button = element("button", "catalogue-option");
       button.type = "button";
@@ -1089,7 +1089,7 @@ async function searchSavedMeasurements(offset = 0) {
       const date = new Date(entry.measured_at).toLocaleString();
       const td = entry.palette_values.td_mm;
       label.append(element("span", "slot-name", entry.label), element("span", "slot-detail",
-        `${entry.palette_values.hex}${td === null ? "" : ` · TD ${td} mm`} · ${date}`));
+        `${entry.sample_type === "printed_sample" ? "Printed sample" : "Raw filament"} · ${entry.palette_values.hex}${td === null ? "" : ` · TD ${td} mm`} · ${date}`));
       button.append(swatch(entry.palette_values.hex), label);
       button.addEventListener("click", () => {
         if (!savedMeasurementsDialog.open || !editor.open || savedMeasurementsEditorRevision !== editorRevision) return;
@@ -1854,7 +1854,9 @@ async function discoverScanners(prefix) {
     else if (prefix === "hardware" && select.options.length === 2) select.selectedIndex = 1;
     select.disabled = select.options.length < 2;
     scannerDeviceId = select.value;
-    const connection = select.disabled ? (message || "No TD1S scanner detected.") : "TD1S scanner detected.";
+    const connection = prefix === "scanner" && !select.value
+      ? "Selected TD1S is unavailable. Reconnect it or select a device in Hardware."
+      : select.disabled ? (message || "No TD1S scanner detected.") : "TD1S scanner detected.";
     status.textContent = simulated ? `${connection} Simulation uses sample readings.` : connection;
   } catch (error) {
     if (current()) status.textContent = error.message;

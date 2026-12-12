@@ -146,6 +146,22 @@ def test_search_and_pagination_use_distinct_exact_labels(tmp_path):
             )
 
 
+def test_same_spool_keeps_latest_reading_of_each_sample_type(tmp_path):
+    db = tmp_path / "colors.sqlite3"
+    nix = {"sample_type": "printed_sample", "source": "nix-mini3-usb-experimental",
+           "td_mm": None, "stability": "unknown"}
+    seed(db, reading(1), reading(2, **nix), reading(3), reading(4, **nix))
+    with local_client(db) as client:
+        first = client.get("/api/saved-measurements?limit=1").json()
+        second = client.get("/api/saved-measurements?limit=1&offset=1").json()
+        assert first["total"] == second["total"] == 2
+        assert first["entries"][0]["id"] == str(UUID(int=4))
+        assert first["entries"][0]["sample_type"] == "printed_sample"
+        assert second["entries"][0]["id"] == str(UUID(int=3))
+        assert second["entries"][0]["sample_type"] == "raw_filament"
+        assert client.get("/api/saved-measurements?offset=2").json()["entries"] == []
+
+
 @pytest.mark.parametrize("existing", [False, True])
 def test_empty_ledger_read_does_not_initialize_storage(tmp_path, existing):
     db = tmp_path / "data" / "colors.sqlite3"

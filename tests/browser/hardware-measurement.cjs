@@ -16,6 +16,12 @@ const lab = [57.123456, -51.123456, 26.123456];
     let scans = 0, saves = 0;
     const discarded = [];
     let holdCapture, startedCapture;
+    let releaseDiscovery;
+    const discoveryGate = new Promise(resolve => { releaseDiscovery = resolve; });
+    await page.route("**/api/scanner", async route => {
+      await discoveryGate;
+      await route.continue();
+    });
     const reading = id => ({ id: String(id), scope: "spool", scope_id: "local:Example spool",
       hex: "#009955", lab, lab_provenance: "measured", td_mm: null,
       source: "nix-mini3-usb-experimental", sample_type: "printed_sample",
@@ -48,7 +54,7 @@ const lab = [57.123456, -51.123456, 26.123456];
       }
       throw new Error(`Unexpected endpoint: ${path}`);
     });
-    await page.request.post(`${url}/api/hardware/settings`, { data: { source: "td1s", enabled: false, device_id: "" } });
+    await page.request.post(`${url}/api/hardware/settings`, { data: { source: "nix", enabled: false, device_id: first } });
     await page.goto(url);
     const slot = () => page.getByRole("button", { name: /^Edit slot 1,/ });
     await slot().click();
@@ -64,6 +70,12 @@ const lab = [57.123456, -51.123456, 26.123456];
     await page.locator("#nix-detect").click();
     await page.waitForFunction(() => document.querySelector("#nix-devices").options.length === 2);
     await page.locator("#nix-devices").selectOption(selected);
+    releaseDiscovery();
+    await page.waitForFunction(() => document.querySelector("#hardware-status").textContent.includes("detected"));
+    assert.equal(await page.locator("#nix-devices").inputValue(), selected);
+    await page.locator("#nix-detect").click();
+    await page.waitForFunction(() => !document.querySelector("#nix-detect").disabled);
+    assert.equal(await page.locator("#nix-devices").inputValue(), selected);
     await page.locator("#hardware-measurement-save").click();
     await page.waitForFunction(() => document.querySelector("#hardware-measurement-status").textContent.includes("enabled. Measure filament"));
     await page.locator("#hardware-close").click();
@@ -137,6 +149,13 @@ const lab = [57.123456, -51.123456, 26.123456];
     await page.locator("#scanner-dialog").waitFor();
     await page.waitForFunction(() => document.querySelector("#scanner-device").value === "simulated-td1s");
     assert.equal(await page.locator("#nix-filament-dialog").isVisible(), false);
+    await page.request.post(`${url}/api/hardware/settings`, { data: { source: "td1s", enabled: true, device_id: "disconnected-td1s" } });
+    await page.reload();
+    await slot().click();
+    await page.locator("#measure-filament").click();
+    await page.waitForFunction(() => document.querySelector("#scanner-status").textContent.includes("Selected TD1S is unavailable"));
+    assert.equal(await page.locator("#scanner-device").inputValue(), "");
+    assert.equal(await page.locator("#scanner-start").isDisabled(), true);
     assert.deepEqual(errors, []);
     console.log("Hardware selection, Nix capture, retry, TD preservation, stale capture and TD1S routing passed.");
   } finally { await browser.close(); }

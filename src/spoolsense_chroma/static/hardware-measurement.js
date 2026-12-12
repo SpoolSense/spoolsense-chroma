@@ -5,6 +5,8 @@ let supported = {};
 let ready = false;
 let loading = false;
 let savePending = false;
+let draftDevices = {};
+let restoringDevice = false;
 
 async function request(path, options) {
   const response = await fetch(path, { cache: "no-store", ...options });
@@ -32,12 +34,15 @@ function renderSelection() {
   byId("measure-filament").title = active?.source === "nix" ? "Measure a printed sample with Nix Mini 3" : "Measure loose filament with TD1S";
 }
 
-function restoreDevice() {
-  const source = byId("hardware-measurement-source").value;
+function restoreDevice(source = byId("hardware-measurement-source").value) {
+  if (source !== byId("hardware-measurement-source").value) return;
   const devices = byId(source === "nix" ? "nix-devices" : "hardware-device");
-  if (selection.source === source && selection.device_id && [...devices.options].some(option => option.value === selection.device_id)) {
-    devices.value = selection.device_id;
+  const deviceId = draftDevices[source] ?? (selection.source === source ? selection.device_id : "");
+  if (deviceId && [...devices.options].some(option => option.value === deviceId)) {
+    devices.value = deviceId;
+    restoringDevice = true;
     devices.dispatchEvent(new Event("change"));
+    restoringDevice = false;
   }
 }
 
@@ -47,6 +52,7 @@ async function loadMeasurementSelection() {
   renderSelection();
   try {
     selection = await request("/api/hardware/settings");
+    draftDevices = {};
     ready = true;
     byId("hardware-measurement-source").value = selection.source;
     byId("hardware-measurement-status").textContent = selection.enabled
@@ -74,8 +80,13 @@ byId("hardware-measurement-source").addEventListener("change", () => {
   restoreDevice();
   byId("hardware-measurement-status").textContent = "Select a connected device, then save to enable it for measurements.";
 });
-document.addEventListener("scanner-devices-updated", restoreDevice);
-document.addEventListener("nix-devices-updated", restoreDevice);
+document.addEventListener("scanner-devices-updated", () => restoreDevice("td1s"));
+document.addEventListener("nix-devices-updated", () => restoreDevice("nix"));
+for (const [source, id] of [["td1s", "hardware-device"], ["nix", "nix-devices"]]) {
+  byId(id).addEventListener("change", () => {
+    if (!restoringDevice) draftDevices[source] = byId(id).value;
+  });
+}
 async function saveMeasurementSelection(enabled) {
   if (loading || savePending) return;
   const source = enabled ? byId("hardware-measurement-source").value : selection.source;

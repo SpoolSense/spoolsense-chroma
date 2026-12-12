@@ -38,13 +38,14 @@ def _read_page(
             return [], 0
         params = (query.casefold(),)
         total = connection.execute(
-            "SELECT COUNT(DISTINCT scope_id) " + _LOCAL_READINGS, params
+            "SELECT COUNT(*) FROM (SELECT DISTINCT scope_id, sample_type "
+            + _LOCAL_READINGS + ")", params
         ).fetchone()[0]
         rows = connection.execute(
             """
             SELECT payload FROM (
                 SELECT payload, measured_at, id, ROW_NUMBER() OVER (
-                    PARTITION BY scope_id ORDER BY measured_at DESC, id DESC
+                    PARTITION BY scope_id, sample_type ORDER BY measured_at DESC, id DESC
                 ) AS position
             """
             + _LOCAL_READINGS

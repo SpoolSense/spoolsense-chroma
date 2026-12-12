@@ -98,11 +98,15 @@ Fewer than three samples cannot establish the browser's stable-capture condition
 Open a palette slot (or **Add filament**) and choose **Saved measurements** in
 the filament editor. Search by the local spool label, select a reading, enter
 its material, then choose **Use filament**. The picker shows the latest stable
-raw-filament reading for each local label, including its color, TD and save date.
+raw-filament reading and the latest approved Nix printed-sample reading for each
+local label. The list identifies the reading type and shows color, available TD
+and save date.
 It works after restarting Chroma and does not require a connected scanner.
 
-Saved readings do not include the filament's material or brand. Selecting one
-clears those fields instead of copying them from the previous spool. The original
+Saved TD1S readings do not include the filament's material or brand. Selecting one
+clears those fields instead of copying them from the previous spool. A saved Nix
+printed reading replaces only the color and preserves the editor's material,
+brand and TD. The original
 reading stays unchanged. To save a named catalogue entry with those details,
 check **Save to local catalogue** before choosing **Use filament**.
 
