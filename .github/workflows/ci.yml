@@ -16,3 +16,16 @@ jobs:
       - run: uv sync --locked --extra scanner --extra rfid
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync pytest
+
+  windows:
+    runs-on: windows-latest
+    env:
+      UV_PYTHON: "3.12"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - run: uv sync --locked --extra scanner --extra nix --extra rfid
+      - run: uv run --no-sync pytest tests/test_windows_installer.py tests/test_scanner.py tests/test_nix_transport.py tests/test_nix_usb.py
+      - name: Native install and update smoke test
+        shell: powershell
+        run: ./tests/windows-installer-smoke.ps1

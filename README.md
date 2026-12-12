@@ -38,6 +38,9 @@ The workbench above uses the built-in 16-color reference and example filaments.
 **On a Mac**, use the [native installer](docs/macos.md). It includes USB scanner
 support and creates a desktop launcher. The guide also explains how to update.
 
+**On Windows**, use the [native installer](docs/windows.md) for a desktop shortcut
+and direct USB access. Windows hardware acceptance testing is pending.
+
 For Docker or a manual source install, start from the `dev` branch:
 
 ```sh
@@ -72,7 +75,7 @@ deliberate LAN exposure. Chroma has no login; local-mode settings and integratio
 are shared with anyone who can reach it. For storage, network access and resource
 limits, see [deployment notes](docs/deployment.md).
 
-For USB scanners on a Mac, use the native installer. Docker on macOS and Windows
+For USB scanners on Mac or Windows, use the corresponding native installer. Docker on macOS and Windows
 does not include USB forwarding; it can run the workbench without USB scanners.
 
 ## First conversion
@@ -118,9 +121,19 @@ values but keeps transmission distance. Choose **Use filament** to apply it.
 
 ## Print a small recipe test
 
+The recipe editor previews the predicted mix while editing. Percentage arrows
+move in steps of 10; shares turn red when the total is not 100%. Changes affect
+the workbench only after **Apply recipe**.
+
 **Download color samples** sits beside **Download converted 3MF** and exports
 a sample of every displayed recipe. **Download sample** on a recipe row exports
 that color alone. Both use the current mixes, including manual adjustments.
+**Download coupon** beside the row's sample button exports the same recipe on the
+fitted [Nix coupon](hardware/nix-fixture/README.md): 40 × 24 × 4 mm, upright,
+three walls, 100% rectilinear infill and a 5 mm brim. Keep it upright when slicing.
+The original C001 engraving stays on the top edge; the download filename identifies
+the target color. Confirm physical filament mapping and use slower printing if
+needed to keep the tall coupon attached to the bed.
 Open the sample 3MF directly in the chosen slicer, confirm the physical filament
 mapping and print settings, then print and compare the vertical faces. To tweak
 a mix, open **Advanced**, choose **Edit recipe**, and download another sample.
