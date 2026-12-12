@@ -102,6 +102,10 @@ def _rgb(value):
     return srgb_to_hex(hex_to_srgb(value))
 
 
+def _recipe_key(indices, ratios):
+    return tuple(sorted(zip(indices, ratios, strict=True)))
+
+
 def _slots(filaments, recipes, targets):
     count = len(filaments)
     if not 1 <= count <= MAX_FILAMENTS:
@@ -132,7 +136,7 @@ def _slots(filaments, recipes, targets):
             raise ValueError("Invalid physical slot indices or recipe ratios")
         if len(indices) > 1 and any(ratio < 0.1 for ratio in ratios):
             raise ValueError("Each mixed component must have at least 10 percent")
-        key = tuple(sorted(zip(indices, ratios, strict=True)))
+        key = _recipe_key(indices, ratios)
         if len(key) == 1:
             slot = key[0][0] + 1
         else:

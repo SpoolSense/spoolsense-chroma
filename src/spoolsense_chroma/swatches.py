@@ -7,7 +7,12 @@ import xml.etree.ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from .reader import CORE, MODEL_REL, RELATIONSHIPS
-from .writer import convert_3mf
+from .writer import (
+    BAMBU_MAX_MIXED_FILAMENTS,
+    ORCA_MAX_FILAMENT_SLOTS,
+    _recipe_key,
+    convert_3mf,
+)
 
 MAX_SWATCHES = 36
 FACES = (
@@ -199,6 +204,67 @@ def swatch_3mf(
                 compress_type=ZIP_DEFLATED,
             )
     return buffer.getvalue()
+
+
+def _sample_plates(recipes: list[dict], max_mixes: int) -> list[slice]:
+    plates = []
+    start = 0
+    mixes = set()
+    for index, recipe in enumerate(recipes):
+        indices = recipe["indices"]
+        mix = _recipe_key(indices, recipe["ratios"]) if len(indices) > 1 else None
+        if index - start == MAX_SWATCHES or (
+            mix is not None and mix not in mixes and len(mixes) == max_mixes
+        ):
+            plates.append(slice(start, index))
+            start = index
+            mixes.clear()
+        if mix is not None:
+            mixes.add(mix)
+    plates.append(slice(start, len(recipes)))
+    return plates
+
+
+def color_sample_download(
+    filaments: list[dict], recipes: list[dict], targets: list[str], *,
+    target: str, warnings: list[str], mix_model: str,
+    prediction: dict | None = None, calibration: dict | None = None,
+    print_context: dict | None = None, response_profile: dict | None = None,
+) -> tuple[bytes, str]:
+    """Download one sample plate directly, or a ZIP of numbered sample plates."""
+    if not 1 <= len(targets) <= 256 or len(recipes) != len(targets):
+        raise ValueError("Supply one recipe for each of 1 to 256 target colors")
+    max_mixes = (
+        ORCA_MAX_FILAMENT_SLOTS - len(filaments) if target == "orca" else BAMBU_MAX_MIXED_FILAMENTS
+    )
+    plates = _sample_plates(recipes, max_mixes)
+    if len(plates) == 1:
+        data = convert_3mf(
+            swatch_3mf(targets), filaments, recipes, targets, target=target,
+            prediction=prediction, mix_model=mix_model,
+            response_profile=response_profile, print_context=print_context,
+        )
+        filename = f"chroma-color-sample-{targets[0][1:]}.3mf" if len(targets) == 1 else "chroma-color-samples.3mf"
+        return data, filename
+    output = io.BytesIO()
+    with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+        archive.writestr("README.txt", (
+            "Chroma color samples\n\n"
+            "Open each plate's 3MF directly in the selected slicer. Recipes are already assigned.\n"
+            "Review filament mapping, print settings and placement before printing.\n"
+            "Each plate has its own numbered color key. Compare vertical faces, then\n"
+            "adjust recipes in Chroma and download new samples before printing the model.\n"
+        ))
+        for number, plate_range in enumerate(plates, start=1):
+            batch = swatch_bundle(
+                filaments, recipes[plate_range], targets[plate_range],
+                target=target, warnings=warnings, mix_model=mix_model, prediction=prediction,
+                calibration=calibration, print_context=print_context, response_profile=response_profile,
+            )
+            with ZipFile(io.BytesIO(batch)) as plate:
+                for name in plate.namelist():
+                    archive.writestr(f"plate-{number:02d}/{name}", plate.read(name))
+    return output.getvalue(), "chroma-color-samples.zip"
 
 
 def swatch_bundle(
