@@ -271,3 +271,10 @@ fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 12px 0; pa
 #device-calibration-dialog p { margin-bottom: 12px; }
 #device-calibration-dialog button { margin-top: 8px; }
 #device-calibration-results { overflow-x: auto; }
+
+#sample-measurement-dialog .dialog-body { display: grid; gap: 16px; }
+#sample-measurement-dialog p { margin: 0; }
+#sample-measurement-result { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 8px; }
+#sample-measurement-result h3 { margin: 0; font-size: 1rem; }
+#sample-measurement-result > p:first-of-type { display: flex; gap: 12px; align-items: center; font-size: 1.15rem; }
+#sample-measurement-swatch { width: 56px; height: 56px; }

@@ -8,6 +8,7 @@
   <link rel="icon" type="image/png" href="/static/chroma-icon.png">
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/hardware-measurement.js" defer></script>
+  <script src="/static/sample-measurement.js" defer></script>
   <script src="/static/app.js" defer></script>
   <script src="/static/integrations.js" defer></script>
   <script src="/static/reader.js" defer></script>
@@ -30,6 +31,7 @@
         <button type="button" id="inventory-settings" class="button secondary" aria-haspopup="dialog" hidden>Spoolman</button>
         <button type="button" id="integrations-open" class="button secondary" aria-haspopup="dialog" hidden>Integrations</button>
         <button type="button" id="hardware-settings" class="button secondary" aria-haspopup="dialog" hidden>Hardware</button>
+        <button type="button" id="sample-measurement-open" class="button secondary" aria-haspopup="dialog" hidden>Take measurement</button>
         <button type="button" id="load-demo" class="button secondary">Load color test</button>
         <a id="download-reference" class="button secondary" href="/api/demo.3mf" download><span aria-hidden="true">↓</span> Download reference 3MF</a>
         <button type="button" id="upload" class="button primary"><span aria-hidden="true">↑</span> Open 3MF</button>
@@ -433,6 +435,26 @@
       </div>
     </div>
   </dialog>
+  <dialog id="sample-measurement-dialog" aria-labelledby="sample-measurement-heading">
+    <div class="dialog-head"><h2 id="sample-measurement-heading">Take measurement</h2><button type="button" id="sample-measurement-close" class="button secondary" aria-label="Close sample measurement">×</button></div>
+    <div class="dialog-body">
+      <p>Place the Nix flat against the cooled coupon's large printed face, covering the sensor opening. Disconnect the phone app before measuring.</p>
+      <p id="sample-measurement-status" class="form-help" role="status"></p>
+      <div class="dialog-actions">
+        <button type="button" id="sample-measurement-capture" class="button primary" disabled>Measure</button>
+        <button type="button" id="sample-measurement-hardware" class="button secondary" hidden>Select Nix in Hardware</button>
+      </div>
+      <section id="sample-measurement-result" aria-labelledby="sample-measurement-result-heading" hidden>
+        <h3 id="sample-measurement-result-heading">Measured color</h3>
+        <p><span id="sample-measurement-swatch" class="swatch" aria-hidden="true"></span> <code id="sample-measurement-hex"></code></p>
+        <p id="sample-measurement-lab"></p>
+        <p id="sample-measurement-time" class="form-help"></p>
+        <button type="button" id="sample-measurement-download" class="button secondary">Download measurement</button>
+      </section>
+      <p class="form-help">This reading stays here until the page is reloaded. Download it to keep a copy. It does not change the physical palette or save a local filament.</p>
+    </div>
+  </dialog>
+
   <dialog id="hardware-dialog" aria-labelledby="hardware-heading">
     <div class="dialog-head"><h2 id="hardware-heading">Hardware</h2><button type="button" id="hardware-close" class="button secondary" aria-label="Close hardware settings">×</button></div>
     <div class="dialog-body">

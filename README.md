@@ -197,6 +197,16 @@ default, coverage and limitations.
 Use `spoolsense-chroma filaments add` to save a manual color or replace the color
 shown for a synced swatch in local searches. [Manual filament CLI](docs/manual-filaments.md)
 
+## Check a printed coupon
+
+Click **Take measurement** on the workbench to check a printed coupon with the
+Nix selected in Hardware. Place the device against the cooled coupon's large
+printed face, then click **Measure**. The result shows a color swatch, hex and
+measured Lab values under D65 / 2°. **Measure again** takes another reading;
+**Download measurement** keeps a JSON copy. This check does not change the
+physical palette or add a local filament. The latest result stays visible when
+reopening the measurement area, until the page is reloaded.
+
 ## Local filament measurements
 
 Store approved optical readings independently of catalogue colors. The local
