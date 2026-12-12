@@ -33,12 +33,15 @@ UNITS = {
 UNASSIGNED = "#A0A0A0"
 MIB = 1024 * 1024
 MAX_UPLOAD = MAX_MODEL_BYTES
-MAX_TRIANGLES = 1_000_000
-MAX_VERTICES = 600_000
+MAX_EXPANDED_BYTES = 256 * MIB
+MAX_MODEL_XML_BYTES = 128 * MIB
+MAX_TRIANGLES = 5_000_000
+MAX_VERTICES = 4_000_000
 MAX_TARGETS = 256
 MAX_INSTANCES = 4096
-MAX_ELEMENTS = 1_550_000
+MAX_ELEMENTS = 3_200_000
 MAX_STRUCTURE = 30_000
+MAX_PAINT_PATTERNS = 65_536
 PREVIEW_TRIANGLES = 28_000
 SEGMENTATION = "{http://schemas.slic3r.org/3mf/2017/06}mmu_segmentation"
 
@@ -66,8 +69,12 @@ class _Package:
         self.names = {}
         self.elements = self.structure = 0
         entries = archive.infolist()
-        if len(entries) > 4096 or sum(e.file_size for e in entries) > 128 * MIB:
-            raise _InputError("3MF package exceeds the preview size limit")
+        if len(entries) > 4096:
+            raise _InputError("3MF package has too many ZIP entries")
+        if sum(e.file_size for e in entries) > MAX_EXPANDED_BYTES:
+            raise _InputError(
+                f"3MF expanded contents exceed the {MAX_EXPANDED_BYTES // MIB} MiB limit"
+            )
         for entry in entries:
             name = entry.orig_filename
             if name.startswith("/") or "\x00" in name:
@@ -132,7 +139,7 @@ class _Package:
                         group = geometry.groups.setdefault(
                             (*properties, paint), len(geometry.groups)
                         )
-                        if len(geometry.groups) > 32768:
+                        if len(geometry.groups) > MAX_PAINT_PATTERNS:
                             raise _InputError(
                                 "Too many distinct paint patterns in one mesh"
                             )
@@ -188,7 +195,7 @@ class _Model:
 
 def _model(package, path, warnings):
     meshes = {}
-    root = package.xml(path, 64 * MIB, meshes)
+    root = package.xml(path, MAX_MODEL_XML_BYTES, meshes)
     if root.tag != C + "model" or root.get("unit", "millimeter") not in UNITS:
         raise _InputError("Expected a core 3MF model with a supported length unit")
     if any(

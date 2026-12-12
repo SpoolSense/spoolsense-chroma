@@ -62,3 +62,41 @@ def test_upload_limit_still_rejects_oversized_files(tmp_path, monkeypatch):
         )
         assert response.status_code == 413
         assert "Model exceeds" in response.json()["detail"]
+
+
+def test_expanded_archive_and_model_part_limits(monkeypatch):
+    data = demo_3mf()
+    with ZipFile(BytesIO(data)) as archive:
+        total = sum(entry.file_size for entry in archive.infolist())
+        package = reader._Package(archive)
+        root = package.root_model()
+        model_size = archive.getinfo(root).file_size
+    monkeypatch.setattr(reader, "MAX_EXPANDED_BYTES", total - 1)
+    with pytest.raises(ValueError, match="expanded contents exceed"):
+        reader.read_3mf(data)
+    monkeypatch.setattr(reader, "MAX_EXPANDED_BYTES", total)
+    monkeypatch.setattr(reader, "MAX_MODEL_XML_BYTES", model_size - 1)
+    with pytest.raises(ValueError, match="package part exceeds"):
+        reader.read_3mf(data)
+    monkeypatch.setattr(reader, "MAX_MODEL_XML_BYTES", model_size)
+    assert reader.read_3mf(data)["meshes"]
+
+
+def test_paint_pattern_indices_use_entire_unsigned_short_range(monkeypatch):
+    from test_reader import model, obj, package
+
+    # Distinct face properties occupy the group table even with one fallback color.
+    mesh = obj().replace(
+        '<triangle v1="0" v2="1" v3="2" />',
+        ''.join(f'<triangle v1="0" v2="1" v3="2" p1="{i}"/>' for i in range(65536)),
+    )
+    data = package(model(mesh))
+    with ZipFile(BytesIO(data)) as archive:
+        source = reader._Package(archive)
+        parsed = reader._model(source, source.root_model(), set())
+        geometry = next(iter(parsed.meshes.values()))
+        assert len(geometry.groups) == 65536
+        assert geometry.face_groups[-1] == 65535
+    monkeypatch.setattr(reader, "MAX_PAINT_PATTERNS", 65535)
+    with pytest.raises(ValueError, match="Too many distinct paint patterns"):
+        reader.read_3mf(data)
