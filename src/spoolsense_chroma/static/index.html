@@ -8,6 +8,7 @@
   <link rel="icon" type="image/png" href="/static/chroma-icon.png">
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/hardware-measurement.js" defer></script>
+  <script src="/static/color-wheel.js" defer></script>
   <script src="/static/app.js" defer></script>
   <script src="/static/integrations.js" defer></script>
   <script src="/static/reader.js" defer></script>
@@ -285,10 +286,22 @@
           <label>Name <input id="filament-name" required maxlength="120"></label>
           <label>Brand <input id="filament-brand" maxlength="120"></label>
           <label>Material <input id="filament-material" required maxlength="60"></label>
-          <div class="filament-color-controls">
-            <label>Color <input id="filament-color" type="color" value="#808080" aria-describedby="hex-help"></label>
-            <label>Hex color <input id="filament-hex" required pattern="#[0-9A-Fa-f]{6}" placeholder="#0599AD" maxlength="7" aria-describedby="hex-help"></label>
-            <button type="button" id="filament-eyedropper" class="button secondary" hidden>Pick screen color</button>
+          <div class="filament-color-controls" role="group" aria-label="Choose filament color">
+            <div class="color-wheel-row">
+              <div id="filament-color-wheel" class="color-wheel" role="slider" tabindex="0" aria-label="Color wheel" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0" aria-describedby="color-wheel-help">
+                <span id="color-wheel-marker" class="color-wheel-marker" aria-hidden="true"></span>
+              </div>
+              <label class="color-brightness">Brightness
+                <input id="filament-brightness" type="range" min="0" max="100" value="100" step="1" aria-label="Color brightness">
+                <output id="filament-brightness-value" for="filament-brightness">100%</output>
+              </label>
+            </div>
+            <div class="color-wheel-details">
+              <span id="filament-color-preview" class="color-preview" role="img" aria-label="Selected color"></span>
+              <label>Hex color <input id="filament-hex" required pattern="#[0-9A-Fa-f]{6}" placeholder="#0599AD" maxlength="7" aria-describedby="hex-help"></label>
+              <button type="button" id="filament-eyedropper" class="button secondary" hidden>Pick screen color</button>
+            </div>
+            <p id="color-wheel-help" class="form-help">Drag on the wheel to choose a color. Left/right arrow keys change hue; up/down change saturation.</p>
           </div>
         </div>
         <p id="hex-help" class="form-help">Choose a color or enter its hex code. Screen colors are estimates. Changing the color clears the CIELAB fields. Enter all three values after setting the hex color to use measured CIELAB.</p>

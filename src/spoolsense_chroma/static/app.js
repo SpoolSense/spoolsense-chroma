@@ -1099,19 +1099,23 @@ const catalogueMore = byId("catalogue-more");
 const catalogueSync = byId("catalogue-sync");
 const catalogueSource = byId("catalogue-source");
 const hexInput = byId("filament-hex");
-const colorInput = byId("filament-color");
+const colorWheel = window.ChromaColorWheel({
+  wheel: byId("filament-color-wheel"), marker: byId("color-wheel-marker"),
+  brightness: byId("filament-brightness"), valueLabel: byId("filament-brightness-value"),
+  preview: byId("filament-color-preview"),
+  onChange(hex) {
+    hexInput.value = hex;
+    hexInput.dispatchEvent(new Event("input", { bubbles: true }));
+  },
+});
 const eyedropperButton = byId("filament-eyedropper");
 let eyedropperAbort;
 eyedropperButton.hidden = typeof window.EyeDropper !== "function";
 
 function syncColorPicker() {
-  if (/^#[0-9a-f]{6}$/i.test(hexInput.value)) colorInput.value = hexInput.value;
+  colorWheel.setColor(hexInput.value);
 }
 
-colorInput.addEventListener("input", () => {
-  hexInput.value = colorInput.value.toUpperCase();
-  hexInput.dispatchEvent(new Event("input", { bubbles: true }));
-});
 eyedropperButton.addEventListener("click", async () => {
   const revision = editorRevision;
   eyedropperAbort = new AbortController();
@@ -1242,7 +1246,7 @@ function fillEditor(filament) {
   byId("filament-material").value = filament.material ?? "PLA";
   eyedropperAbort?.abort();
   hexInput.value = filament.hex ?? "";
-  colorInput.value = /^#[0-9a-f]{6}$/i.test(hexInput.value) ? hexInput.value : "#808080";
+  colorWheel.setColor(/^#[0-9a-f]{6}$/i.test(hexInput.value) ? hexInput.value : "#808080");
   labInputs.forEach((input, index) => { input.value = filament.lab?.[index] ?? ""; });
   tdInput.value = filament.td_mm ?? "";
   showMessage("editor-td-source", tdDetails(editorColor));

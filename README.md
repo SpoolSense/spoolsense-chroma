@@ -108,8 +108,10 @@ uv run spoolsense-chroma solve settings.json
 
 ## Choose a filament color
 
-The filament editor includes a color selector beside the hex field. Either input
-updates the other. **Pick screen color** is available when the browser supports
+The filament editor includes a circular color wheel and brightness slider, with
+a selected-color preview and hex field. Drag around the wheel for hue, toward
+the center for less saturation, and use the slider for brightness. The hex field
+and wheel stay synchronized. **Pick screen color** is available when the browser supports
 the eyedropper, typically on localhost or HTTPS. Without it, the color selector
 still works. These are screen estimates; changing the color clears measured Lab
 values but keeps transmission distance. Choose **Use filament** to apply it.
