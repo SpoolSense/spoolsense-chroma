@@ -38,6 +38,9 @@ The workbench above uses the built-in 16-color reference and example filaments.
 **On a Mac**, use the [native installer](docs/macos.md). It includes USB scanner
 support and creates a desktop launcher. The guide also explains how to update.
 
+**On Windows**, use the [native installer](docs/windows.md) for a desktop shortcut
+and direct USB access. Windows hardware acceptance testing is pending.
+
 For Docker or a manual source install, start from the `dev` branch:
 
 ```sh
@@ -72,7 +75,7 @@ deliberate LAN exposure. Chroma has no login; local-mode settings and integratio
 are shared with anyone who can reach it. For storage, network access and resource
 limits, see [deployment notes](docs/deployment.md).
 
-For USB scanners on a Mac, use the native installer. Docker on macOS and Windows
+For USB scanners on Mac or Windows, use the corresponding native installer. Docker on macOS and Windows
 does not include USB forwarding; it can run the workbench without USB scanners.
 
 ## First conversion

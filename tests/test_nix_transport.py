@@ -248,3 +248,14 @@ def test_measurement_waits_for_bounded_quiet_window(
         with pytest.raises(nix.NixCaptureError, match="trailing"):
             nix.capture_mini3(SESSION)
     assert port.closed and not nix._LOCK.locked()
+
+
+def test_windows_com_port_capture_uses_selected_device(monkeypatch):
+    metadata = [SimpleNamespace(device="COM12", vid=0x2AF6, pid=0x000A),
+                SimpleNamespace(device="COM13", vid=0x2AF6, pid=0x000A)]
+    port, _, _ = install_port(monkeypatch, metadata=metadata)
+    selected = hashlib.sha256(b"COM13").hexdigest()[:24]
+    result = nix.capture_mini3(SESSION, device_id=selected)
+    assert port.port == "COM13"
+    assert port.closed
+    assert result["measurement_payload_hex"] == PAYLOAD.hex()
