@@ -92,6 +92,10 @@ class SwatchInput(ConvertInput):
         return values
 
 
+class CouponInput(SwatchInput):
+    targets: list[str] = Field(min_length=1, max_length=1)
+
+
 class ColorSamplesInput(SwatchInput):
     targets: list[str] = Field(min_length=1, max_length=256)
 
@@ -308,6 +312,24 @@ def create_app(
             return _calibration_report(profile)
 
         return await compute(build)
+
+    @app.post("/api/coupon")
+    async def coupon(body: CouponInput):
+        from .coupons import coupon_download
+
+        def build():
+            result = _solve(body)
+            return coupon_download(
+                [f.model_dump() for f in body.filaments], result["recipes"], body.targets,
+                target=body.slicer, mix_model=result["mix_model"], prediction=result["prediction"],
+                response_profile=result.get("response_profile"),
+                print_context=body.print_context.model_dump(mode="json") if body.print_context else None,
+            )
+
+        data, filename = await compute(build)
+        return Response(data, media_type="model/3mf", headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+        })
 
     @app.post("/api/color-samples")
     async def color_samples(body: ColorSamplesInput):
