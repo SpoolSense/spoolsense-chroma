@@ -56,9 +56,8 @@ its server is restarted if it was running. Previous application releases remain
 on disk; database changes are not rolled back.
 
 To stop Chroma, run the same command with `stop`. The `uninstall` command stops
-Chroma and removes its desktop shortcut and management launchers. Data and
-runtime folders remain so that Windows does not have to delete an executable
-that is still running. After the command exits, the installation folder can be
+Chroma and removes its desktop shortcut and active configuration. Data, runtime
+folders and the CMD entry point remain because Windows may still be using them. After the command exits, the installation folder can be
 removed manually if its saved data is no longer needed.
 
 ## USB scanners

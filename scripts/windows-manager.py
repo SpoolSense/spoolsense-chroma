@@ -252,11 +252,7 @@ try {
     exit 1
 }
 '''
-# CMD reads the complete block before running it, so uninstall can remove the
-# launcher without CMD trying to read another line from a deleted file.
-COMMAND = ('@echo off\r\nrem spoolsense-chroma-windows-v1\r\n(\r\n'
-           'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0chroma.ps1" %*\r\n'
-           'exit /b\r\n)\r\n')
+COMMAND = '@echo off\r\nrem spoolsense-chroma-windows-v1\r\npowershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0chroma.ps1" %*\r\n'
 
 
 def install(args):
@@ -351,8 +347,9 @@ def uninstall(root):
     saved = read_json(root / "install.json")
     stop(root)
     shortcut(root, Path(saved["launcher"]), "remove")
-    for name in ("install.json", "chroma.ps1", "chroma.cmd"):
+    for name in ("install.json", "chroma.ps1"):
         (root / name).unlink(missing_ok=True)
+    # Keep the CMD entry point: deleting a running batch file makes CMD fail on return.
     # The current Python executable is locked by Windows until this command exits.
     # Keep runtime files with the preserved data so the user can delete them later.
     print(f"Chroma stopped and its shortcut removed. Data and runtime files remain in {root}.")
