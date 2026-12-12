@@ -111,6 +111,10 @@ uv run spoolsense-chroma solve settings.json
 
 ## Print a small recipe test
 
+The recipe editor previews the predicted mix while editing. Percentage arrows
+move in steps of 10; shares turn red when the total is not 100%. Changes affect
+the workbench only after **Apply recipe**.
+
 **Download color samples** sits beside **Download converted 3MF** and exports
 a sample of every displayed recipe. **Download sample** on a recipe row exports
 that color alone. Both use the current mixes, including manual adjustments.

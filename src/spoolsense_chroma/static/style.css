@@ -271,3 +271,8 @@ fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 12px 0; pa
 #device-calibration-dialog p { margin-bottom: 12px; }
 #device-calibration-dialog button { margin-top: 8px; }
 #device-calibration-results { overflow-x: auto; }
+
+.recipe-preview-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.recipe-preview-grid h3 { margin: 0 0 8px; font-size: 1rem; }
+.recipe-preview-grid .swatch-cell { margin: 0; flex-wrap: wrap; }
+.recipe-editor-mix input[aria-invalid="true"] { color: #b42318; border-color: #b42318; background: #fff5f4; }

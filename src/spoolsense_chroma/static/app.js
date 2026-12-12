@@ -586,6 +586,56 @@ const recipeInputs = Array.from({ length: maxRecipeComponents }, (_, index) => (
   share: byId(`recipe-share-${index + 1}`),
 }));
 let recipeEditor;
+let recipePreviewTimer;
+let recipePreviewRequest = 0;
+let recipePreviewAbort;
+
+function cancelRecipePreview() {
+  clearTimeout(recipePreviewTimer);
+  ++recipePreviewRequest;
+  recipePreviewAbort?.abort();
+}
+
+function showRecipePreview(recipe) {
+  byId("recipe-preview").replaceChildren(swatch(recipe.predicted_hex), element("code", "", recipe.predicted_hex));
+  byId("recipe-preview-status").textContent = `Predicted ΔE ${recipe.delta_e.toFixed(1)}. Apply recipe to use this mix.`;
+}
+
+function selectedRecipeInputs() {
+  return recipeInputs.filter(({ slot, share }) => slot.value !== "" && share.valueAsNumber !== 0);
+}
+
+function queueRecipePreview() {
+  cancelRecipePreview();
+  const session = recipeEditor;
+  if (!session || session.saving) return;
+  const selected = selectedRecipeInputs();
+  const indices = selected.map(({ slot }) => Number(slot.value));
+  const shares = selected.map(({ share }) => share.valueAsNumber);
+  byId("recipe-preview").replaceChildren();
+  if (!indices.length || new Set(indices).size !== indices.length ||
+      shares.some(value => !Number.isInteger(value) || value < 10 || value > 100) ||
+      shares.reduce((sum, value) => sum + value, 0) !== 100) {
+    byId("recipe-preview-status").textContent = "Choose distinct slots totaling 100% to preview the mix.";
+    return;
+  }
+  const generation = recipePreviewRequest;
+  const current = () => recipeEditor === session && recipeDialog.open && generation === recipePreviewRequest;
+  byId("recipe-preview-status").textContent = "Updating preview…";
+  const settings = solveSettings([session.hex], new Map([[session.hex, { indices, ratios: shares.map(value => value / 100) }]]));
+  recipePreviewTimer = setTimeout(async () => {
+    recipePreviewAbort = new AbortController();
+    try {
+      const result = await request("/api/recipe-preview", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(settings), signal: recipePreviewAbort.signal,
+      });
+      if (current()) showRecipePreview(result.recipes[0]);
+    } catch (error) {
+      if (current()) byId("recipe-preview-status").textContent = `Preview unavailable: ${error.message}`;
+    }
+  }, 180);
+}
 
 function updateRecipeEditor() {
   const { saving } = recipeEditor;
@@ -598,12 +648,19 @@ function updateRecipeEditor() {
     if (!slot.value) share.value = "";
     if (Number.isFinite(share.valueAsNumber)) total += share.valueAsNumber;
   }
+  const invalidTotal = total !== 100;
   byId("recipe-share-total").textContent = `Total ${total}% of 100%`;
+  byId("recipe-share-total").classList.toggle("form-error", invalidTotal);
+  for (const { slot, share } of recipeInputs) {
+    share.setAttribute("aria-invalid", String(Boolean(slot.value) && invalidTotal));
+  }
 }
 
 function openRecipeEditor(hex, recipe, tile) {
   if (!solution || loadingModel || recipeDialog.open) return;
+  cancelRecipePreview();
   recipeEditor = { hex, saving: false };
+  showRecipePreview(recipe);
   byId("recipe-target").replaceChildren(swatch(hex), element("span", "", tile ? `${tile.number}. ${tile.name} (${hex})` : hex));
   recipeInputs.forEach(({ slot, share }, index) => {
     slot.replaceChildren(new Option("Unused", ""), ...palette.map((filament, index) =>
@@ -618,6 +675,7 @@ function openRecipeEditor(hex, recipe, tile) {
 }
 
 function closeRecipeEditor() {
+  cancelRecipePreview();
   recipeEditor = undefined;
   if (recipeDialog.open) recipeDialog.close();
 }
@@ -628,6 +686,7 @@ async function applyRecipeOverride(override) {
   const next = new Map(recipeOverrides);
   if (override) next.set(session.hex, override);
   else next.delete(session.hex);
+  cancelRecipePreview();
   session.saving = true;
   recipeError.textContent = "";
   updateRecipeEditor();
@@ -640,6 +699,7 @@ async function applyRecipeOverride(override) {
     session.saving = false;
     updateRecipeEditor();
     recipeError.textContent = result?.error || "Could not update this recipe.";
+    queueRecipePreview();
     (override ? recipeApply : recipeRevert).focus();
   }
 }
@@ -649,23 +709,25 @@ recipeDialog.addEventListener("cancel", (event) => {
   if (recipeEditor?.saving) event.preventDefault();
 });
 recipeDialog.addEventListener("close", () => {
+  cancelRecipePreview();
   if (!recipeDialog.open) recipeEditor = undefined;
 });
 recipeForm.addEventListener("input", () => {
   recipeError.textContent = "";
   updateRecipeEditor();
+  queueRecipePreview();
 });
 recipeRevert.addEventListener("click", () => applyRecipeOverride());
 recipeForm.addEventListener("submit", (event) => {
   event.preventDefault();
   if (!recipeEditor || recipeEditor.saving) return;
-  const selected = recipeInputs.filter(({ slot }) => slot.value !== "");
+  const selected = selectedRecipeInputs();
   const indices = selected.map(({ slot }) => Number(slot.value));
   const shares = selected.map(({ share }) => share.valueAsNumber);
   if (!indices.length || new Set(indices).size !== indices.length) {
     recipeError.textContent = "Choose one to three distinct filament slots.";
   } else if (shares.some((share) => !Number.isInteger(share) || share < 10 || share > 100)) {
-    recipeError.textContent = "Enter a whole percentage from 10% to 100% for each selected filament.";
+    recipeError.textContent = "Enter 0% to leave a filament out, or a whole percentage from 10% to 100% to use it.";
   } else if (shares.reduce((total, share) => total + share, 0) !== 100) {
     recipeError.textContent = "The selected shares must add to 100%.";
   } else {
