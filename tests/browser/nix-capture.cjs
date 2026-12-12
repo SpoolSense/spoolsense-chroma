@@ -58,6 +58,7 @@ const { chromium } = require("playwright");
       }
       throw new Error(`Unexpected Nix request: ${path}`);
     });
+    await page.route("**/api/hardware/settings", route => route.fulfill({ json: { source: "nix", enabled: false, device_id: "" } }));
     await page.goto(process.env.CHROMA_BROWSER_URL || "http://127.0.0.1:8000");
     const hardware = page.getByRole("button", { name: "Hardware", exact: true });
     await hardware.click();

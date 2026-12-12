@@ -88,6 +88,10 @@ class SwatchInput(ConvertInput):
         return values
 
 
+class ColorSamplesInput(SwatchInput):
+    targets: list[str] = Field(min_length=1, max_length=256)
+
+
 def _calibration_report(profile: PrintCalibrationProfile) -> dict:
     return {
         "profile": profile.model_dump(mode="json"),
@@ -108,6 +112,7 @@ def create_app(
     sync_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="catalogue")
     sync_lock = Lock()
     sync_futures = {}
+    from .hardware_settings import hardware_settings_router
     from .inventory_api import InventoryAccess
     from .nix_api import nix_router
     from .printer_api import PrinterAccess
@@ -146,6 +151,7 @@ def create_app(
         return JSONResponse(content={"detail": detail}, status_code=422)
 
     app.include_router(inventory.router())
+    app.include_router(hardware_settings_router(db_path, public=public))
     app.include_router(printers.router())
     app.include_router(rfid.router())
     app.include_router(saved_measurements_router(db_path, public=public))
@@ -294,6 +300,27 @@ def create_app(
             return _calibration_report(profile)
 
         return await compute(build)
+
+    @app.post("/api/color-samples")
+    async def color_samples(body: ColorSamplesInput):
+        from .swatches import color_sample_download
+
+        def build():
+            result = _solve(body)
+            return color_sample_download(
+                [f.model_dump() for f in body.filaments], result["recipes"], body.targets,
+                target=body.slicer, warnings=result["warnings"],
+                mix_model=result["mix_model"], prediction=result["prediction"],
+                response_profile=result.get("response_profile"),
+                calibration=body.calibration.model_dump(mode="json") if body.calibration else None,
+                print_context=body.print_context.model_dump(mode="json") if body.print_context else None,
+            )
+
+        data, filename = await compute(build)
+        return Response(
+            data, media_type="model/3mf" if filename.endswith(".3mf") else "application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
     @app.post("/api/swatches")
     async def swatches(body: SwatchInput):

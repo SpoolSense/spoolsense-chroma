@@ -21,10 +21,13 @@ class NixCaptureInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     device_id: str = Field(pattern=r"^[a-f0-9]{24}$")
     label: str = Field(min_length=1, max_length=120)
+    spool_label: str | None = Field(default=None, min_length=1, max_length=120)
 
-    @field_validator("label")
+    @field_validator("label", "spool_label")
     @classmethod
     def sample_label(cls, value):
+        if value is None:
+            return None
         value = value.strip()
         if not value or any(ord(char) < 32 or ord(char) == 127 for char in value):
             raise ValueError("Enter a sample label without control characters")
@@ -99,8 +102,10 @@ def nix_router(*, public: bool, db_path: Path) -> APIRouter:
                     raise ValueError("Unexpected color reference")
                 record = Measurement(
                     id=identifier,
-                    scope="batch",
-                    scope_id=f"local-sample:{body.label}",
+                    scope="spool" if body.spool_label else "batch",
+                    scope_id=f"local:{body.spool_label}"
+                    if body.spool_label
+                    else f"local-sample:{body.label}",
                     hex=color["hex"],
                     lab=tuple(color["lab"]),
                     lab_provenance="measured",

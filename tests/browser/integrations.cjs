@@ -187,6 +187,7 @@ async function lastKnownPalette(page) {
     calls.push(route.request().postDataJSON());
     return route.fulfill({ status: 409, json: { detail: denied } });
   });
+  await page.route("**/api/hardware/settings", route => route.fulfill({ json: { source: "td1s", enabled: true, device_id: device.id } }));
   await page.goto(url);
   await open(page);
   const snapshot = page.locator("#printer-snapshots");
@@ -309,6 +310,7 @@ async function inlineCapture(page) {
     }
     return route.fulfill({ json: { measurement: { id: measurementId, scope_id: replacement.spool_scope_id }, palette_values: measurements } });
   });
+  await page.route("**/api/hardware/settings", route => route.fulfill({ json: { source: "td1s", enabled: true, device_id: device.id } }));
   await page.goto(url);
   await open(page);
   await button(page, "Add inline device").click();

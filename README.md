@@ -108,8 +108,20 @@ uv run spoolsense-chroma solve settings.json
 
 ## Print a small recipe test
 
-Select target colors using the checkboxes in the recipe table and choose
-**Download test swatches**. The ZIP contains a converted, numbered 3MF and text
+**Download color samples** sits beside **Download converted 3MF** and exports
+a sample of every displayed recipe. **Download sample** on a recipe row exports
+that color alone. Both use the current mixes, including manual adjustments.
+Open the sample 3MF directly in the chosen slicer, confirm the physical filament
+mapping and print settings, then print and compare the vertical faces. To tweak
+a mix, open **Advanced**, choose **Edit recipe**, and download another sample.
+Download the converted model when the samples look right.
+
+Each 3MF plate holds up to 36 samples. In OrcaSlicer, the physical filaments and
+distinct mixes on a plate must also fit within 32 filament slots. Sets that
+need multiple plates download as a ZIP with a color key for each plate.
+
+For a selected subset with text and JSON color keys, open **Advanced** and use
+the recipe-table checkboxes and **Download test swatches**. The ZIP contains a converted, numbered 3MF and text
 and JSON color keys. Up to 36 tiles fit in a 82 × 118 mm layout. Each tile has an
 8 × 8 × 6 mm upright tower on a 1.2 mm base; raised numbers use the same recipe.
 Open the included 3MF directly in the selected slicer and review mapping and
@@ -268,8 +280,10 @@ USB devices on the Mac. Docker and Homebrew are not required.
 
 The optional `nix` extra adds **Hardware → Nix Mini 3 USB** for detecting a device,
 scanning a printed surface, reviewing D50/2 or D65/2 color, and saving or downloading
-an approved reading. Saved printed measurements stay separate from TD1S readings
-and the filament palette.
+an approved reading. Save the selected Nix in Hardware to enable it for
+**Measure filament**. An approved single-filament sample fills the editor with
+measured color while preserving TD; **Use filament** applies it to the palette.
+Saved printed measurements stay separate from TD1S raw-filament readings.
 
 Direct USB captures on macOS closely matched the Nix app on gray, near-white and
 green samples. USB initialization data is included in the package; no separate

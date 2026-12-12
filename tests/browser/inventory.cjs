@@ -303,6 +303,7 @@ async function selectionWorkflow(page) {
   assert.deepEqual(solve.request().postDataJSON().filaments[0], {
     name: selected.name, manufacturer: selected.manufacturer, material: selected.material, ...values,
   });
+  await page.locator("#advanced-toggle").click();
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: /Recipe JSON/ }).click(),
@@ -391,6 +392,7 @@ async function scannerWorkflow(page) {
   await page.route("**/api/scanner/captures/fixture-capture/save", (route) => route.fulfill({ json: {
     measurement: { id: "fixture-local-capture", scope_id: replacement.spool_scope_id }, palette_values: values,
   } }));
+  await page.route("**/api/hardware/settings", route => route.fulfill({ json: { source: "td1s", enabled: true, device_id: device.id } }));
   await page.goto(url);
   await openSlot(page, 1);
   await openPicker(page);
