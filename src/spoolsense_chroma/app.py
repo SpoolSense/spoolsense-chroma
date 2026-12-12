@@ -45,8 +45,15 @@ MAX_SETTINGS = 256 * 1024
 STATIC = Path(__file__).parent / "static"
 
 
-def preview_model(data: bytes) -> dict:
-    return annotate_reference(data, read_3mf(data))
+def preview_model(data: bytes, plate: int | None = None) -> dict:
+    from .plates import plate_options
+    plates = plate_options(data)
+    if len(plates) > 1 and plate is None:
+        return {"needs_plate_selection": True, "plates": plates}
+    scene = annotate_reference(data, read_3mf(data) if plate is None else read_3mf(data, plate=plate))
+    scene["selected_plate"] = plate
+    scene["plates"] = plates
+    return scene
 
 
 def _concurrency_setting(name: str, default: int, maximum: int) -> int:
@@ -60,6 +67,7 @@ def _concurrency_setting(name: str, default: int, maximum: int) -> int:
 
 
 class ConvertInput(SolveInput):
+    plate: int | None = Field(default=None, ge=1, le=4096)
     slicer: Literal["bambu", "orca"] = "bambu"
 
     @model_validator(mode="after")
@@ -246,11 +254,11 @@ def create_app(
         )
 
     @app.post("/api/preview")
-    async def preview(request: Request):
+    async def preview(request: Request, plate: Annotated[int | None, Query(ge=1, le=4096)] = None):
         data = await request.body()
         if not data:
             raise HTTPException(400, "Choose a 3MF file to preview")
-        return await compute(preview_model, data)
+        return await compute(preview_model, data, plate)
 
     @app.post("/api/solve")
     async def solve(body: SolveInput):
@@ -335,7 +343,9 @@ def create_app(
             def build():
                 from .writer import convert_3mf
 
-                scene = preview_model(data)
+                scene = preview_model(data, body.plate)
+                if scene.get("needs_plate_selection"):
+                    raise ValueError("Choose a plate before converting this model")
                 targets = [target["hex"] for target in scene["targets"]]
                 if body.targets != targets:
                     raise ValueError(
@@ -348,6 +358,7 @@ def create_app(
                     result["recipes"],
                     targets,
                     scene=scene,
+                    **({"plate": body.plate} if body.plate is not None else {}),
                     target=body.slicer,
                     prediction=result["prediction"],
                     mix_model=result["mix_model"],
@@ -361,7 +372,7 @@ def create_app(
             converted = await compute(build)
             name = (file.filename or "model.3mf").replace("\\", "/").rsplit("/", 1)[-1]
             stem = name[:-4] if name.lower().endswith(".3mf") else name
-            filename = f"{stem or 'model'}-ss_chroma.3mf"
+            filename = f"{stem or 'model'}{f'-plate-{body.plate}' if body.plate else ''}-ss_chroma.3mf"
             encoded = quote(filename, safe="")
             disposition = (
                 f'attachment; filename="{filename}"'

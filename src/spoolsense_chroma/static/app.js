@@ -18,6 +18,7 @@ let maxFilaments;
 let scene;
 let modelName = "";
 let modelFile;
+let cancelPlateSelection;
 let activeExport;
 let conversionTargets = {};
 const defaultSwatchCount = 12;
@@ -424,6 +425,39 @@ function updatePalette(next) {
   if (wasCalibrated) setStatus("Print calibration cleared because the palette changed.");
 }
 
+function chooseModelPlate(plates) {
+  const dialog = byId("plate-dialog");
+  const select = byId("plate-choice");
+  select.replaceChildren(...plates.map((plate) => {
+    const option = document.createElement("option");
+    option.value = plate.id;
+    option.textContent = `${plate.id}. ${plate.name} (${plate.objects} objects)`;
+    option.disabled = plate.objects === 0;
+    return option;
+  }));
+  select.value = plates.find((plate) => plate.objects > 0)?.id ?? "";
+  byId("plate-load").disabled = !select.value;
+  return new Promise((resolve) => {
+    const finish = (value) => {
+      dialog.close();
+      byId("plate-load").removeEventListener("click", accept);
+      byId("plate-cancel").removeEventListener("click", cancel);
+      dialog.removeEventListener("cancel", cancel);
+      cancelPlateSelection = undefined;
+      resolve(value);
+    };
+    const accept = () => finish(Number(select.value));
+    const cancel = (event) => { event?.preventDefault(); finish(null); };
+    cancelPlateSelection = cancel;
+    byId("plate-load").addEventListener("click", accept);
+    byId("plate-cancel").addEventListener("click", cancel);
+    dialog.addEventListener("cancel", cancel);
+    dialog.showModal();
+  });
+}
+
+byId("change-plate").addEventListener("click", () => loadModel(modelFile));
+
 async function loadModel(file) {
   if (file && !file.name.toLowerCase().endsWith(".3mf")) {
     setStatus("Choose a file with the .3mf extension.", true);
@@ -434,6 +468,7 @@ async function loadModel(file) {
     setStatus(`Choose a 3MF smaller than ${maxUpload / (1024 * 1024)} MiB.`, true);
     return;
   }
+  cancelPlateSelection?.();
   const currentRequest = ++modelRequest;
   ++solveRequest;
   closeRecipeEditor();
@@ -442,10 +477,21 @@ async function loadModel(file) {
   renderRecipes();
   setStatus(file ? "Reading 3MF…" : "Loading the color test…");
   try {
-    const result = file
+    let result = file
       ? await request("/api/preview", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file })
       : await request("/api/demo");
     if (currentRequest !== modelRequest) return;
+    if (result.needs_plate_selection) {
+      setStatus("Choose a plate to load.");
+      const plate = await chooseModelPlate(result.plates);
+      if (currentRequest !== modelRequest) return;
+      if (plate === null) { setStatus(""); return; }
+      setStatus(`Reading plate ${plate}…`);
+      result = await request(`/api/preview?plate=${plate}`, {
+        method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
+      });
+      if (currentRequest !== modelRequest) return;
+    }
     const geometry = buildGeometry(result.meshes);
     scene = result;
     recipeOverrides.clear();
@@ -453,7 +499,9 @@ async function loadModel(file) {
     selectedSwatches = new Set(scene.targets.slice(0, reference ? maxSwatchCount : defaultSwatchCount).map(({ hex }) => hex));
     modelFile = file;
     modelName = file?.name ?? reference?.title ?? result.name ?? "Color test";
-    byId("model-label").textContent = file ? modelName : `${modelName} · Built-in 3MF`;
+    const plateName = scene.plates?.find((plate) => plate.id === scene.selected_plate)?.name;
+    byId("model-label").textContent = file ? `${modelName}${plateName ? ` · ${plateName}` : ""}` : `${modelName} · Built-in 3MF`;
+    byId("change-plate").hidden = !(file && scene.plates?.length > 1);
     byId("reference-note").hidden = !reference;
     const triangleCount = scene.meshes.reduce((total, mesh) => total + mesh.triangles.length, 0);
     const modelHeight = reference ? `${reference.height_mm} mm high · ` : "";
@@ -2358,7 +2406,7 @@ byId("convert").addEventListener("click", async () => {
   const slicer = byId("conversion-slicer").value;
   const target = conversionTargets[slicer];
   if (!target?.available || !solution || activeExport || loadingModel) return;
-  const settings = { ...solveSettings(), slicer };
+  const settings = { ...solveSettings(), slicer, plate: scene.selected_plate ?? null };
   const file = modelFile;
   const requestId = modelRequest;
   activeExport = "model";

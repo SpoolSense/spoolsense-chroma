@@ -42,6 +42,7 @@ MAX_INSTANCES = 4096
 MAX_ELEMENTS = 3_200_000
 MAX_STRUCTURE = 30_000
 MAX_PAINT_PATTERNS = 65_536
+NEGATIVE_WARNING = "Negative volumes are omitted from the preview. Cutouts are retained in native exports."
 PREVIEW_TRIANGLES = 28_000
 SEGMENTATION = "{http://schemas.slic3r.org/3mf/2017/06}mmu_segmentation"
 
@@ -394,7 +395,8 @@ def _cluster(points, triangles, colors, budget):
 
 
 class _Preview:
-    def __init__(self, package, simplify):
+    def __init__(self, package, simplify, plate=None):
+        self.plate = plate
         self.simplify = simplify
         self.package = package
         self.warnings = set()
@@ -436,7 +438,7 @@ class _Preview:
             return group[index] if 0 <= index < len(group) else None
         return self.palette[0] if len(self.palette) == 1 else None
 
-    def mesh(self, model, obj, mesh, placement, meta):
+    def checked_mesh(self, model, mesh, placement):
         geometry = model.meshes.get(mesh)
         if geometry is None or not geometry.points or not geometry.faces:
             raise _InputError("A 3MF mesh has no vertices or triangles")
@@ -450,6 +452,10 @@ class _Preview:
         points = (points * model.unit) @ placement[:3, :3] + placement[3, :3]
         if not np.isfinite(points).all() or np.max(np.abs(points)) > 1e12:
             raise _InputError("Mesh coordinates exceed the preview range")
+        return geometry, points, triangles
+
+    def mesh(self, model, obj, mesh, placement, meta):
+        geometry, points, triangles = self.checked_mesh(model, mesh, placement)
         groups = np.frombuffer(geometry.face_groups, dtype=np.uint16)
         order = np.argsort(groups, kind="stable")
         boundaries = np.r_[0, np.cumsum(np.bincount(groups))]
@@ -577,6 +583,15 @@ class _Preview:
         ):
             raise _InputError("Cyclic or excessively complex component structure")
         part = parts.get(object_id, {})
+        if part.get("subtype") == "negative_part":
+            model = self.model(path)
+            obj = model.objects.get(object_id)
+            mesh = obj.find(C + "mesh") if obj is not None else None
+            if mesh is None:
+                raise _InputError("Negative parts must reference a valid mesh")
+            self.checked_mesh(model, mesh, placement)
+            self.warnings.add(NEGATIVE_WARNING)
+            return
         if part.get("subtype") not in (None, "normal_part"):
             self.warnings.add(
                 "Slicer modifiers and negative volumes are omitted. Boolean cutouts are not applied."
@@ -618,7 +633,13 @@ class _Preview:
             self.palette = [
                 _hex(c, self.warnings) for c in _published_colors(model.root) or []
             ]
-        for item in model.root.iterfind(C + "build/" + C + "item"):
+        selected = None
+        if self.plate is not None:
+            from .plates import select_plate
+            selected, _, _ = select_plate(self.package, model.root, path, self.plate)
+        for index, item in enumerate(model.root.iterfind(C + "build/" + C + "item")):
+            if selected is not None and index not in selected:
+                continue
             if item.get("printable", "1").lower() in {"false", "0"}:
                 continue
             item_path = (
@@ -640,7 +661,7 @@ class _Preview:
         }
 
 
-def read_3mf(data: bytes, *, simplify: bool = True) -> dict:
+def read_3mf(data: bytes, *, simplify: bool = True, plate: int | None = None) -> dict:
     """Resolve placed meshes, per-triangle RGB and target surface areas in mm²."""
     if len(data) > MAX_UPLOAD:
         raise _InputError(f"3MF upload exceeds {MAX_UPLOAD // MIB} MiB")
@@ -652,7 +673,7 @@ def read_3mf(data: bytes, *, simplify: bool = True) -> dict:
             ZipFile(io.BytesIO(data)) as archive,
             np.errstate(over="ignore", invalid="ignore"),
         ):
-            return _Preview(_Package(archive), simplify).run()
+            return _Preview(_Package(archive), simplify, plate).run()
     except _InputError:
         raise
     except (

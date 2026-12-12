@@ -40,7 +40,7 @@
       <div class="main-column">
         <section class="panel preview" aria-labelledby="preview-heading">
           <div class="panel-head">
-            <div><h2 id="preview-heading">Model preview</h2><p id="model-label">Opening built-in model…</p></div>
+            <div><h2 id="preview-heading">Model preview</h2><p id="model-label">Opening built-in model…</p><button type="button" id="change-plate" class="button secondary" hidden>Change plate</button></div>
             <div class="view-controls" aria-label="Preview controls">
               <button type="button" id="zoom-out" class="button secondary" aria-label="Zoom out">−</button>
               <button type="button" id="zoom-in" class="button secondary" aria-label="Zoom in">+</button>
@@ -483,6 +483,18 @@
       <button type="button" id="device-calibration-save" class="button primary" disabled>Save reviewed profile</button>
       <label>Saved device profiles <select id="device-calibration-saved"><option value="">Select a profile to export</option></select></label>
       <button type="button" id="device-calibration-export" class="button secondary" disabled>Download profile</button>
+    </div>
+  </dialog>
+  <dialog id="plate-dialog" aria-labelledby="plate-heading">
+    <div class="dialog-head"><h2 id="plate-heading">Choose a plate</h2></div>
+    <div class="dialog-body">
+      <p>This project has multiple plates. Choose one to preview and convert.</p>
+      <label for="plate-choice">Plate</label>
+      <select id="plate-choice"></select>
+      <div class="dialog-actions">
+        <button type="button" id="plate-cancel" class="button secondary">Cancel</button>
+        <button type="button" id="plate-load" class="button">Load plate</button>
+      </div>
     </div>
   </dialog>
   <dialog id="scanner-dialog" aria-labelledby="scanner-heading">

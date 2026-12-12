@@ -20,6 +20,7 @@ from .reader import (
     MAX_MODEL_XML_BYTES,
     MIB,
     MODEL_REL,
+    NEGATIVE_WARNING,
     PRODUCTION,
     RELATIONSHIPS,
     SEGMENTATION,
@@ -245,12 +246,15 @@ def _metadata(parent, key, value):
     return ET.SubElement(parent, "metadata", key=key, value=str(value))
 
 
-def _native_parts(package, slots):
+def _native_parts(package, slots, selection=None):
     source = package.xml(PARTS, 4 * MIB)
-    if len(source.findall("plate")) != 1:
+    if selection is None and len(source.findall("plate")) != 1:
         raise ValueError("Conversion currently supports one source plate")
+    chosen = selection[2] if selection else source.find("plate")
     result = ET.Element("config")
     for old in source.findall("object"):
+        if selection and old.get("id") not in selection[1]:
+            continue
         obj = ET.SubElement(result, "object", id=old.attrib["id"])
         for original, item in [
             (old, obj),
@@ -267,13 +271,13 @@ def _native_parts(package, slots):
                 for part in old.findall("part")
             ],
         ]:
-            if item.get("subtype", "normal_part") != "normal_part":
+            if item.get("subtype", "normal_part") not in {"normal_part", "negative_part"}:
                 raise ValueError("Conversion requires printable model parts")
             for meta in original.findall("metadata"):
                 key, value = meta.get("key"), meta.get("value")
                 if key in {"name", "matrix"} and value is not None:
                     _metadata(item, key, value)
-                elif key == "extruder":
+                elif key == "extruder" and item.get("subtype") != "negative_part":
                     index = int(value)
                     if index:
                         if index not in slots:
@@ -285,13 +289,25 @@ def _native_parts(package, slots):
                 _metadata(obj, "extruder", slots.get(1, 1))
     plate = ET.SubElement(result, "plate")
     _metadata(plate, "plater_id", 1)
-    for original in source.findall("plate/model_instance"):
+    instance_order = {}
+    if selection:
+        for original in chosen.findall("model_instance"):
+            ident = int(original.find("metadata[@key='object_id']").get("value"))
+            number = int(original.find("metadata[@key='instance_id']").get("value"))
+            instance_order.setdefault(ident, []).append(number)
+        instance_order = {ident: sorted(numbers) for ident, numbers in instance_order.items()}
+    for original in chosen.findall("model_instance"):
         instance = ET.SubElement(plate, "model_instance")
         for key in ("object_id", "instance_id", "identify_id"):
             value = original.find(f"metadata[@key='{key}']")
             if value is not None:
-                _metadata(instance, key, int(value.attrib["value"]))
-    if source.find("assemble") is not None:
+                number = int(value.attrib["value"])
+                if key == "object_id":
+                    object_id = number
+                elif key == "instance_id" and selection:
+                    number = instance_order[object_id].index(number)
+                _metadata(instance, key, number)
+    if not selection and source.find("assemble") is not None:
         result.append(deepcopy(source.find("assemble")))
     return result
 
@@ -340,7 +356,7 @@ def _write_model_metadata(xml, fields):
         xml.endElement("metadata")
 
 
-def _native_model(raw, path, root, remap, metadata):
+def _native_model(raw, path, root, remap, metadata, selection=None, offset=(0, 0)):
     # A SAX pass avoids retaining hundreds of thousands of XML triangle elements.
     # Only geometry, placement and filament paint are carried into the new project.
     output = io.BytesIO()
@@ -377,10 +393,26 @@ def _native_model(raw, path, root, remap, metadata):
         "paint_color",
     }
 
+    skipped = 0
+    build_index = -1
+
     def start(qname, attrs):
+        nonlocal skipped, build_index
+        if skipped:
+            skipped += 1
+            return
         if not qname.startswith(CORE + "}"):
             raise ValueError("Unsupported native 3MF model extension")
         tag = qname.split("}", 1)[1]
+        if path == root and selection:
+            if tag == "item":
+                build_index += 1
+                if build_index not in selection[0]:
+                    skipped = 1
+                    return
+            if tag == "object" and attrs.get("id") not in selection[1]:
+                skipped = 1
+                return
         if tag == "metadata":
             return
         if tag not in elements or "pid" in attrs:
@@ -407,11 +439,22 @@ def _native_model(raw, path, root, remap, metadata):
                     "xmlns:BambuStudio": "http://schemas.bambulab.com/package/2021",
                 },
             )
+        if tag == "item" and path == root and selection:
+            matrix = [float(v) for v in selected.get("transform", "1 0 0 0 1 0 0 0 1 0 0 0").split()]
+            if len(matrix) != 12:
+                raise ValueError("Invalid build transform")
+            matrix[9] += offset[0]
+            matrix[10] += offset[1]
+            selected["transform"] = " ".join(map(str, matrix))
         xml.startElement(tag, selected)
         if tag == "model" and path == root:
             _write_model_metadata(xml, metadata)
 
     def end(qname):
+        nonlocal skipped
+        if skipped:
+            skipped -= 1
+            return
         tag = qname.split("}")[-1]
         if tag != "metadata":
             xml.endElement(tag)
@@ -439,7 +482,7 @@ def _relations(paths):
     return ET.tostring(root, encoding="utf-8")
 
 
-def _write_native(output, package, root, target_slots, metadata):
+def _write_native(output, package, root, target_slots, metadata, plate=None, scene=None):
     if SETTINGS in package.names:
         colors = json.loads(package.read(SETTINGS, 4 * MIB)).get("filament_colour", [])
     else:
@@ -458,7 +501,20 @@ def _write_native(output, package, root, target_slots, metadata):
         for i in range(1, len(colors) + 1):
             slots.setdefault(i, 1)
     remap = lru_cache(maxsize=32768)(lambda code: _remap_paint(code, slots))
-    parts = _native_parts(package, slots)
+    selection = None
+    offset = (0, 0)
+    if plate is not None:
+        from .plates import select_plate
+        model = _model(package, root, set())
+        selection = select_plate(package, model.root, root, plate)
+        # Match portable exports: center the selected plate as a group, preserving
+        # relative placements, rotations and Z heights. Convert mm back to model units.
+        offset = tuple(
+            (128 - (min(p[axis] for mesh in scene["meshes"] for p in mesh["vertices"])
+                    + max(p[axis] for mesh in scene["meshes"] for p in mesh["vertices"])) / 2) / model.unit
+            for axis in (0, 1)
+        )
+    parts = _native_parts(package, slots, selection)
     pending = [root]
     written = set()
     while pending:
@@ -467,7 +523,7 @@ def _write_native(output, package, root, target_slots, metadata):
             continue
         written.add(path)
         model, refs = _native_model(
-            package.read(path, MAX_MODEL_XML_BYTES), path, root, remap, metadata
+            package.read(path, MAX_MODEL_XML_BYTES), path, root, remap, metadata, selection, offset
         )
         output.writestr(path, model)
         if refs:
@@ -575,6 +631,7 @@ def convert_3mf(
     targets: list[str],
     *,
     scene=None,
+    plate: int | None = None,
     target="bambu",
     prediction: dict | None = None,
     mix_model: str | None = None,
@@ -611,11 +668,11 @@ def convert_3mf(
         metadata = _published_metadata(colors, components, fractions)
     else:
         raise ValueError("Unknown export target. Choose bambu or orca.")
-    scene = read_3mf(data) if scene is None else scene
+    scene = read_3mf(data, plate=plate) if scene is None else scene
     if {t["hex"] for t in scene["targets"]} != set(target_slots):
         raise ValueError("Recipe targets differ from the colors in this 3MF")
     for warning in scene["warnings"]:
-        if not warning.startswith("Preview geometry was simplified."):
+        if warning != NEGATIVE_WARNING and not warning.startswith("Preview geometry was simplified."):
             raise ValueError("Cannot convert this model. " + warning)
     buffer = io.BytesIO()
     with (
@@ -626,10 +683,12 @@ def convert_3mf(
         parts = None
         if PARTS in package.names:
             root = package.root_model()
-            parts = _write_native(output, package, root, target_slots, metadata)
+            parts = _write_native(output, package, root, target_slots, metadata, plate, scene)
         if parts is None:
+            if NEGATIVE_WARNING in scene["warnings"]:
+                raise ValueError("Cannot preserve negative volumes in this model format")
             root = MODEL
-            scene = read_3mf(data, simplify=False)
+            scene = read_3mf(data, simplify=False, plate=plate)
             parts = _write_portable(output, scene["meshes"], target_slots, metadata)
         output.writestr("_rels/.rels", _relations([root]))
         types = ET.Element(
