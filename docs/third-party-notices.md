@@ -16,9 +16,11 @@ notice is included in the package. [Packaged notice](../src/spoolsense_chroma/ra
 [pinned model source](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.3/src/libslic3r/FilamentMixerModel.hpp).
 
 The optional scanner extra pins MIT-licensed [biqu-td1s 1.0.0](https://github.com/j-mak/biqu-td1s)
-and BSD-licensed pyserial 3.5. The upstream TD1S MIT notice is included in
-`src/spoolsense_chroma/biqu-td1s-LICENSE.txt`; installed dependencies retain their
-own notices. See [scanner setup](scanner.md) for protocol and verification limits.
+and BSD-3-Clause-licensed [pyserial 3.5](https://github.com/pyserial/pyserial).
+The upstream notices are included in
+[`biqu-td1s-LICENSE.txt`](../src/spoolsense_chroma/biqu-td1s-LICENSE.txt) and
+[`pyserial-LICENSE.txt`](../src/spoolsense_chroma/pyserial-LICENSE.txt), both bundled
+in the Python package. Other installed dependencies retain their own notices. See [scanner setup](scanner.md) for protocol and verification limits.
 
 Open Filament Database's MIT notice is preserved in
 `docs/open-filament-database-LICENSE.txt` and the served static assets. The app

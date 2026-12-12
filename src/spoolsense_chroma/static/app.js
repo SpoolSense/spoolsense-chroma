@@ -1094,7 +1094,7 @@ async function searchSavedMeasurements(offset = 0) {
       button.addEventListener("click", () => {
         if (!savedMeasurementsDialog.open || !editor.open || savedMeasurementsEditorRevision !== editorRevision) return;
         if (entry.sample_type === "printed_sample") {
-          applyNixColor(entry.palette_values, entry.label);
+          applyNixColor(entry.palette_values, editorColor.scannerSpoolLabel || entry.label);
           savedMeasurementsDialog.close();
           return;
         }
@@ -1822,7 +1822,7 @@ const scannerStart = byId("scanner-start");
 const scannerSave = byId("scanner-save");
 const scannerApplyValues = byId("scanner-apply-values");
 let scannerDiscovery = 0;
-let scannerDeviceId = "";
+let hardwareScannerDeviceId = "";
 let scannerSession;
 
 async function discoverScanners(prefix) {
@@ -1832,31 +1832,37 @@ async function discoverScanners(prefix) {
   const refresh = byId(`${prefix}-refresh`);
   const status = byId(`${prefix}-status`);
   const current = () => generation === scannerDiscovery && dialog.open;
-  const placeholder = element("option", "", "Select a scanner");
+  const measuring = prefix === "scanner";
+  const placeholder = element("option", "", measuring ? "Saved TD1S unavailable" : "Select a scanner");
   placeholder.value = "";
   select.replaceChildren(placeholder);
   select.disabled = true;
   refresh.disabled = true;
   refresh.dataset.loading = "true";
   status.textContent = "Looking for scanners…";
-  if (prefix === "scanner") scannerStart.disabled = true;
+  if (measuring) scannerStart.disabled = true;
   try {
     const { available, devices, simulated, message } = await request("/api/scanner", { cache: "no-store" });
     if (!current()) return;
+    const selected = measuring ? scannerSession?.deviceId : hardwareScannerDeviceId;
     if (available) {
       for (const device of devices) {
+        if (measuring && device.id !== selected) continue;
         const option = element("option", "", device.label);
         option.value = device.id;
         select.append(option);
       }
     }
-    if (devices.some(({ id }) => id === scannerDeviceId)) select.value = scannerDeviceId;
-    else if (prefix === "hardware" && select.options.length === 2) select.selectedIndex = 1;
-    select.disabled = select.options.length < 2;
-    scannerDeviceId = select.value;
-    const connection = prefix === "scanner" && !select.value
+    const detected = select.options.length > 1;
+    if ([...select.options].some(option => option.value === selected) && selected) select.value = selected;
+    else if (!measuring && select.options.length === 2) select.selectedIndex = 1;
+    if (!measuring) {
+      select.disabled = !detected;
+      hardwareScannerDeviceId = select.value;
+    }
+    const connection = measuring && !select.value
       ? "Selected TD1S is unavailable. Reconnect it or select a device in Hardware."
-      : select.disabled ? (message || "No TD1S scanner detected.") : "TD1S scanner detected.";
+      : detected ? "TD1S scanner detected." : (message || "No TD1S scanner detected.");
     status.textContent = simulated ? `${connection} Simulation uses sample readings.` : connection;
   } catch (error) {
     if (current()) status.textContent = error.message;
@@ -1864,7 +1870,7 @@ async function discoverScanners(prefix) {
     if (current()) {
       delete refresh.dataset.loading;
       refresh.disabled = false;
-      if (prefix === "scanner") renderScanner(scannerSession);
+      if (measuring) renderScanner(scannerSession);
       document.dispatchEvent(new Event("scanner-devices-updated"));
     }
   }
@@ -1940,7 +1946,6 @@ function renderScanner(session) {
     if (capture?.inline_binding) scannerInventorySpool.textContent += ` · ${capture.inline_binding.printer_name} / ${capture.inline_binding.slot_name}`;
   }
   scannerSpool.disabled = Boolean(spool) || captureActive || session.inline;
-  scannerDevice.disabled = captureActive || scannerDevice.options.length < 2;
   scannerRefresh.disabled = captureActive || Boolean(scannerRefresh.dataset.loading);
   byId("scanner-close").disabled = session.pending === "saving";
   byId("scanner-cancel").hidden = !running;
@@ -1948,7 +1953,7 @@ function renderScanner(session) {
   byId("scanner-discard").hidden = !result;
   byId("scanner-discard").disabled = busy;
   scannerStart.hidden = running;
-  scannerStart.disabled = busy || !scannerDevice.value || (!session.inline && !spool && !scannerSpool.value.trim());
+  scannerStart.disabled = busy || scannerDevice.value !== session.deviceId || (!session.inline && !spool && !scannerSpool.value.trim());
   scannerStart.textContent = session.capture ? "Rescan" : "Start capture";
   scannerStart.classList.toggle("secondary", canSave);
   scannerStart.classList.toggle("primary", !canSave);
@@ -2133,11 +2138,8 @@ byId("hardware-close").addEventListener("click", () => {
 });
 for (const prefix of ["hardware", "scanner"]) {
   byId(`${prefix}-refresh`).addEventListener("click", () => discoverScanners(prefix));
-  byId(`${prefix}-device`).addEventListener("change", (event) => {
-    scannerDeviceId = event.target.value;
-    if (prefix === "scanner") renderScanner(scannerSession);
-  });
 }
+byId("hardware-device").addEventListener("change", event => { hardwareScannerDeviceId = event.target.value; });
 
 byId("measure-filament").addEventListener("click", () => {
   const device = measurementSelection();
@@ -2157,7 +2159,6 @@ byId("measure-filament").addEventListener("click", () => {
     });
     return;
   }
-  scannerDeviceId = device.device_id;
   const filament = {
     ...editorColor,
     name: byId("filament-name").value,
@@ -2167,7 +2168,7 @@ byId("measure-filament").addEventListener("click", () => {
     lab: labInputs.map(({ value }) => value),
   };
   const { inventory } = editorColor;
-  scannerSession = { slot: editSlot, revision: editorRevision, filament, inventory, pollGeneration: 0 };
+  scannerSession = { slot: editSlot, revision: editorRevision, deviceId: device.device_id, filament, inventory, pollGeneration: 0 };
   scannerApplyValues.value = "color-and-td";
   scannerSpool.value = editorColor.scannerSpoolLabel ?? "";
   byId("scanner-context").textContent = inventory ? `Slot ${editSlot}` : [`Slot ${editSlot}`, filament.name || "Unnamed filament", filament.manufacturer, filament.material].filter(Boolean).join(" · ");
@@ -2188,7 +2189,7 @@ byId("scanner-inline").addEventListener("change", (event) => {
 scannerForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const session = scannerSession;
-  if (!session || scannerStart.disabled || scannerStart.hidden) return;
+  if (!scannerSessionIsCurrent(session) || scannerStart.disabled || scannerStart.hidden || scannerDevice.value !== session.deviceId) return;
   session.spoolLabel = scannerSpool.value.trim();
   session.pending = "starting";
   session.capture = undefined;
@@ -2202,7 +2203,7 @@ scannerForm.addEventListener("submit", async (event) => {
     const calibrationId = byId("scanner-calibration").value;
     if (calibrationId && !byId("scanner-calibration-confirm").checked) throw new Error("Confirm the device setup before using this calibration.");
     const snapshot = await postJSON("/api/scanner/captures", {
-      device_id: scannerDevice.value, ...identity,
+      device_id: session.deviceId, ...identity,
       ...(calibrationId ? { calibration_id: calibrationId, calibration_confirmed: true } : {}),
     });
     const capture = { token: snapshot.token, snapshot };

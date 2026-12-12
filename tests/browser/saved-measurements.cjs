@@ -57,6 +57,7 @@ async function main() {
     await page.locator("#apply-filament").click();
     assert.equal(await page.locator("#edit-dialog").isVisible(), true);
     await page.locator("#filament-material").fill("PLA");
+    await page.locator("#filament-brand").fill("Fixture brand");
     const [solved] = await Promise.all([
       page.waitForResponse((r) => r.url().endsWith("/api/solve")),
       page.locator("#apply-filament").click(),
@@ -69,13 +70,18 @@ async function main() {
     assert.equal(loaded.material, "PLA");
     await slot.click();
     const beforeNix = await slot.textContent();
-    await page.locator("#choose-saved-measurement").click();
-    await page.locator("#saved-measurements-search").fill("Nix sample");
-    await page.getByText("Showing 1 of 1 saved readings.", { exact: true }).waitFor();
-    await page.locator("#saved-measurements-results button").click();
+    const chooseNix = async () => {
+      await page.locator("#choose-saved-measurement").click();
+      await page.locator("#saved-measurements-search").fill("Nix sample");
+      await page.getByText("Showing 1 of 1 saved readings.", { exact: true }).waitFor();
+      await page.locator("#saved-measurements-results button").click();
+    };
+    await chooseNix();
     assert.equal(await page.locator("#filament-hex").inputValue(), "#008855");
     assert.equal(await page.locator("#filament-td").inputValue(), "5.7");
     assert.equal(await page.locator("#filament-material").inputValue(), "PLA");
+    assert.equal(await page.locator("#filament-brand").inputValue(), "Fixture brand");
+    assert.equal(await page.evaluate(() => editorColor.scannerSpoolLabel), "Saved spool 0");
     assert.deepEqual(await page.locator("#lab-l, #lab-a, #lab-b").evaluateAll(nodes => nodes.map(n => Number(n.value))), [48.123, -38.456, 20.789]);
     assert.equal(await slot.textContent(), beforeNix);
     const nixSolve = page.waitForRequest(r => r.url().endsWith("/api/solve"));
@@ -83,8 +89,17 @@ async function main() {
     const nixFilament = (await nixSolve).postDataJSON().filaments[0];
     assert.equal(nixFilament.hex, "#008855");
     assert.equal(nixFilament.td_mm, 5.7);
+    assert.equal(nixFilament.material, "PLA");
+    assert.equal(nixFilament.manufacturer, "Fixture brand");
     assert.equal(nixFilament.lab_provenance, "measured");
+    assert.notEqual(await slot.textContent(), beforeNix);
+    await page.getByRole("button", { name: /^Edit slot 2,/ }).click();
+    assert.equal(await page.evaluate(() => editorColor.scannerSpoolLabel), undefined);
+    await chooseNix();
+    assert.equal(await page.evaluate(() => editorColor.scannerSpoolLabel), "Nix sample");
+    await page.locator("#close-dialog").click();
     await slot.click();
+    assert.equal(await page.evaluate(() => editorColor.scannerSpoolLabel), "Saved spool 0");
     await page.locator("#choose-saved-measurement").click();
     await page.getByText("Showing 25 of 27 saved readings.", { exact: true }).waitFor();
     const search = page.locator("#saved-measurements-search");

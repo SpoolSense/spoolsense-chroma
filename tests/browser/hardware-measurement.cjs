@@ -13,6 +13,7 @@ const lab = [57.123456, -51.123456, 26.123456];
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     let devices = [first, selected];
+    let td1sDevices;
     let scans = 0, saves = 0;
     const discarded = [];
     let holdCapture, startedCapture;
@@ -20,6 +21,7 @@ const lab = [57.123456, -51.123456, 26.123456];
     const discoveryGate = new Promise(resolve => { releaseDiscovery = resolve; });
     await page.route("**/api/scanner", async route => {
       await discoveryGate;
+      if (td1sDevices) return route.fulfill({ json: { available: true, devices: td1sDevices, simulated: true } });
       await route.continue();
     });
     const reading = id => ({ id: String(id), scope: "spool", scope_id: "local:Example spool",
@@ -144,17 +146,50 @@ const lab = [57.123456, -51.123456, 26.123456];
     await page.locator("#hardware-measurement-save").click();
     await page.waitForFunction(() => document.querySelector("#hardware-measurement-status").textContent.startsWith("TD1S enabled."));
     await page.locator("#hardware-close").click();
+    const alternateTd1s = { id: "other-connected-td1s", label: "Other connected TD1S" };
+    td1sDevices = [alternateTd1s, { id: "simulated-td1s", label: "Selected TD1S" }];
     await slot().click();
     await page.locator("#measure-filament").click();
     await page.locator("#scanner-dialog").waitFor();
     await page.waitForFunction(() => document.querySelector("#scanner-device").value === "simulated-td1s");
     assert.equal(await page.locator("#nix-filament-dialog").isVisible(), false);
+    const scannerDevice = page.locator("#scanner-device");
+    assert.equal(await scannerDevice.isDisabled(), true);
+    assert.equal(await scannerDevice.locator(`option[value="${alternateTd1s.id}"]`).count(), 0);
+    await page.locator("#scanner-spool").fill("TD1S fixture spool");
+    assert.equal(await page.locator("#scanner-start").isEnabled(), true);
+    const submittedDevice = await page.locator("#scanner-form").evaluate((form, alternate) => {
+      const device = form.querySelector("#scanner-device");
+      const selectedId = device.value;
+      const option = new Option(alternate.label, alternate.id);
+      device.add(option);
+      device.value = alternate.id;
+      const fetch = window.fetch;
+      let submittedId = null;
+      window.fetch = (path, options) => {
+        if (path !== "/api/scanner/captures") return fetch(path, options);
+        submittedId = JSON.parse(options.body).device_id;
+        return Promise.reject(new Error("Intercepted test capture"));
+      };
+      try {
+        form.dispatchEvent(new Event("submit", { cancelable: true }));
+        return submittedId;
+      } finally {
+        window.fetch = fetch;
+        device.value = selectedId;
+        option.remove();
+      }
+    }, alternateTd1s);
+    assert.equal(submittedDevice, null);
     await page.request.post(`${url}/api/hardware/settings`, { data: { source: "td1s", enabled: true, device_id: "disconnected-td1s" } });
     await page.reload();
     await slot().click();
     await page.locator("#measure-filament").click();
     await page.waitForFunction(() => document.querySelector("#scanner-status").textContent.includes("Selected TD1S is unavailable"));
-    assert.equal(await page.locator("#scanner-device").inputValue(), "");
+    assert.equal(await scannerDevice.inputValue(), "");
+    assert.equal(await scannerDevice.isDisabled(), true);
+    assert.equal(await scannerDevice.locator("option").count(), 1);
+    await page.locator("#scanner-spool").fill("TD1S fixture spool");
     assert.equal(await page.locator("#scanner-start").isDisabled(), true);
     assert.deepEqual(errors, []);
     console.log("Hardware selection, Nix capture, retry, TD preservation, stale capture and TD1S routing passed.");

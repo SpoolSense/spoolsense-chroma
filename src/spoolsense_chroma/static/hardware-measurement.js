@@ -3,7 +3,7 @@ const byId = id => document.getElementById(id);
 let selection = { enabled: false, source: "td1s", device_id: "" };
 let supported = {};
 let ready = false;
-let loading = false;
+let settingsLoad;
 let savePending = false;
 let draftDevices = {};
 let restoringDevice = false;
@@ -23,7 +23,7 @@ function renderSelection() {
   const source = byId("hardware-measurement-source").value;
   byId("hardware-td1s").hidden = source !== "td1s" || !supported.td1s;
   byId("nix-hardware").hidden = source !== "nix" || !supported.nix;
-  const busy = loading || savePending;
+  const busy = Boolean(settingsLoad) || savePending;
   byId("hardware-measurement-source").disabled = busy;
   byId("hardware-measurement-save").disabled = busy;
   byId("hardware-measurement-disable").disabled = busy;
@@ -47,12 +47,17 @@ function restoreDevice(source = byId("hardware-measurement-source").value) {
 }
 
 async function loadMeasurementSelection() {
-  if (!Object.values(supported).some(Boolean) || loading || savePending) return;
-  loading = true;
+  if (!Object.values(supported).some(Boolean)) return;
   draftDevices = {};
+  if (savePending) return;
+  settingsLoad?.abort();
+  const load = new AbortController();
+  settingsLoad = load;
   renderSelection();
   try {
-    selection = await request("/api/hardware/settings");
+    const saved = await request("/api/hardware/settings", { signal: load.signal });
+    if (settingsLoad !== load) return;
+    selection = saved;
     ready = true;
     byId("hardware-measurement-source").value = selection.source;
     byId("hardware-measurement-status").textContent = selection.enabled
@@ -61,11 +66,14 @@ async function loadMeasurementSelection() {
     restoreDevice();
     document.dispatchEvent(new Event("measurement-selection-changed"));
   } catch (error) {
+    if (settingsLoad !== load) return;
     ready = false;
     byId("hardware-measurement-status").textContent = error.message;
   } finally {
-    loading = false;
-    renderSelection();
+    if (settingsLoad === load) {
+      settingsLoad = undefined;
+      renderSelection();
+    }
   }
 }
 
@@ -88,7 +96,7 @@ for (const [source, id] of [["td1s", "hardware-device"], ["nix", "nix-devices"]]
   });
 }
 async function saveMeasurementSelection(enabled) {
-  if (loading || savePending) return;
+  if (settingsLoad || savePending) return;
   const source = enabled ? byId("hardware-measurement-source").value : selection.source;
   const devices = byId(source === "nix" ? "nix-devices" : "hardware-device");
   const deviceId = enabled ? devices.value : selection.device_id;
