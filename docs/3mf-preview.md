@@ -12,12 +12,12 @@ Unresolved assignments, unsupported material properties and malformed paint appe
 
 ## Size and display limits
 
-The HTTP upload limit is 25 MiB. The Python reader accepts up to 32 MiB of ZIP data, 128 MiB of declared expanded data and 64 MiB per model XML. It accepts stored and deflated parts. Parsing takes place in memory with external entities and network access disabled. The following bounds apply during parsing.
+The HTTP upload limit is 64 MiB. The Python reader accepts up to 64 MiB of ZIP data, 256 MiB of declared expanded data and 128 MiB per model XML. It accepts stored and deflated parts. Parsing takes place in memory with external entities and network access disabled. The following bounds apply during parsing.
 
 - Up to 4,096 archive entries and 4,096 component visits, including build items.
-- Up to 32 component levels, 1.55 million XML elements and 30,000 non-geometry elements.
-- Up to one million placed paint-leaf triangles and 600,000 placed vertices.
-- Up to 256 target colors and 32,768 distinct face-property patterns per mesh.
+- Up to 32 component levels, 3.2 million XML elements and 30,000 non-geometry elements.
+- Up to five million placed paint-leaf triangles and four million placed vertices.
+- Up to 256 target colors and 65,536 distinct face-property patterns per mesh.
 
 Large scenes use vertex clustering toward a display budget of 28,000 faces. Each small part retains a minimum display budget of 16 faces. Target totals always use the original placed geometry including paint subdivisions. The Python call `read_3mf(data, simplify=False)` retains the full preview geometry. A format-preserving conversion must retain the source archive's mesh and project semantics.
 

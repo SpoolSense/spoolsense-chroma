@@ -17,6 +17,7 @@ from .colors import hex_to_srgb, srgb_to_hex
 from .limits import MAX_FILAMENTS
 from .reader import (
     CORE,
+    MAX_MODEL_XML_BYTES,
     MIB,
     MODEL_REL,
     PRODUCTION,
@@ -466,7 +467,7 @@ def _write_native(output, package, root, target_slots, metadata):
             continue
         written.add(path)
         model, refs = _native_model(
-            package.read(path, 64 * MIB), path, root, remap, metadata
+            package.read(path, MAX_MODEL_XML_BYTES), path, root, remap, metadata
         )
         output.writestr(path, model)
         if refs:
