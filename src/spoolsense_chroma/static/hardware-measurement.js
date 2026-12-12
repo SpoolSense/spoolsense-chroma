@@ -49,10 +49,10 @@ function restoreDevice(source = byId("hardware-measurement-source").value) {
 async function loadMeasurementSelection() {
   if (!Object.values(supported).some(Boolean) || loading || savePending) return;
   loading = true;
+  draftDevices = {};
   renderSelection();
   try {
     selection = await request("/api/hardware/settings");
-    draftDevices = {};
     ready = true;
     byId("hardware-measurement-source").value = selection.source;
     byId("hardware-measurement-status").textContent = selection.enabled
