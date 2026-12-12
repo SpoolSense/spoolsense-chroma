@@ -42,7 +42,7 @@ replaced by published metadata. Bambu export remains a separate printer-specific
 target with its own stock-profile requirement.
 
 Models are unsliced: the site never generates G-code or sends files to a printer.
-The same upload, geometry and single-plate limits apply as for Bambu export.
+The same upload and geometry limits apply as for Bambu export. For multi-plate projects, choose one plate in the workbench; its selected instances and negative parts are retained in the exported project.
 Private source assets and printer presets are not copied into the published
 file. Physical printing and color accuracy remain unverified.
 

@@ -86,6 +86,11 @@ measured Lab values in the filament editor to use your own measurements.
 Editing the hex value clears existing Lab measurements so the newly entered
 color is used. The editor identifies the active source of the prediction.
 
+Projects with multiple plates open a plate picker. Choose the plate to preview
+and convert; use **Change plate** to choose another. Exports contain only the
+selected build instances. Native negative parts are retained for the slicer,
+though the preview does not render their cutouts.
+
 ## Solve recipes from a settings file
 
 Use **Edit recipe** in a target's row to choose up to three physical slots and
