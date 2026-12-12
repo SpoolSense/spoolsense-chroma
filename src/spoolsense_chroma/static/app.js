@@ -2316,8 +2316,7 @@ function updateExportControls() {
   convertButton.querySelector("span").textContent = activeExport === "model" ? "Converting…" : "Download converted 3MF";
   const samples = byId("download-color-samples");
   samples.disabled = disabled;
-  samples.querySelector("span").textContent = activeExport === "color-samples" ? "Creating color samples…"
-    : `Download color samples ${scene?.targets.length > maxSwatchCount ? "ZIP" : "3MF"}`;
+  samples.querySelector("span").textContent = activeExport === "color-samples" ? "Creating color samples…" : "Download color samples";
   for (const button of byId("recipes").querySelectorAll(".recipe-sample")) button.disabled = disabled;
   const swatchButton = byId("download-swatches");
   swatchButton.disabled = disabled || !selectedSwatches.size;

@@ -1,12 +1,13 @@
 import io
 import json
+from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
 
 from spoolsense_chroma.app import create_app
-from spoolsense_chroma.reader import read_3mf
+from spoolsense_chroma.reader import CORE, read_3mf
 
 
 @pytest.mark.parametrize("count", [1, 3, 40])
@@ -49,6 +50,49 @@ def test_color_samples_keep_exact_recipes_and_split_large_sets(tmp_path, count):
                    for mesh in scene["meshes"])
     assert exported == targets
     assert not (tmp_path / "colors.sqlite3").exists()
+
+
+def test_orca_samples_split_at_distinct_mix_slot_limit(tmp_path):
+    targets = [f"#{i:06X}" for i in range(32)]
+    recipes = [
+        {"indices": [0, 1], "ratios": [p / 100, (100 - p) / 100]}
+        for p in range(10, 40)
+    ]
+    recipes.extend([
+        {"indices": [1, 0], "ratios": [0.9, 0.1]},
+        {"indices": [0, 1], "ratios": [0.4, 0.6]},
+    ])
+    body = {
+        "slicer": "orca",
+        "filaments": [{"name": "Black", "hex": "#000000"},
+                      {"name": "White", "hex": "#FFFFFF"}],
+    }
+    with TestClient(create_app(tmp_path / "colors.sqlite3", public=True)) as http:
+        single = http.post("/api/color-samples", json={
+            **body, "targets": targets[:31], "overrides": dict(zip(targets[:31], recipes[:31], strict=True)),
+        })
+        multiple = http.post("/api/color-samples", json={
+            **body, "targets": targets, "overrides": dict(zip(targets, recipes, strict=True)),
+        })
+    assert single.status_code == 200, single.text
+    assert single.headers["content-type"] == "model/3mf"
+    assert multiple.status_code == 200, multiple.text
+    assert multiple.headers["content-type"] == "application/zip"
+    with ZipFile(io.BytesIO(multiple.content)) as archive:
+        paths = sorted(name for name in archive.namelist() if name.endswith(".3mf"))
+        assert len(paths) == 2
+        expected = [(targets[:31], recipes[:31], 32), (targets[31:], recipes[31:], 3)]
+        for path, (plate_targets, plate_recipes, expected_slots) in zip(paths, expected, strict=True):
+            with ZipFile(io.BytesIO(archive.read(path))) as plate:
+                audit = json.loads(plate.read("Metadata/chroma_prediction.json"))
+                model = ET.fromstring(plate.read("3D/3dmodel.model"))
+            assert audit["targets"] == plate_targets
+            for actual, recipe in zip(audit["recipes"], plate_recipes, strict=True):
+                assert actual["indices"] == recipe["indices"]
+                assert actual["ratios"] == recipe["ratios"]
+            config = model.find(f"{{{CORE}}}metadata[@name='orca_published_config']")
+            settings = dict(line.split(" = ", 1) for line in config.text.splitlines())
+            assert len(settings["filament_colour"].split(";")) == expected_slots
 
 
 @pytest.mark.parametrize("targets", [[], ["#000000", "#000000"], [f"#{i:06X}" for i in range(257)]])

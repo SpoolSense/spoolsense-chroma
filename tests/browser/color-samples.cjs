@@ -70,7 +70,6 @@ const url = process.env.CHROMA_BROWSER_URL || "http://127.0.0.1:8003";
     }, { times: 1 });
     await page.getByRole("button", { name: "Load color test", exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll("#recipes tr").length === 40);
-    assert.match(await all.textContent(), /ZIP/);
     const multiple = await download(all);
     assert.equal(multiple.body.targets.length, 40);
     assert.equal(multiple.file.suggestedFilename(), "chroma-color-samples.zip");
