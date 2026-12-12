@@ -70,6 +70,7 @@ async function main() {
     }
 
     await slot.click();
+    await page.locator("#catalogue-picker summary").click();
     await page.getByRole("button", { name: /Fixture teal/ }).click();
     await page.getByLabel("Name", { exact: true }).fill("Edited fixture teal");
     assert.equal(await td.inputValue(), "6.4");
@@ -113,6 +114,7 @@ async function main() {
 
     await slot.click();
     await td.fill("9");
+    await page.locator("#catalogue-picker summary").click();
     await page.getByRole("button", { name: /Fixture white/ }).click();
     assert.equal(await td.inputValue(), "");
     await (await openScanner()).fill(label);
@@ -121,7 +123,7 @@ async function main() {
     assert.equal(await color.inputValue(), full.hex);
     assert.equal(await td.inputValue(), String(full.td_mm));
     assert.match(await colorSource.textContent(), /^Simulated TD1S measurement.*Lab derived from hex/);
-    await apply({ name: "Fixture white", manufacturer: "Fixture brand", material: "PLA", ...full });
+    await apply({ name: label, manufacturer: "Fixture brand", material: "PLA", ...full });
     const editorSpool = { spool_id: 7, spool_scope_id: "fixture-a:7", name: "Fixture spool", material: "PETG" };
     let capturedSpool;
     let inlineSaves = 0;

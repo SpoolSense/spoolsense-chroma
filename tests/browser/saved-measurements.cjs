@@ -42,6 +42,7 @@ async function main() {
     assert.equal(await page.locator("#saved-measurements-results img").count(), 0);
     await page.locator("#saved-measurements-more").click();
     await page.getByText("Showing 27 of 27 saved readings.", { exact: true }).waitFor();
+    assert.equal(await page.locator("#saved-measurements-results .catalogue-option").nth(25).evaluate(e => e === document.activeElement), true);
     // A first-page row must remain selectable after another page is appended.
     await page.locator("#saved-measurements-results .catalogue-option").first().click();
     assert.equal(await page.locator("#saved-measurements-dialog").isVisible(), false);

@@ -111,6 +111,7 @@ def saved_measurements_router(db_path: Path, *, public: bool) -> APIRouter:
             uri = db_path.resolve().as_uri() + "?mode=rw"
             with closing(sqlite3.connect(uri, uri=True)) as connection:
                 connection.create_function("casefold", 1, str.casefold, deterministic=True)
+                connection.execute("PRAGMA foreign_keys = ON")
                 with connection:
                     connection.execute("BEGIN IMMEDIATE")
                     record = connection.execute(
@@ -127,6 +128,15 @@ def saved_measurements_router(db_path: Path, *, public: bool) -> APIRouter:
                     ).fetchone()[0]
                     if latest != str(measurement_id):
                         raise HTTPException(409, "A newer reading was saved. Refresh Local filaments before removing it.")
+                    if connection.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                        "AND name = 'measurement_remote_status'"
+                    ).fetchone():
+                        connection.execute(
+                            "DELETE FROM measurement_remote_status WHERE measurement_id IN "
+                            "(SELECT id " + matching + ")",
+                            params,
+                        )
                     # Remove the eligible history together so an older reading does not reappear.
                     deleted = connection.execute(
                         "DELETE FROM measurements WHERE id IN (SELECT id " + matching + ")",

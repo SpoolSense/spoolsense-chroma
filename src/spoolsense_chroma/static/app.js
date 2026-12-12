@@ -1219,7 +1219,7 @@ async function searchSavedMeasurements(offset = 0) {
       results.append(row);
     }
     more.hidden = data.entries.length === 0 || savedMeasurementsOffset >= data.total;
-    if (offset) results.children[offset]?.focus();
+    if (offset) results.children[offset]?.querySelector(".catalogue-option")?.focus();
   } catch (error) {
     if (current()) status.textContent = error.message;
   } finally {
@@ -2397,7 +2397,7 @@ scannerSave.addEventListener("click", async () => {
     const scannerInput = !tdOnly && !capture.snapshot.simulated && measurement.source === "biqu-td1s"
       && !measurement.raw_data?.simulated && !Object.hasOwn(measurement.raw_data || {}, "device_calibration")
       ? scannerInputFor(values) : undefined;
-    fillEditor({ ...color, name: inventory ? name : session.spoolLabel.slice(0, 120), manufacturer, material, td_mm: values.td_mm, tdSource: source, scannerSpoolLabel: inventory ? undefined : session.spoolLabel, inventory, scannerInput });
+    fillEditor({ ...color, name: tdOnly || inventory ? name : session.spoolLabel.slice(0, 120), manufacturer, material, td_mm: values.td_mm, tdSource: source, scannerSpoolLabel: inventory ? undefined : session.spoolLabel, inventory, scannerInput });
     byId("save-catalogue").checked = false;
     updateEditorColorSource(`Measurement saved in Chroma's local ledger. ${editorLibraryOnly ? "You can close this window." : "Use filament to update the palette."}${inventory && !capture.snapshot.simulated ? " Open Integrations to review and save it to Spoolman." : ""} `);
     closeScanner();

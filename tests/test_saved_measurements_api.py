@@ -242,3 +242,33 @@ def test_remove_unknown_local_filament_does_not_create_storage(tmp_path):
     with local_client(db) as client:
         assert client.delete(f"/api/saved-measurements/{UUID(int=1)}").status_code == 404
     assert not db.exists()
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_remove_local_history_cleans_statuses_atomically(tmp_path, blocked):
+    db = tmp_path / "colors.sqlite3"
+    seed(db, reading(1), reading(2), reading(3, "Other"))
+    with sqlite3.connect(db) as connection:
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute(
+            "CREATE TABLE measurement_remote_status ("
+            "measurement_id TEXT PRIMARY KEY REFERENCES measurements(id), "
+            "status TEXT NOT NULL, message TEXT NOT NULL)"
+        )
+        connection.executemany(
+            "INSERT INTO measurement_remote_status VALUES (?, 'error', 'Fixture')",
+            [(str(UUID(int=i)),) for i in (1, 2, 3)],
+        )
+        if blocked:
+            connection.execute(
+                "CREATE TABLE retained_reference (measurement_id TEXT REFERENCES measurements(id))"
+            )
+            connection.execute("INSERT INTO retained_reference VALUES (?)", (str(UUID(int=1)),))
+    with local_client(db) as client:
+        response = client.delete(f"/api/saved-measurements/{UUID(int=2)}")
+    assert response.status_code == (503 if blocked else 200)
+    with sqlite3.connect(db) as connection:
+        expected = {str(UUID(int=i)) for i in ((1, 2, 3) if blocked else (3,))}
+        assert {row[0] for row in connection.execute("SELECT id FROM measurements")} == expected
+        assert {row[0] for row in connection.execute("SELECT measurement_id FROM measurement_remote_status")} == expected
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []

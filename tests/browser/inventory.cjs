@@ -105,6 +105,9 @@ async function connectionWorkflow(page) {
   const test = page.getByRole("button", { name: "Test connection" });
   const save = page.getByRole("button", { name: "Save settings" });
   const status = page.locator("#inventory-connection");
+  if (!await page.locator("#settings-dialog").evaluate(dialog => dialog.open)) {
+    await page.locator("#settings-open").click();
+  }
   await settings.click();
   await waitForText(page, "#inventory-connection", "Spoolman is unconfigured.");
   assert.deepEqual(tests, []);
@@ -124,6 +127,9 @@ async function connectionWorkflow(page) {
   await waitForText(page, "#inventory-connection", "Connected to Spoolman.");
   await waitForText(page, "#inventory-connection", "Server authentication configured.");
   await close.click();
+  if (!await page.locator("#settings-dialog").evaluate(dialog => dialog.open)) {
+    await page.locator("#settings-open").click();
+  }
   await settings.click();
   await waitForText(page, "#inventory-connection", "Spoolman is unconfigured.");
   assert.equal(await service.inputValue(), "");
@@ -151,6 +157,9 @@ async function connectionWorkflow(page) {
   assert.doesNotMatch(JSON.stringify(await page.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } }))), new RegExp(fixtureToken));
 
   await page.reload();
+  if (!await page.locator("#settings-dialog").evaluate(dialog => dialog.open)) {
+    await page.locator("#settings-open").click();
+  }
   await settings.click();
   await waitForText(page, "#inventory-connection", "Using saved Spoolman settings.");
   assert.equal(await service.inputValue(), serverUrl);
@@ -172,6 +181,7 @@ async function connectionWorkflow(page) {
   assert.deepEqual(saves.at(-1), { url: "", token: null, clear_token: false });
   await close.click();
 
+  await page.locator("#settings-close").click();
   await openSlot(page, 1);
   for (const state of [false, true]) {
     configured = state;
@@ -214,10 +224,16 @@ async function staleSettingsWorkflow(page) {
   const service = page.getByLabel("Spoolman URL");
   const test = page.getByRole("button", { name: "Test connection" });
   const status = page.locator("#inventory-connection");
+  if (!await page.locator("#settings-dialog").evaluate(dialog => dialog.open)) {
+    await page.locator("#settings-open").click();
+  }
   await settings.click();
   await firstLoadArrived.promise;
   assert.equal(await service.isDisabled(), true);
   await page.keyboard.press("Escape");
+  if (!await page.locator("#settings-dialog").evaluate(dialog => dialog.open)) {
+    await page.locator("#settings-open").click();
+  }
   await settings.click();
   await waitForText(page, "#inventory-connection", "Using Spoolman settings from the server environment.");
   assert.equal(await service.inputValue(), serverUrl);
@@ -294,7 +310,7 @@ async function selectionWorkflow(page) {
   assert.equal(await page.getByLabel("Hex color").inputValue(), values.hex);
   assert.match(await page.locator("#editor-inventory").textContent(), /catalogue #4086AD.*filament optical hex #306F7E.*spool optical TD 2\.1 mm.*Local spool measurement.*#317288.*TD 3\.2 mm/);
   assert.match(await page.locator("#editor-color-source").textContent(), /Local spool measurement.*measured CIELAB/);
-  assert.equal(await page.locator("#palette-slots .slot").first().getAttribute("aria-label"), "Edit slot 1, Cyan");
+  assert.equal(await page.locator("#palette-slots .slot").first().getAttribute("aria-label"), "Edit slot 1, PLA Cyan");
   const [solve] = await Promise.all([
     page.waitForResponse((response) => response.url().endsWith("/api/solve")),
     page.getByRole("button", { name: "Use filament" }).click(),
