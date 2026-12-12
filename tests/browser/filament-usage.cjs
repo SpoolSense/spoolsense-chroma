@@ -25,6 +25,7 @@ async function main() {
       };
     });
     const [initial] = await Promise.all([responseFor(page, "solve"), page.goto(url)]);
+    await page.locator("#advanced-toggle").click();
     const targets = initial.request().postDataJSON().targets;
     const first = targets[0];
     assert.equal(initial.request().postDataJSON().prefer_fewer_filaments, false);

@@ -201,6 +201,44 @@ def swatch_3mf(
     return buffer.getvalue()
 
 
+def color_sample_download(
+    filaments: list[dict], recipes: list[dict], targets: list[str], *,
+    target: str, warnings: list[str], mix_model: str,
+    prediction: dict | None = None, calibration: dict | None = None,
+    print_context: dict | None = None, response_profile: dict | None = None,
+) -> tuple[bytes, str]:
+    """Download one sample plate directly, or a ZIP of numbered sample plates."""
+    if not 1 <= len(targets) <= 256 or len(recipes) != len(targets):
+        raise ValueError("Supply one recipe for each of 1 to 256 target colors")
+    if len(targets) <= MAX_SWATCHES:
+        data = convert_3mf(
+            swatch_3mf(targets), filaments, recipes, targets, target=target,
+            prediction=prediction, mix_model=mix_model,
+            response_profile=response_profile, print_context=print_context,
+        )
+        filename = f"chroma-color-sample-{targets[0][1:]}.3mf" if len(targets) == 1 else "chroma-color-samples.3mf"
+        return data, filename
+    output = io.BytesIO()
+    with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+        archive.writestr("README.txt", (
+            "Chroma color samples\n\n"
+            "Open each plate's 3MF directly in the selected slicer. Recipes are already assigned.\n"
+            "Review filament mapping, print settings and placement before printing.\n"
+            "Each plate has its own numbered color key. Compare vertical faces, then\n"
+            "adjust recipes in Chroma and download new samples before printing the model.\n"
+        ))
+        for start in range(0, len(targets), MAX_SWATCHES):
+            batch = swatch_bundle(
+                filaments, recipes[start:start + MAX_SWATCHES], targets[start:start + MAX_SWATCHES],
+                target=target, warnings=warnings, mix_model=mix_model, prediction=prediction,
+                calibration=calibration, print_context=print_context, response_profile=response_profile,
+            )
+            with ZipFile(io.BytesIO(batch)) as plate:
+                for name in plate.namelist():
+                    archive.writestr(f"plate-{start // MAX_SWATCHES + 1:02d}/{name}", plate.read(name))
+    return output.getvalue(), "chroma-color-samples.zip"
+
+
 def swatch_bundle(
     filaments: list[dict],
     recipes: list[dict],

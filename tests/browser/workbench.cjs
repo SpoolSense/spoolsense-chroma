@@ -31,6 +31,7 @@ async function main() {
     await page.goto(process.env.CHROMA_BROWSER_URL || "http://127.0.0.1:8000");
     const rows = page.locator("#recipes tr");
     await rows.first().waitFor();
+    await page.locator("#advanced-toggle").click();
     const swatchChecks = rows.getByRole("checkbox");
     const defaults = await swatchChecks.count();
     assert.equal(defaults, 16);

@@ -72,8 +72,10 @@
             <label for="conversion-slicer">Slicer</label>
             <select id="conversion-slicer" aria-describedby="conversion-target conversion-note" disabled></select>
             <button type="button" id="convert" class="button primary" disabled>↓ <span>Download converted 3MF</span></button>
+            <button type="button" id="download-color-samples" class="button secondary" aria-describedby="color-samples-help" disabled>↓ <span>Download color samples 3MF</span></button>
             <span id="conversion-target"></span>
           </div>
+          <p class="table-note" id="color-samples-help">Print a sample of every recipe before printing the model, or use Download sample on an individual row. Samples use the displayed mixes. Compare their sides, then use Advanced → Edit recipe to adjust a mix and test again.</p>
           <p class="table-note" id="conversion-note" role="status">Checking slicer availability…</p>
           <p class="table-note" id="conversion-warning" hidden>Slicer color previews may differ from the printed result. <span id="conversion-warning-bambu" hidden>In Bambu Studio, check the filament mapping in the Send print job dialog.</span></p>
           <button type="button" id="advanced-toggle" class="button secondary" aria-expanded="false" aria-controls="advanced-settings">Advanced</button>
@@ -105,11 +107,11 @@
           <div id="warning-list" class="warnings" role="status"></div>
           <p class="table-note" id="difference-note">Uncalibrated print estimate. ΔE₀₀ is the predicted color difference. Lower values indicate closer matches.</p>
           <p class="table-note" id="print-calibration-active" role="status" hidden></p>
-          <div class="export-bar">
+          <div class="export-bar" data-advanced-only hidden>
             <button type="button" id="download-swatches" class="button secondary" aria-describedby="swatch-help swatch-selection" disabled>↓ <span>Download test swatches</span></button>
             <span id="swatch-selection" role="status"></span>
           </div>
-          <p class="table-note" id="swatch-help">Select target colors below to download a numbered test print and its color key for the chosen slicer. <span id="swatch-pinning-help" hidden>The export keeps the displayed recipes and marks those assignments as overrides in the color key.</span></p>
+          <p class="table-note" id="swatch-help" data-advanced-only hidden>Select target colors below to download a numbered test print and its color key for the chosen slicer. <span id="swatch-pinning-help" hidden>The export keeps the displayed recipes and marks those assignments as overrides in the color key.</span></p>
           <div class="table-scroll">
             <table aria-labelledby="results-heading" aria-describedby="difference-note">
               <thead><tr><th scope="col">Target</th><th scope="col">Predicted</th><th scope="col">Filament mix</th><th scope="col">ΔE₀₀</th></tr></thead>
