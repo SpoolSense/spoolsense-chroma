@@ -1,0 +1,23 @@
+{
+  "build": {"objectid": "7", "transform": "1 0 0 0 1 0 0 0 1 20 30 0"},
+  "components": [
+    {"objectid": "1", "path": "/3D/Objects/cubes.model"},
+    {"objectid": "2", "path": "/3D/Objects/cubes.model", "transform": "0 1 0 -1 0 0 0 0 1 6 0 0"}
+  ],
+  "assembly": {"id": "7", "name": "Painted cube pair", "extruder": "3"},
+  "parts": [
+    {"id": "1", "subtype": "normal_part", "name": "Split-paint cube"},
+    {"id": "2", "subtype": "normal_part", "name": "Part-assigned cube", "extruder": "5"}
+  ],
+  "instance": {"object_id": "7", "instance_id": "0", "identify_id": "17"},
+  "placement": {
+    "object_id": "7",
+    "instance_id": "0",
+    "transform": "1 0 0 0 1 0 0 0 1 20 30 0",
+    "offset": "0 0 0"
+  },
+  "paint": {
+    "1": {"4": "0C1C1", "5": "1C"},
+    "2": {"2": "1C"}
+  }
+}

@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spoolsense-chroma"
+version = "0.99.0"
+description = "Convert multicolor 3MF projects to mixed filaments."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+dependencies = [
+    "colour-science>=0.4.6,<0.5",
+    "fastapi",
+    "httpx",
+    "lxml",
+    "numpy",
+    "python-multipart",
+    "uvicorn",
+]
+
+[project.optional-dependencies]
+nix = ["pyserial==3.5"]
+scanner = ["biqu-td1s==1.0.0", "pyserial==3.5"]
+rfid = ["paho-mqtt>=2.1,<3"]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "ruff",
+]
+
+[project.scripts]
+spoolsense-chroma = "spoolsense_chroma.cli:main"
+
+[tool.setuptools.package-data]
+spoolsense_chroma = ["static/*", "nix-coupon.3mf", "*-LICENSE.txt", "rahb-polymixer.json", "nix-session.bin", "nix-session-NOTICE.txt"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

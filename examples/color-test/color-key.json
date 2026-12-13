@@ -1,0 +1,94 @@
+{
+  "title": "Chroma color reference",
+  "height_mm": 7.2,
+  "columns": 4,
+  "rows": 4,
+  "footprint_mm": [
+    80,
+    80
+  ],
+  "base_color": "#FFFFFF",
+  "number_color": "#000000",
+  "tiles": [
+    {
+      "number": 1,
+      "name": "Cyan",
+      "hex": "#159EBB"
+    },
+    {
+      "number": 2,
+      "name": "Yellow",
+      "hex": "#E8C839"
+    },
+    {
+      "number": 3,
+      "name": "Magenta",
+      "hex": "#C43F83"
+    },
+    {
+      "number": 4,
+      "name": "Black",
+      "hex": "#000000"
+    },
+    {
+      "number": 5,
+      "name": "White",
+      "hex": "#FFFFFF"
+    },
+    {
+      "number": 6,
+      "name": "Red",
+      "hex": "#E53935"
+    },
+    {
+      "number": 7,
+      "name": "Green",
+      "hex": "#43A047"
+    },
+    {
+      "number": 8,
+      "name": "Blue",
+      "hex": "#3949AB"
+    },
+    {
+      "number": 9,
+      "name": "Orange",
+      "hex": "#FB8C00"
+    },
+    {
+      "number": 10,
+      "name": "Purple",
+      "hex": "#8E24AA"
+    },
+    {
+      "number": 11,
+      "name": "Light pink",
+      "hex": "#F4B6C2"
+    },
+    {
+      "number": 12,
+      "name": "Gray",
+      "hex": "#808080"
+    },
+    {
+      "number": 13,
+      "name": "Teal",
+      "hex": "#398F89"
+    },
+    {
+      "number": 14,
+      "name": "Brown",
+      "hex": "#865D43"
+    },
+    {
+      "number": 15,
+      "name": "Light gray",
+      "hex": "#BFBFBF"
+    },
+    {
+      "number": 16,
+      "name": "Dark gray",
+      "hex": "#505050"
+    }
+  ]
+}

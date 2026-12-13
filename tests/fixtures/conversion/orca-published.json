@@ -1,0 +1,52 @@
+{
+  "orca_published": "1",
+  "orca_published_keys": ["enable_mixed_color_sublayer"],
+  "orca_published_material_keys": [
+    {"slot": 0, "keys": [], "publish_type": true, "type": "PLA", "publish_color": true, "color": "#EFE3CF"},
+    {"slot": 1, "keys": [], "publish_type": true, "type": "PLA", "publish_color": true, "color": "#164B7A"},
+    {"slot": 2, "keys": [], "publish_type": true, "type": "PLA", "publish_color": true, "color": "#A0322D"},
+    {
+      "slot": 3,
+      "keys": [
+        "filament_is_mixed",
+        "filament_mixed_components",
+        "filament_mixed_sublayer_ratios",
+        "filament_mixed_gradient",
+        "filament_mixed_gradient_per_part",
+        "filament_mixed_gradient_range",
+        "filament_mixed_gradient_curve"
+      ],
+      "publish_type": false,
+      "type": "",
+      "publish_color": true,
+      "color": "#7654A0"
+    },
+    {
+      "slot": 4,
+      "keys": [
+        "filament_is_mixed",
+        "filament_mixed_components",
+        "filament_mixed_sublayer_ratios",
+        "filament_mixed_gradient",
+        "filament_mixed_gradient_per_part",
+        "filament_mixed_gradient_range",
+        "filament_mixed_gradient_curve"
+      ],
+      "publish_type": false,
+      "type": "",
+      "publish_color": true,
+      "color": "#9E9A60"
+    }
+  ],
+  "orca_published_config": {
+    "enable_mixed_color_sublayer": "1",
+    "filament_colour": "#EFE3CF;#164B7A;#A0322D;#7654A0;#9E9A60",
+    "filament_is_mixed": "0,0,0,1,1",
+    "filament_mixed_components": ";;;1,2,3;1,2",
+    "filament_mixed_sublayer_ratios": ";;;0.31,0.28,0.41;0.35,0.65",
+    "filament_mixed_gradient": "0,0,0,0,0",
+    "filament_mixed_gradient_per_part": "0,0,0,0,0",
+    "filament_mixed_gradient_range": ";;;;",
+    "filament_mixed_gradient_curve": ";;;;"
+  }
+}

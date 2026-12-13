@@ -1,0 +1,39 @@
+Chroma color reference — 16 fixed sRGB targets
+
+80 x 80 mm footprint; four rows of four towers on one shared base.
+White base: 80 x 80 x 1.2 mm. Each upright tower: 8 x 8 x 6 mm.
+Total height: 7.2 mm. Raised black numbers identify the colored towers.
+Rows from front (low Y) to back: 1–4, 5–8, 9–12, 13–16.
+
+ 1  Cyan         #159EBB
+ 2  Yellow       #E8C839
+ 3  Magenta      #C43F83
+ 4  Black        #000000
+ 5  White        #FFFFFF
+ 6  Red          #E53935
+ 7  Green        #43A047
+ 8  Blue         #3949AB
+ 9  Orange       #FB8C00
+10  Purple       #8E24AA
+11  Light pink   #F4B6C2
+12  Gray         #808080
+13  Teal         #398F89
+14  Brown        #865D43
+15  Light gray   #BFBFBF
+16  Dark gray    #505050
+
+Upload this 3MF to Chroma or choose Load color test. Configure your actual
+filaments and download the converted 3MF for your slicer. Check physical
+slot mapping, nozzle/process settings, bed placement and sliced preview.
+All targets are converted normally: no brand, printer, or slot is assumed.
+Black and white are target endpoints, not forced single-filament controls.
+The original target is a digital color; a filament palette may not match it.
+
+Keep the towers upright. Inspect their vertical faces under consistent
+lighting at the same viewing distance. Do not judge blends only from the top.
+The base and numbers use the same white and black targets as towers 5 and 4.
+This is a custom visual screening print, not a certified color standard,
+physical swatch measurement or automatic calibration of your printer.
+Physical printing of this revision has not yet been verified.
+
+Original project geometry, distributed under GPL-3.0-only.

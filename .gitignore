@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 venv/
 .env
+compose.override.yaml
 *.egg-info/
 dist/
 build/
@@ -16,3 +17,12 @@ htmlcov/
 *.db
 .DS_Store
 /data/
+/profiles/
+*.inventory-settings.json
+*.inventory-settings.json.*.tmp
+*.printer-settings.json
+*.printer-settings.json.*.tmp
+*.inline-settings.json
+*.inline-settings.json.*.tmp
+*.rfid-settings.json
+*.rfid-settings.json.*.tmp

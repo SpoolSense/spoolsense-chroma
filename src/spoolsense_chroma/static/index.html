@@ -1,0 +1,663 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f6f2">
+  <title>SpoolSense Chroma · Color workbench</title>
+  <link rel="icon" type="image/png" href="/static/chroma-icon.png">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/hardware-measurement.js" defer></script>
+  <script src="/static/color-wheel.js" defer></script>
+  <script src="/static/sample-measurement.js" defer></script>
+  <script src="/static/app.js" defer></script>
+  <script src="/static/integrations.js" defer></script>
+  <script src="/static/reader.js" defer></script>
+  <script src="/static/inline.js" defer></script>
+  <script src="/static/nix.js" type="module"></script>
+  <script src="/static/device-calibration.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><img class="brand-logo" src="/static/chroma-logo.png" alt="SpoolSense Chroma" width="216" height="72"></div>
+    <span class="local"><i></i> 3MF workbench</span>
+  </header>
+  <main>
+    <div class="intro">
+      <div>
+        <h1>Color workbench</h1>
+        <p>Preview a multicolor 3MF and find recipes for your loaded filaments.</p>
+      </div>
+      <div class="actions">
+        <button type="button" id="settings-open" class="button secondary" aria-haspopup="dialog">Settings</button>
+        <button type="button" id="local-filaments-open" class="button secondary" aria-haspopup="dialog" hidden>Local filaments</button>
+        <button type="button" id="sample-measurement-open" class="button secondary" aria-haspopup="dialog" hidden>Take measurement</button>
+        <button type="button" id="load-demo" class="button secondary">Load color test</button>
+        <a id="download-reference" class="button secondary" href="/api/demo.3mf" download><span aria-hidden="true">↓</span> Download reference 3MF</a>
+        <button type="button" id="upload" class="button primary"><span aria-hidden="true">↑</span> Open 3MF</button>
+        <input type="file" id="file" accept=".3mf,application/vnd.ms-package.3dmanufacturing-3dmodel+xml" hidden>
+      </div>
+    </div>
+    <p id="status" role="status" class="status"></p>
+    <div class="workspace">
+      <div class="main-column">
+        <section class="panel preview" aria-labelledby="preview-heading">
+          <div class="panel-head">
+            <div><h2 id="preview-heading">Model preview</h2><p id="model-label">Opening built-in model…</p><button type="button" id="change-plate" class="button secondary" hidden>Change plate</button></div>
+            <div class="view-controls" aria-label="Preview controls">
+              <button type="button" id="zoom-out" class="button secondary" aria-label="Zoom out">−</button>
+              <button type="button" id="zoom-in" class="button secondary" aria-label="Zoom in">+</button>
+              <button type="button" id="reset" class="button secondary" aria-label="Reset view">↺ <span>Reset view</span></button>
+            </div>
+          </div>
+          <p id="reference-note" class="table-note" hidden>The numbered tiles have fixed target colors. Recipes use your loaded filaments. Compare the vertical faces after printing.</p>
+          <div class="viewer-pair">
+            <div class="viewer" id="viewer">
+              <canvas id="model" tabindex="0" aria-label="Original 3D model. Arrow keys rotate, plus and minus zoom, Home resets the view."></canvas>
+              <span class="viewer-title">Original</span>
+              <p id="viewer-message" class="viewer-message" hidden></p>
+              <span id="model-metrics" class="model-metrics"></span>
+            </div>
+            <div class="viewer" id="prediction-viewer">
+              <canvas id="prediction-model" tabindex="0" aria-label="Predicted 3D model. Arrow keys rotate, plus and minus zoom, Home resets the view."></canvas>
+              <span class="viewer-title">Converted color preview</span>
+              <p id="prediction-message" class="viewer-message">Waiting for recipes…</p>
+              <span class="viewer-help">Drag to rotate · Scroll to zoom</span>
+            </div>
+          </div>
+        </section>
+        <section class="panel results" aria-labelledby="results-heading">
+          <div class="panel-head">
+            <div><h2 id="results-heading">Color recipes</h2><p id="results-summary" role="status">Calculating with the loaded palette…</p></div>
+            <button type="button" class="button secondary" id="download" data-advanced-only hidden disabled>↓ <span>Recipe JSON</span></button>
+          </div>
+          <div class="export-bar">
+            <label for="conversion-slicer">Slicer</label>
+            <select id="conversion-slicer" aria-describedby="conversion-target conversion-note" disabled></select>
+            <button type="button" id="convert" class="button primary" disabled>↓ <span>Download converted 3MF</span></button>
+            <button type="button" id="download-color-samples" class="button secondary" aria-describedby="color-samples-help" disabled>↓ <span>Download color samples</span></button>
+            <span id="conversion-target"></span>
+          </div>
+          <p class="table-note" id="color-samples-help">Print a sample of every recipe before printing the model, or use Download sample on an individual row. Download coupon on a row creates a 40 × 24 × 4 mm Nix fixture coupon; keep it upright and retain its brim. Both use the displayed mixes. Compare their sides, then use Advanced → Edit recipe to adjust a mix and test again.</p>
+          <p class="table-note" id="conversion-note" role="status">Checking slicer availability…</p>
+          <p class="table-note" id="conversion-warning" hidden>Slicer color previews may differ from the printed result. <span id="conversion-warning-bambu" hidden>In Bambu Studio, check the filament mapping in the Send print job dialog.</span></p>
+          <button type="button" id="advanced-toggle" class="button secondary" aria-expanded="false" aria-controls="advanced-settings">Advanced</button>
+          <p id="automatic-prediction-note" class="table-note" role="status" hidden></p>
+          <p id="custom-prediction-note" class="table-note" role="status" hidden></p>
+          <div id="advanced-settings" hidden>
+          <div class="recipe-preference">
+            <label>Prediction method <select id="prediction-mode"><option value="automatic">Automatic</option><option value="color-only">Color-based estimate</option><option value="td1s-sidewall">TD1S sidewall estimate (preview)</option><option value="td-experimental">Color + TD (experimental)</option><option value="spool-response" id="response-mode-option" disabled>Printed response (experimental)</option></select></label>
+          </div>
+          <p id="scanner-prediction-note" class="table-note" hidden>Use the original TD1S color and transmission distance from the same reading in each slot. This preview estimates printed color without a printed response profile. Accuracy on other spools and print settings still needs validation.</p>
+          <button type="button" id="response-profile-open" class="button secondary" aria-haspopup="dialog">Printed response profile</button>
+          <button type="button" id="print-calibration" class="button secondary" aria-haspopup="dialog">Print calibration</button>
+          <p id="response-profile-active" class="table-note" role="status" hidden></p>
+          <fieldset id="td-prediction-options" hidden>
+            <legend>TD sensitivity experiment</legend>
+            <label>Assumed optical path (mm) <input id="td-path" type="number" min="0.001" max="5" step="any" value="0.2"></label>
+            <label>Assumed cross-band fraction (0–1) <input id="td-cross-band" type="number" min="0" max="1" step="any" value="0.5"></label>
+            <p class="form-help">Trial assumptions, not measured geometry or slicer layer height. This model has not been validated against printed colors. Missing TD uses the color-based estimate for that recipe. The comparison below uses the same recipe in both models.</p>
+            <p id="prediction-settings-error" class="form-error" role="alert" hidden></p>
+          </fieldset>
+          <div class="recipe-preference">
+            <label class="checkbox"><input type="checkbox" id="prefer-fewer-filaments"> Prefer fewer filament slots</label>
+            <label id="filament-tolerance-option" hidden>Maximum extra ΔE₀₀ per automatic color <input type="number" id="filament-tolerance" min="0" max="5" step="any" value="2" aria-describedby="filament-tolerance-help filament-tolerance-error"></label>
+          </div>
+          <p id="filament-tolerance-help" class="table-note" hidden>Choose a tolerance from 0 to 5. Manual recipes keep their assigned slots. Actual filament changes and purge depend on slicing.</p>
+          <p id="filament-tolerance-error" class="table-note form-error" role="alert" hidden></p>
+          </div>
+          <p id="filament-usage" class="table-note" role="status" hidden></p>
+          <div id="warning-list" class="warnings" role="status"></div>
+          <p class="table-note" id="difference-note">Uncalibrated print estimate. ΔE₀₀ is the predicted color difference. Lower values indicate closer matches.</p>
+          <p class="table-note" id="print-calibration-active" role="status" hidden></p>
+          <div class="export-bar" data-advanced-only hidden>
+            <button type="button" id="download-swatches" class="button secondary" aria-describedby="swatch-help swatch-selection" disabled>↓ <span>Download test swatches</span></button>
+            <span id="swatch-selection" role="status"></span>
+          </div>
+          <p class="table-note" id="swatch-help" data-advanced-only hidden>Select target colors below to download a numbered test print and its color key for the chosen slicer. <span id="swatch-pinning-help" hidden>The export keeps the displayed recipes and marks those assignments as overrides in the color key.</span></p>
+          <div class="table-scroll">
+            <table aria-labelledby="results-heading" aria-describedby="difference-note">
+              <thead><tr><th scope="col">Target</th><th scope="col">Predicted</th><th scope="col">Filament mix</th><th scope="col">ΔE₀₀</th></tr></thead>
+              <tbody id="recipes"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      <aside class="panel palette" aria-labelledby="palette-heading">
+        <div class="panel-head">
+          <div><h2 id="palette-heading">Physical palette</h2><p id="palette-summary"></p></div>
+          <span class="capacity" id="capacity"></span>
+        </div>
+        <div id="palette-slots" class="slots"></div>
+        <div class="palette-actions">
+          <button type="button" class="button secondary" id="add-slot">+ <span>Add filament</span></button>
+          <button type="button" class="button secondary" id="palette-advisor" aria-haspopup="dialog" aria-describedby="palette-advisor-availability" disabled>Find an extra color</button>
+          <button type="button" class="button text-button" id="restore-black" hidden>Restore black</button>
+        </div>
+        <div class="palette-note">
+          <strong>Check your slot order</strong>
+          <p>Match the slots shown here to your printer. Removing a filament shifts every slot below it up one position.</p>
+          <p id="material-warning" class="material-warning" role="status"></p>
+          <p id="palette-advisor-availability" hidden></p>
+        </div>
+      </aside>
+    </div>
+    <footer>
+      <span>Models are processed by this server and discarded after processing.</span>
+      <span>Catalogue data from <a href="https://filamentcolors.xyz/" target="_blank" rel="noopener noreferrer">filamentcolors.xyz</a> and <a href="https://openfilamentdatabase.org/" target="_blank" rel="noopener noreferrer">Open Filament Database</a>.</span>
+    </footer>
+  </main>
+  <dialog id="settings-dialog" aria-labelledby="settings-heading">
+    <div class="dialog-head"><h2 id="settings-heading">Settings</h2><button type="button" id="settings-close" class="button secondary" aria-label="Close settings">×</button></div>
+    <div class="dialog-body">
+      <div class="settings-connections">
+        <button type="button" id="inventory-settings" class="button secondary" aria-haspopup="dialog" hidden>Spoolman</button>
+        <button type="button" id="integrations-open" class="button secondary" aria-haspopup="dialog" hidden>Integrations</button>
+        <button type="button" id="hardware-settings" class="button secondary" aria-haspopup="dialog" hidden>Hardware</button>
+      </div>
+      <section class="catalogue" aria-labelledby="catalogue-heading">
+        <div class="catalogue-header">
+          <h3 id="catalogue-heading">Filament catalogue</h3>
+          <button type="button" class="button secondary" id="catalogue-sync" hidden>Download catalogue</button>
+        </div>
+        <label for="catalogue-database">Filament database</label>
+        <select id="catalogue-database" disabled></select>
+        <p class="catalogue-status" id="catalogue-credit" hidden><a id="catalogue-credit-link" target="_blank" rel="noopener noreferrer"></a><span id="catalogue-description"></span></p>
+        <p id="catalogue-source" class="catalogue-status" role="status"></p>
+      </section>
+    </div>
+  </dialog>
+  <dialog id="palette-advisor-dialog" aria-labelledby="palette-advisor-heading">
+    <div class="dialog-head"><h2 id="palette-advisor-heading">Find an extra color</h2><button type="button" id="palette-advisor-close" class="button secondary" aria-label="Close palette advisor">×</button></div>
+    <div class="dialog-body">
+      <p id="palette-advisor-source" class="form-help"></p>
+      <p id="palette-advisor-status" class="form-help" role="status"></p>
+      <dl id="palette-advisor-baseline" class="advisor-metrics" hidden></dl>
+      <ul id="palette-advisor-warnings" class="advisor-warnings" hidden></ul>
+      <div id="palette-advisor-results" class="advisor-results"></div>
+    </div>
+  </dialog>
+  <dialog id="recipe-dialog" aria-labelledby="recipe-heading" aria-describedby="recipe-target">
+    <div class="dialog-head"><h2 id="recipe-heading">Edit recipe</h2><button type="button" id="recipe-close" class="button secondary" aria-label="Close recipe editor">×</button></div>
+    <form id="recipe-form" class="dialog-body" novalidate>
+      <div class="recipe-preview-grid">
+        <div><h3>Target</h3><p id="recipe-target" class="swatch-cell"></p></div>
+        <div><h3>Predicted mix</h3><p id="recipe-preview" class="swatch-cell"></p></div>
+      </div>
+      <p id="recipe-preview-status" class="form-help" role="status"></p>
+      <p class="form-help">Use one to three distinct slots totaling 100%. Set a share to 0% to leave that filament out; used shares must be whole percentages of at least 10%.</p>
+      <div class="recipe-editor-mix">
+        <label>Filament 1 <select id="recipe-slot-1" autofocus></select></label>
+        <label>Share 1 (%) <input id="recipe-share-1" aria-describedby="recipe-share-total recipe-error" type="number" min="0" max="100" step="10"></label>
+        <label>Filament 2 <select id="recipe-slot-2"></select></label>
+        <label>Share 2 (%) <input id="recipe-share-2" aria-describedby="recipe-share-total recipe-error" type="number" min="0" max="100" step="10"></label>
+        <label>Filament 3 <select id="recipe-slot-3"></select></label>
+        <label>Share 3 (%) <input id="recipe-share-3" aria-describedby="recipe-share-total recipe-error" type="number" min="0" max="100" step="10"></label>
+      </div>
+      <p id="recipe-share-total" class="form-help" role="status"></p>
+      <p id="recipe-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" id="recipe-revert" class="button secondary" hidden>Use automatic recipe</button>
+        <button type="submit" id="recipe-apply" class="button primary">Apply recipe</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="response-profile-dialog" aria-labelledby="response-profile-heading">
+    <div class="dialog-head"><h2 id="response-profile-heading">Printed response profile</h2><button type="button" id="response-profile-close" class="button secondary" aria-label="Close printed response">×</button></div>
+    <div class="dialog-body">
+      <p>Experimental estimates from printed sidewalls. A profile uses separate printed-color estimates and optical strength factors for its recorded spools and print settings. It does not change saved scanner readings or calibrate the device.</p>
+      <label>Load printed response JSON <input type="file" id="response-profile-file" accept=".json,application/json"></label>
+      <p id="response-profile-status" class="form-help" role="status"></p>
+      <section id="response-profile-review" hidden>
+        <h3 id="response-profile-name"></h3>
+        <dl id="response-profile-facts" class="calibration-facts"></dl>
+        <p id="response-profile-match" class="form-help"></p>
+        <button type="button" id="response-profile-palette" class="button secondary">Load recorded filament palette</button>
+        <p class="form-help">Loading the recorded palette replaces this workbench's slots with the profile's original filament values. Saved measurements stay unchanged.</p>
+        <label class="checkbox"><input type="checkbox" id="response-profile-confirm"> I am using these physical spools in this order and the recorded print settings</label>
+        <p class="form-help">Activation selects this prediction method and clears any active measured-recipe calibration. The profile's factors affect predictions; exported filament percentages still describe the physical recipe.</p>
+        <div class="calibration-actions">
+          <button type="button" id="response-profile-download" class="button secondary">Download profile</button>
+          <button type="button" id="response-profile-activate" class="button primary" disabled>Activate printed response</button>
+        </div>
+      </section>
+      <button type="button" id="response-profile-clear" class="button secondary" disabled>Clear active printed response</button>
+    </div>
+  </dialog>
+
+  <dialog id="print-calibration-dialog" aria-labelledby="print-calibration-heading">
+    <div class="dialog-head"><h2 id="print-calibration-heading">Print calibration</h2><button type="button" id="print-calibration-close" class="button secondary" aria-label="Close print calibration">×</button></div>
+    <div class="dialog-body">
+      <div id="print-calibration-current" class="calibration-current" hidden>
+        <p id="print-calibration-current-name" role="status"></p>
+        <button type="button" id="print-calibration-clear" class="button secondary">Clear active profile</button>
+      </div>
+      <div class="calibration-files">
+        <label>Load calibration profile <input type="file" id="print-calibration-profile-file" accept=".json,application/json"></label>
+        <label>Import swatch color key <input type="file" id="print-calibration-key-file" accept=".json,application/json" aria-describedby="print-calibration-key-help"></label>
+        <p id="print-calibration-key-help" class="form-help">Extract color-key.json from a Download test swatches ZIP.</p>
+      </div>
+      <p id="print-calibration-file-status" class="form-help" role="status"></p>
+      <section id="print-calibration-review" class="calibration-section" aria-labelledby="print-calibration-review-name" hidden>
+        <h3 id="print-calibration-review-name" tabindex="-1"></h3>
+        <dl id="print-calibration-context" class="calibration-facts"></dl>
+        <p id="print-calibration-export-context" class="form-help"></p>
+        <h4>Held-out print runs</h4>
+        <dl id="print-calibration-evaluation" class="calibration-facts"></dl>
+        <p id="print-calibration-palette-check" class="form-help" role="status"></p>
+        <label class="checkbox"><input type="checkbox" id="print-calibration-confirm"> I am using the same physical spools and print settings</label>
+        <div class="dialog-actions">
+          <button type="button" id="print-calibration-download" class="button secondary">Download profile</button>
+          <button type="button" id="print-calibration-activate" class="button primary" disabled>Activate profile</button>
+        </div>
+        <p id="print-calibration-activate-status" class="form-help" role="status"></p>
+      </section>
+      <form id="print-calibration-form" class="calibration-section" novalidate hidden>
+        <h3>Build a calibration profile</h3>
+        <fieldset id="print-calibration-fields" class="calibration-fields">
+          <div class="form-grid">
+            <label>Profile name <input id="print-calibration-name" maxlength="160" required></label>
+            <label>Measurement instrument <input id="print-calibration-instrument" maxlength="160" required></label>
+            <label>Printer <input id="print-calibration-printer" maxlength="160" required></label>
+            <label>Print process <input id="print-calibration-process" maxlength="160" required></label>
+            <label>Nozzle diameter (mm) <input id="print-calibration-nozzle" type="number" min="0" step="any" required></label>
+            <label>Layer height (mm) <input id="print-calibration-layer" type="number" min="0" step="any" required></label>
+            <label>Slicer <select id="print-calibration-slicer"><option value="orca">OrcaSlicer</option><option value="bambu">Bambu Studio</option></select></label>
+          </div>
+          <label>Physical spool IDs, one per line in slot order <textarea id="print-calibration-spools" rows="4" spellcheck="false" required aria-describedby="print-calibration-palette-help"></textarea></label>
+          <p id="print-calibration-palette-help" class="form-help"></p>
+          <div class="form-grid">
+            <label>Default lookup print run <input id="print-calibration-lookup-run" maxlength="160"></label>
+            <label>Default holdout print run <input id="print-calibration-holdout-run" maxlength="160"></label>
+          </div>
+          <p class="form-help">Enter CIELAB D65/2° readings from the upright tile faces. Lookup readings supply measured recipe colors. Use a separately printed holdout run to evaluate those recipes.</p>
+          <div id="print-calibration-tiles"></div>
+          <div class="dialog-actions"><button type="submit" class="button primary">Build profile</button></div>
+        </fieldset>
+        <p id="print-calibration-build-status" class="form-help" role="status"></p>
+      </form>
+    </div>
+  </dialog>
+  <dialog id="edit-dialog" aria-labelledby="edit-heading">
+    <div class="dialog-head"><h2 id="edit-heading">Edit filament</h2><button type="button" id="close-dialog" class="button secondary" aria-label="Close filament editor">×</button></div>
+    <div class="dialog-body">
+      <div id="selected-filament" class="selected-filament" aria-live="polite"></div>
+      <form id="filament-form">
+        <div class="catalogue-header filament-header">
+          <h3>Filament details</h3>
+          <button type="button" id="choose-saved-measurement" class="button secondary" aria-haspopup="dialog" hidden>Choose local filament</button>
+          <button type="button" id="choose-inventory" class="button secondary" aria-haspopup="dialog" hidden>Choose from Spoolman</button>
+          <button type="button" id="choose-rfid" class="button secondary" aria-haspopup="dialog" hidden>Identify desk spool</button>
+        </div>
+        <div class="form-grid">
+          <label>Name <input id="filament-name" required maxlength="120"></label>
+          <label>Brand <input id="filament-brand" maxlength="120"></label>
+          <label>Material <input id="filament-material" required maxlength="60"></label>
+          <div class="filament-color-controls" role="group" aria-label="Choose filament color">
+            <div class="color-wheel-row">
+              <div id="filament-color-wheel" class="color-wheel" role="slider" tabindex="0" aria-label="Color wheel" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0" aria-describedby="color-wheel-help">
+                <span id="color-wheel-marker" class="color-wheel-marker" aria-hidden="true"></span>
+              </div>
+              <label class="color-brightness">Brightness
+                <input id="filament-brightness" type="range" min="0" max="100" value="100" step="1" aria-label="Color brightness">
+                <output id="filament-brightness-value" for="filament-brightness">100%</output>
+              </label>
+            </div>
+            <div class="color-wheel-details">
+              <span id="filament-color-preview" class="color-preview" role="img" aria-label="Selected color"></span>
+              <label>Hex color <input id="filament-hex" required pattern="#[0-9A-Fa-f]{6}" placeholder="#0599AD" maxlength="7" aria-describedby="hex-help"></label>
+              <button type="button" id="filament-eyedropper" class="button secondary" hidden>Pick screen color</button>
+            </div>
+            <p id="color-wheel-help" class="form-help">Drag on the wheel to choose a color. Left/right arrow keys change hue; up/down change saturation.</p>
+          </div>
+        </div>
+        <p id="hex-help" class="form-help">Choose a color or enter its hex code. Screen colors are estimates. Changing the color clears the CIELAB fields. Enter all three values after setting the hex color to use measured CIELAB.</p>
+        <fieldset><legend>CIELAB (optional)</legend>
+          <div class="form-grid lab-grid">
+            <label>L* <input id="lab-l" type="number" min="0" max="100" step="any"></label>
+            <label>a* <input id="lab-a" type="number" step="any"></label>
+            <label>b* <input id="lab-b" type="number" step="any"></label>
+          </div>
+        </fieldset>
+        <p id="editor-color-source" class="form-help" role="status"></p>
+        <label>Transmission distance (TD) in mm (optional) <input id="filament-td" type="number" min="0" step="any" aria-describedby="editor-td-source"></label>
+        <p id="editor-td-source" class="form-help" role="status" hidden></p>
+        <div id="editor-inventory" class="inventory-detail" hidden></div>
+        <label class="checkbox" id="save-catalogue-option" hidden><input type="checkbox" id="save-catalogue"> Save to local catalogue</label>
+        <p id="form-error" class="form-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button type="button" id="remove-slot" class="button text-button destructive" hidden>Remove filament</button>
+          <button type="button" id="measure-filament" class="button secondary" aria-haspopup="dialog" hidden>Measure filament</button>
+          <button type="submit" class="button primary" id="apply-filament">Use filament</button>
+        </div>
+        <p id="measurement-device-hint" class="form-help" hidden>Enable a measurement device in Settings → Hardware to measure this filament.</p>
+      </form>
+      <details class="catalogue" id="catalogue-picker">
+        <summary>Choose from catalogue</summary>
+        <label for="catalogue-search">Search catalogue</label>
+        <input type="search" id="catalogue-search" placeholder="Color name, hex, brand, or material" maxlength="120" autofocus>
+        <div class="form-grid catalogue-filters">
+          <label>Filter by brand <input type="search" id="catalogue-brand" placeholder="Exact brand name" maxlength="120"></label>
+          <label>Filter by material or type <input type="search" id="catalogue-type" placeholder="e.g. PLA or PLA+" maxlength="60"></label>
+        </div>
+        <p id="catalogue-status" role="status" class="catalogue-status"></p>
+        <div id="catalogue-results" class="catalogue-results"></div>
+        <button type="button" class="button secondary" id="catalogue-more" aria-controls="catalogue-results" hidden>Load more</button>
+      </details>
+    </div>
+  </dialog>
+  <dialog id="saved-measurements-dialog" aria-labelledby="saved-measurements-heading">
+    <div class="dialog-head"><h2 id="saved-measurements-heading">Local filaments</h2><button type="button" id="saved-measurements-close" class="button secondary" aria-label="Close saved measurements">×</button></div>
+    <div class="dialog-body">
+      <p id="saved-measurements-help">Saved TD1S filament readings and Nix printed-sample measurements.</p>
+      <button type="button" id="local-filaments-add" class="button primary">Add measured filament</button>
+      <p class="form-help">For readings attached to Spoolman spools, use Choose from Spoolman.</p>
+      <label for="saved-measurements-search">Search saved spool labels</label>
+      <input type="search" id="saved-measurements-search" maxlength="256" placeholder="e.g. white-pla2" autofocus>
+      <p id="saved-measurements-status" class="form-help" role="status"></p>
+      <div id="saved-measurements-results" class="catalogue-results"></div>
+      <button type="button" id="saved-measurements-more" class="button secondary" hidden>Load more saved readings</button>
+    </div>
+  </dialog>
+  <dialog id="integrations-dialog" aria-labelledby="integrations-heading">
+    <div class="dialog-head"><h2 id="integrations-heading">Printer connections and measurements</h2><button type="button" id="integrations-close" class="button secondary" aria-label="Close integrations">×</button></div>
+    <div class="dialog-body">
+      <p class="form-help">Connections belong to this Chroma server. Anyone who can reach this private instance can use them. Chroma never sends printer commands.</p>
+      <h3>Printers</h3>
+      <div id="printer-connections"></div>
+      <button type="button" id="printer-add" class="button secondary">Add printer connection</button>
+      <button type="button" id="printer-save" class="button primary">Save connections</button>
+      <p id="printer-settings-status" class="form-help" role="status"></p>
+      <div id="printer-snapshots"></div>
+      <h3>Desk RFID reader</h3>
+      <p class="form-help">Use a separate SpoolSense scanner that is not listed in middleware's printer configuration. The scanner may still apply pending tag deductions and sync with Spoolman through its own firmware.</p>
+      <form id="rfid-settings-form" autocomplete="off">
+        <label>Scanner device ID (six hex characters)<input id="rfid-device" maxlength="6" pattern="[0-9a-fA-F]{6}"></label>
+        <label>Scanner host and optional port<input id="rfid-host" placeholder="scanner.example.invalid"></label>
+        <label>MQTT broker host (optional)<input id="rfid-broker" placeholder="broker.example.invalid"></label>
+        <label>MQTT port<input id="rfid-port" type="number" min="1" max="65535" value="1883"></label>
+        <label>MQTT username<input id="rfid-username" autocomplete="off"></label>
+        <label>MQTT password<input id="rfid-password" type="password" autocomplete="new-password"></label>
+        <label class="checkbox"><input id="rfid-clear-password" type="checkbox"> Clear saved MQTT password</label>
+        <label class="checkbox"><input id="rfid-trust-spoolman" type="checkbox"> This scanner uses the same Spoolman server configured in Chroma; trust its spool IDs</label>
+        <p class="form-help">Otherwise Chroma requires the tag UID to match an active spool. Changing Chroma's Spoolman server requires confirming this setting again.</p>
+        <p class="form-help">With a broker configured, Chroma uses MQTT. Otherwise it polls the scanner's read-only HTTP status. To disconnect, clear the device, both hosts and username, clear the saved password, and uncheck spool-ID trust.</p>
+        <button type="submit" id="rfid-save" class="button primary">Save reader settings</button>
+      </form>
+      <p id="rfid-settings-status" class="form-help" role="status"></p>
+      <h3>Inline TD1S mappings</h3>
+      <p class="form-help">Map each inline device to the physical slot it feeds. Inline capture requires a verified loaded Spoolman spool; staged and last-known assignments cannot be used.</p>
+      <div id="inline-mappings"></div>
+      <button type="button" id="inline-add" class="button secondary">Add inline device</button>
+      <button type="button" id="inline-save" class="button primary">Save inline mappings</button>
+      <p id="inline-status" class="form-help" role="status"></p>
+      <h3>Approved Spoolman measurements</h3>
+      <p class="form-help">Choose a Spoolman spool before measuring. Approved readings stay in Chroma until you explicitly save them to Spoolman here. Catalog colors remain unchanged.</p>
+      <button type="button" id="measurement-refresh" class="button secondary">Refresh measurements</button>
+      <div id="measurement-sync-list"></div>
+      <button type="button" id="measurement-more" class="button secondary" hidden>Load more measurements</button>
+      <p id="measurement-sync-status" class="form-help" role="status"></p>
+    </div>
+  </dialog>
+  <dialog id="rfid-dialog" aria-labelledby="rfid-heading">
+    <div class="dialog-head"><h2 id="rfid-heading">Identify desk spool</h2><button type="button" id="rfid-close" class="button secondary" aria-label="Close RFID identification">×</button></div>
+    <div class="dialog-body">
+      <p class="form-help">Present the spool on your separate desk reader. Choose from Spoolman manually if the tag is unknown.</p>
+      <p id="rfid-status" role="status"></p>
+      <div id="rfid-spool"></div>
+      <button type="button" id="rfid-use" class="button primary" disabled>Use this spool</button>
+    </div>
+  </dialog>
+  <dialog id="measurement-save-dialog" aria-labelledby="measurement-save-heading">
+    <div class="dialog-head"><h2 id="measurement-save-heading">Save measurement to Spoolman</h2><button type="button" id="measurement-save-close" class="button secondary" aria-label="Close measurement save">×</button></div>
+    <div class="dialog-body">
+      <p id="measurement-save-target"></p>
+      <dl id="measurement-save-values" class="scanner-reading"></dl>
+      <p id="measurement-save-fields" class="form-help"></p>
+      <label id="measurement-create-option" class="checkbox"><input type="checkbox" id="measurement-create-fields"> Create the missing spool fields listed above in Spoolman</label>
+      <p id="measurement-save-status" class="form-help" role="status"></p>
+      <button type="button" id="measurement-save-confirm" class="button primary">Save to this spool</button>
+    </div>
+  </dialog>
+  <dialog id="inventory-settings-dialog" aria-labelledby="inventory-settings-heading">
+    <div class="dialog-head"><h2 id="inventory-settings-heading">Spoolman settings</h2><button type="button" id="inventory-settings-close" class="button secondary" aria-label="Close Spoolman settings">×</button></div>
+    <form id="inventory-settings-form" class="dialog-body" autocomplete="off">
+      <label for="inventory-url">Spoolman URL</label>
+      <input id="inventory-url" type="url" maxlength="2048" placeholder="https://inventory.example.invalid" aria-describedby="inventory-url-help" spellcheck="false" disabled>
+      <p id="inventory-url-help" class="form-help">Use a URL reachable from the Chroma server. Leave blank to disconnect.</p>
+      <label for="inventory-token">Bearer token (optional)</label>
+      <input id="inventory-token" type="password" maxlength="4096" autocomplete="new-password" aria-describedby="inventory-token-help" disabled>
+      <p id="inventory-token-help" class="form-help"></p>
+      <label id="inventory-clear-token-option" class="checkbox" hidden><input id="inventory-clear-token" type="checkbox" disabled> Clear configured token</label>
+      <p id="inventory-connection" class="form-help" role="status"></p>
+      <div class="dialog-actions">
+        <button type="button" id="inventory-test" class="button secondary" disabled>Test connection</button>
+        <button type="submit" id="inventory-save" class="button primary" disabled>Save settings</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="inventory-picker" aria-labelledby="inventory-picker-heading">
+    <div class="dialog-head"><h2 id="inventory-picker-heading">Choose from Spoolman</h2><button type="button" id="inventory-picker-close" class="button secondary" aria-label="Close Spoolman picker">×</button></div>
+    <div class="dialog-body">
+      <label for="inventory-search">Search inventory</label>
+      <input id="inventory-search" type="search" maxlength="120" placeholder="Filament name, id:17 or #RRGGBB" autofocus>
+      <div class="form-grid catalogue-filters">
+        <label>Filter inventory by brand <input id="inventory-brand" type="search" maxlength="120"></label>
+        <label>Filter inventory by material <input id="inventory-material" type="search" maxlength="60"></label>
+      </div>
+      <p id="inventory-results-status" class="form-help" role="status"></p>
+      <div id="inventory-results" class="catalogue-results inventory-results"></div>
+      <button type="button" id="inventory-more" class="button secondary" aria-controls="inventory-results" hidden>Load more spools</button>
+      <p id="inventory-selection" class="form-help" role="status"></p>
+    </div>
+  </dialog>
+  <form id="reference-form"></form>
+  <dialog id="nix-filament-dialog" aria-labelledby="nix-filament-heading">
+    <div class="dialog-head"><h2 id="nix-filament-heading">Measure filament · Nix Mini 3</h2><button type="button" id="nix-filament-close" class="button secondary" aria-label="Close Nix measurement">×</button></div>
+    <div class="dialog-body">
+      <p id="nix-filament-context"></p>
+      <p>Place the Nix flat against a printed sample made entirely from this spool. Use a surface large enough to cover the opening. For sidewall colors, measure a sidewall.</p>
+      <label for="nix-filament-label">Printed sample's spool label</label>
+      <input id="nix-filament-label" maxlength="120" required>
+      <p class="form-help">Use a unique label for this physical spool. Reuse it for later readings.</p>
+      <p id="nix-filament-status" class="form-help" role="status"></p>
+      <button type="button" id="nix-filament-capture" class="button secondary" disabled>Scan printed sample</button>
+      <div id="nix-filament-result" hidden>
+        <div class="form-grid"><div><h3>Current color</h3><p id="nix-filament-current"></p></div><div><h3>Captured color</h3><p><span id="nix-filament-swatch" class="swatch" aria-hidden="true"></span> <code id="nix-filament-hex"></code></p></div></div>
+        <p id="nix-filament-lab"></p>
+        <p class="form-help">Nix measures surface color, not transmission distance. Saving keeps this printed-sample reading in Chroma and fills the filament editor. Any existing TD stays unchanged. Choose Use filament there to update the palette.</p>
+        <button type="button" id="nix-filament-save" class="button primary">Save measurement and use color</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="sample-measurement-dialog" aria-labelledby="sample-measurement-heading">
+    <div class="dialog-head"><h2 id="sample-measurement-heading">Take measurement</h2><button type="button" id="sample-measurement-close" class="button secondary" aria-label="Close sample measurement">×</button></div>
+    <div class="dialog-body">
+      <p>Place the Nix flat against the cooled coupon's large printed face, covering the sensor opening. Disconnect the phone app before measuring.</p>
+      <p id="sample-measurement-status" class="form-help" role="status"></p>
+      <div class="dialog-actions">
+        <button type="button" id="sample-measurement-capture" class="button primary" disabled>Measure</button>
+        <button type="button" id="sample-measurement-hardware" class="button secondary" hidden>Select Nix in Hardware</button>
+      </div>
+      <section id="sample-measurement-result" aria-labelledby="sample-measurement-result-heading" hidden>
+        <h3 id="sample-measurement-result-heading">Measured color</h3>
+        <p><span id="sample-measurement-swatch" class="swatch" aria-hidden="true"></span> <code id="sample-measurement-hex"></code></p>
+        <p id="sample-measurement-lab"></p>
+        <p id="sample-measurement-time" class="form-help"></p>
+        <button type="button" id="sample-measurement-download" class="button secondary">Download measurement</button>
+      </section>
+      <p class="form-help">This reading stays here until the page is reloaded. Download it to keep a copy. It does not change the physical palette or save a local filament.</p>
+    </div>
+  </dialog>
+
+  <dialog id="hardware-dialog" aria-labelledby="hardware-heading">
+    <div class="dialog-head"><h2 id="hardware-heading">Hardware</h2><button type="button" id="hardware-close" class="button secondary" aria-label="Close hardware settings">×</button></div>
+    <div class="dialog-body">
+      <label for="hardware-measurement-source">Measurement device</label>
+      <select id="hardware-measurement-source" disabled><option value="td1s">TD1S · loose filament color and TD</option><option value="nix">Nix Mini 3 · printed-sample color</option></select>
+      <p class="form-help">Select a connected device below, then save to enable it. Measure filament uses this selection. The setting is saved on this Chroma server.</p>
+      <section id="hardware-td1s">
+      <label for="hardware-device">TD1S scanner</label>
+      <select id="hardware-device" class="scanner-device" aria-describedby="hardware-status" disabled></select>
+      <p id="hardware-status" class="form-help" role="status"></p>
+      <button type="button" id="device-calibration-open" class="button secondary">Device calibration</button>
+      <details class="scanner-calibration-guide">
+        <summary>TD1S calibration and reference checks</summary>
+        <p>Device calibration in Chroma builds a software correction from known reference samples. It preserves the device's reported values and does not change its firmware. Hardware calibration in HueForge or the AJAX tool is separate; rebuild Chroma profiles after changing it.</p>
+        <p><a href="https://ajax-3d.com/td1-td1s-color-calibration-guide/" target="_blank" rel="noopener noreferrer">AJAX calibration guide</a> · <a href="https://ajax-3d.com/resources/" target="_blank" rel="noopener noreferrer">AJAX tools and resources</a></p>
+        <p>To check readings, edit a filament slot, choose Measure filament, capture a sample, then open Reference check. Compare numbers against a reference for that physical sample. Catalogue colors and TD values may differ from your spool.</p>
+        <p>A repeatable reading does not prove accuracy. Chroma's reference check reports differences without correcting readings. Software device calibration and printed-color calibration are separate steps.</p>
+      </details>
+      <div class="dialog-actions"><button type="button" id="hardware-refresh" class="button secondary">Refresh devices</button></div>
+      </section>
+      <section id="nix-hardware" aria-labelledby="nix-heading" hidden>
+        <h3 id="nix-heading">Nix Mini 3 USB</h3>
+        <p class="form-help">Test the connection and color reading. Place the Nix flat on a gray card or sample with the opening fully covered, and disconnect the phone app. A test does not calibrate the device, change filament colors, or save a reading automatically.</p>
+        <button type="button" id="nix-detect" class="button secondary" aria-describedby="nix-status">Detect Nix</button>
+        <p id="nix-status" class="form-help" role="status"></p>
+        <label for="nix-devices">Nix USB device</label>
+        <select id="nix-devices" disabled><option value="">Detect a device first</option></select>
+        <p id="nix-setup" class="form-help"></p>
+        <button type="button" id="nix-capture" class="button primary" disabled>Test Nix</button>
+        <p id="nix-capture-status" class="form-help" role="status"></p>
+        <div id="nix-result" hidden>
+          <p id="nix-result-label"></p>
+          <label for="nix-reference">View color reference</label>
+          <select id="nix-reference"><option value="D65">D65 / 2°</option><option value="D50">D50 / 2°</option></select>
+          <p><span id="nix-swatch" class="swatch" aria-hidden="true"></span> <code id="nix-hex"></code></p>
+          <p id="nix-lab"></p>
+          <p id="nix-details" class="form-help"></p>
+          <p class="form-help">Experimental surface measurement. One scan does not establish repeatability or accuracy. Saving keeps D65/2° Lab and both references in the local measurement ledger; it does not change the filament palette or TD1S readings.</p>
+          <div class="dialog-actions">
+            <button type="button" id="nix-discard" class="button secondary">Discard reading</button>
+            <button type="button" id="nix-download" class="button secondary">Download reading JSON</button>
+            <button type="button" id="nix-save" class="button primary">Save printed measurement</button>
+          </div>
+        </div>
+        <details>
+          <summary>Saved Nix measurements</summary>
+          <button type="button" id="nix-history-refresh" class="button secondary">Refresh saved readings</button>
+          <p id="nix-history-status" class="form-help" role="status"></p>
+          <label for="nix-history">Recent printed samples</label>
+          <select id="nix-history"><option value="">No saved reading selected</option></select>
+        </details>
+      </section>
+      <div class="hardware-selection-actions">
+        <button type="button" id="hardware-measurement-save" class="button primary" disabled>Save hardware selection</button>
+        <button type="button" id="hardware-measurement-disable" class="button secondary" hidden>Disable measurements</button>
+        <p id="hardware-measurement-status" class="form-help" role="status"></p>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="device-calibration-dialog" aria-labelledby="device-calibration-heading">
+    <div class="dialog-head"><h2 id="device-calibration-heading">Device calibration</h2><button type="button" id="device-calibration-close" class="button secondary" aria-label="Close device calibration">×</button></div>
+    <div class="dialog-body">
+      <p>Build a Chroma software correction using independently known references for the same physical samples. Catalogue swatches and colors sampled from photographs are not calibrated references. This does not change the device.</p>
+      <p>Use at least three fit samples spanning dark to light in every RGB channel (two for TD only), plus a separate validation sample. Use varied colors to check color accuracy. Validation must fall within the fitted range. A saved profile is selected explicitly when measuring a filament.</p>
+      <form id="device-calibration-form">
+        <fieldset id="device-calibration-fields">
+          <label>Device <select id="device-calibration-device" required></select></label>
+          <label>Profile name <input id="device-calibration-name" maxlength="256" required></label>
+          <label>Device setup (firmware and hardware calibration state) <input id="device-calibration-setup" maxlength="256" required></label>
+          <label>Reference source and measurement conditions <input id="device-calibration-source" maxlength="256" required></label>
+          <label class="checkbox"><input type="checkbox" id="device-calibration-color" checked> Correct color</label>
+          <label class="checkbox"><input type="checkbox" id="device-calibration-td"> Correct transmission distance</label>
+          <div id="device-calibration-samples"></div>
+          <button type="button" id="device-calibration-add" class="button secondary">Add reference sample</button>
+          <button type="submit" class="button secondary">Preview correction</button>
+        </fieldset>
+      </form>
+      <p id="device-calibration-status" role="status"></p>
+      <div id="device-calibration-results"></div>
+      <button type="button" id="device-calibration-save" class="button primary" disabled>Save reviewed profile</button>
+      <label>Saved device profiles <select id="device-calibration-saved"><option value="">Select a profile to export</option></select></label>
+      <button type="button" id="device-calibration-export" class="button secondary" disabled>Download profile</button>
+    </div>
+  </dialog>
+  <dialog id="plate-dialog" aria-labelledby="plate-heading">
+    <div class="dialog-head"><h2 id="plate-heading">Choose a plate</h2></div>
+    <div class="dialog-body">
+      <p>This project has multiple plates. Choose one to preview and convert.</p>
+      <label for="plate-choice">Plate</label>
+      <select id="plate-choice"></select>
+      <div class="dialog-actions">
+        <button type="button" id="plate-cancel" class="button secondary">Cancel</button>
+        <button type="button" id="plate-load" class="button">Load plate</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="scanner-dialog" aria-labelledby="scanner-heading">
+    <div class="dialog-head"><h2 id="scanner-heading">Measure filament · TD1S</h2><button type="button" id="scanner-close" class="button secondary" aria-label="Close measurement">×</button></div>
+    <div class="dialog-body">
+      <p id="scanner-context" class="scanner-context"></p>
+      <form id="scanner-form">
+        <label class="checkbox"><input id="scanner-inline" type="checkbox"> Inline device: use its mapped, verified loaded spool</label>
+        <div id="scanner-local-spool">
+          <label for="scanner-spool">Local spool label</label>
+          <input id="scanner-spool" maxlength="200" required autofocus aria-describedby="scanner-spool-help">
+          <p id="scanner-spool-help" class="form-help">Enter a unique label for this physical spool. Reuse the same label to group its readings.</p>
+        </div>
+        <p id="scanner-inventory-spool" class="inventory-detail" hidden></p>
+        <label for="scanner-device">TD1S scanner</label>
+        <div class="scanner-device-row">
+          <select id="scanner-device" class="scanner-device" aria-describedby="scanner-status" disabled></select>
+          <button type="button" id="scanner-refresh" class="button secondary">Refresh devices</button>
+        </div>
+        <p id="scanner-status" class="form-help" role="status"></p>
+        <label>Chroma device calibration <select id="scanner-calibration"><option value="">None: use device-reported readings</option></select></label>
+        <p id="scanner-calibration-setup" class="form-help"></p>
+        <label class="checkbox" id="scanner-calibration-confirm-row" hidden><input type="checkbox" id="scanner-calibration-confirm"> Device firmware, hardware calibration and measurement setup still match this profile</label>
+        <div id="scanner-progress" class="scanner-progress" hidden>
+          <label for="scanner-samples">Samples collected</label>
+          <progress id="scanner-samples"></progress>
+          <span id="scanner-sample-count"></span>
+        </div>
+        <div id="scanner-review" class="scanner-review" hidden>
+          <div class="scanner-colors">
+            <div><h3>Current color</h3><div id="scanner-current-color" class="scanner-color"></div></div>
+            <div><h3>Captured color</h3><div id="scanner-captured-color" class="scanner-color"></div></div>
+          </div>
+          <dl class="scanner-reading">
+            <dt>Transmission distance</dt><dd id="scanner-td"></dd>
+            <dt>CIELAB (derived from hex)</dt><dd id="scanner-lab"></dd>
+            <dt>Source</dt><dd id="scanner-source"></dd>
+            <dt>Chroma correction</dt><dd id="scanner-correction"></dd>
+            <dt>Spool identity</dt><dd id="scanner-scope"></dd>
+            <dt>Sample count</dt><dd id="scanner-review-samples"></dd>
+          </dl>
+          <p id="scanner-review-help" class="form-help"></p>
+          <label id="scanner-apply-label" hidden>Use from this measurement
+            <select id="scanner-apply-values" aria-describedby="scanner-review-help">
+              <option value="color-and-td">Color and TD</option>
+              <option value="td-only">TD only: keep current color</option>
+            </select>
+          </label>
+          <details id="scanner-reference" class="scanner-calibration-guide">
+            <summary>Reference check</summary>
+            <p class="form-help">Optional: compare this capture with a known reference for the same physical sample. With no reference, the report shows repeatability only. This check does not adjust the scanner or its readings.</p>
+            <label for="reference-label">Reference label or source (optional)</label>
+            <input id="reference-label" form="reference-form" maxlength="120" placeholder="e.g. independently measured sample">
+            <div class="form-grid">
+              <label for="reference-hex">Reference hex (optional)<input id="reference-hex" form="reference-form" placeholder="#808080" maxlength="7" pattern="#?[0-9a-fA-F]{6}"></label>
+              <label for="reference-td">Reference TD in mm (optional)<input id="reference-td" form="reference-form" type="number" min="0" step="any"></label>
+            </div>
+            <div class="dialog-actions">
+              <button type="button" id="reference-check" class="button secondary">Check reference</button>
+              <button type="button" id="reference-download" class="button secondary" disabled>Download check JSON</button>
+            </div>
+            <p id="reference-status" class="form-help" role="status"></p>
+            <dl id="reference-results" class="scanner-reading" hidden></dl>
+          </details>
+        </div>
+        <p id="scanner-capture-status" class="form-help" role="status"></p>
+        <div class="dialog-actions">
+          <button type="button" id="scanner-cancel" class="button secondary" hidden>Cancel capture</button>
+          <button type="button" id="scanner-discard" class="button secondary" hidden>Discard and change profile</button>
+          <button type="submit" id="scanner-start" class="button primary" disabled>Start capture</button>
+          <button type="button" id="scanner-save" class="button primary" hidden>Save measurement and use color</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+</body>
+</html>

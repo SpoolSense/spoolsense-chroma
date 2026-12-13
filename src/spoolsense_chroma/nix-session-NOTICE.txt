@@ -1,0 +1,8 @@
+Packaging classification
+
+This resource is included as runtime data, rather than a vendored software
+implementation. The project's adjacent-license requirement for vendored code
+does not classify this resource as a third-party library.
+
+No vendor SDK is included or relicensed by this package. This notice records
+the project's packaging decision; it does not claim vendor endorsement.

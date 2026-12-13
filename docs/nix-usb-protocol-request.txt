@@ -1,0 +1,36 @@
+To: sdk@nixsensor.com
+Subject: Mini 3 USB serial integration for Raspberry Pi and Linux Docker
+
+Hello,
+
+I am adding optional Nix Mini 3 support to SpoolSense Chroma, a public
+GPL-3.0-only Python application for matching multicolor 3D prints to available
+filaments. I have purchased a Mini 3. I want to measure printed sidewall coupons
+and preserve instrument-reported Lab rather than estimate their colors from photos.
+
+The deployment targets are Raspberry Pi OS/Linux arm64 and Linux Docker on
+arm64 or x86_64. The Mini 3 would connect by USB to the machine running Chroma.
+Your SDK page lists USB serial command documentation for Linux by request.
+
+Could you provide the current Mini 3 USB protocol documentation, including:
+
+- USB VID/PID and manufacturer/product identifiers, serial settings, framing,
+  identification and measurement commands, response examples and error codes.
+- Supported firmware revisions, measurement timing, cancellation, reconnect
+  behavior and any DTR/RTS requirements or reset effects.
+- How to obtain full-precision CIEXYZ or CIELAB in D65/2 degrees and M2 mode.
+  Your SDK 4.2.3 table lists D65/2 for Mini 3. Does USB return this directly, or
+  does it require an SDK-side conversion? If conversion is needed, is a Linux
+  implementation or documented algorithm available?
+- Whether factory/field calibration and temperature compensation are applied
+  to USB results, and how their current status can be read without changing them.
+- Whether serial access requires activation, a license, or periodic internet
+  access, and the terms for publishing and distributing a Python implementation
+  in a GPL-3.0-only project and its Docker image. I do not intend to bundle the
+  macOS or Windows SDK binaries.
+- A mechanical drawing of the Mini 3 contact rim and aperture, including the
+  required flat sample size and light seal, for a printed positioning fixture.
+
+Project: https://github.com/SpoolSense/spoolsense-chroma
+
+Thank you.

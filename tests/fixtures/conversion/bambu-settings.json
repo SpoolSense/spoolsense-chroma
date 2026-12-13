@@ -1,0 +1,37 @@
+{
+  "version": "02.09.02.62",
+  "name": "project_settings",
+  "from": "project",
+  "printer_settings_id": "Bambu Lab P3C 0.4 nozzle",
+  "printer_model": "P3C",
+  "nozzle_diameter": ["0.4"],
+  "print_settings_id": "0.20mm Standard @BBL P3C",
+  "layer_height": "0.2",
+  "filament_settings_id": [
+    "Generic PLA @BBL P3C",
+    "Generic PLA @BBL P3C",
+    "Generic PLA @BBL P3C",
+    "Generic PLA @BBL P3C",
+    "Generic PLA @BBL P3C"
+  ],
+  "filament_ids": ["FIXTURE-PLA", "FIXTURE-PLA", "FIXTURE-PLA", "FIXTURE-PLA", "FIXTURE-PLA"],
+  "filament_type": ["PLA", "PLA", "PLA", "PLA", "PLA", "PLA", "PLA", "PLA", "PLA", "PLA"],
+  "filament_extruder_variant": [
+    "standard", "flow", "standard", "flow", "standard", "flow", "standard", "flow", "standard", "flow"
+  ],
+  "filament_self_index": ["1", "1", "2", "2", "3", "3", "4", "4", "5", "5"],
+  "filament_colour": ["#EFE3CF", "#164B7A", "#A0322D", "#7654A0", "#9E9A60"],
+  "filament_is_mixed": ["0", "0", "0", "1", "1"],
+  "filament_colour_type": ["2", "2", "2", "1", "1"],
+  "filament_mixed_components": ["", "", "", "1,2,3", "1,2"],
+  "filament_mixed_sublayer_ratios": ["", "", "", "0.31,0.28,0.41", "0.35,0.65"],
+  "filament_mixed_gradient": ["0", "0", "0", "0", "0"],
+  "filament_mixed_gradient_per_part": ["0", "0", "0", "0", "0"],
+  "filament_mixed_gradient_range": ["", "", "", "", ""],
+  "filament_mixed_gradient_curve": ["", "", "", "", ""],
+  "enable_mixed_color_sublayer": "1",
+  "wipe_tower_x": ["18"],
+  "wipe_tower_y": ["18"],
+  "inherits_group": ["", "", "", "", "", "", ""],
+  "different_settings_to_system": ["enable_mixed_color_sublayer", "", "", "", "", "", ""]
+}
