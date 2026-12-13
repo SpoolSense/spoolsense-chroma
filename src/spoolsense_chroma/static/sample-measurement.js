@@ -35,7 +35,7 @@
       if (!isCurrent(value)) return;
       if (!selection.enabled || selection.source !== "nix" || !selection.device_id) {
         field("hardware").hidden = false;
-        field("status").textContent = "Select and enable a Nix in Hardware to measure printed coupons. TD1S measures loose filament.";
+        field("status").textContent = "Select and enable a Nix in Settings → Hardware to measure printed coupons. TD1S measures loose filament.";
         return;
       }
       const result = await request("nix/devices");
@@ -45,7 +45,7 @@
         field("status").textContent = "Nix ready. Position the coupon, then click Measure.";
       } else {
         field("hardware").hidden = false;
-        field("status").textContent = "The selected Nix is unavailable. Reconnect it and check Hardware.";
+        field("status").textContent = "The selected Nix is unavailable. Reconnect it and check Settings → Hardware.";
       }
     } catch (error) {
       if (isCurrent(value)) {

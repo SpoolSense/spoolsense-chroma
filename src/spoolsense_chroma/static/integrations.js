@@ -161,6 +161,8 @@ const integrationGate = {
                 })));
                 setStatus(`Palette loaded from ${connection.name}. Confirm the physical slot order before converting.`);
                 dialog.close();
+                // Return to the workbench so the replaced palette is visible.
+                if (byId("settings-dialog").open) byId("settings-dialog").close();
               } catch (error) {
                 if (current === generation && dialog.open) result.append(element("p", "form-help", error.message));
               } finally { apply.disabled = false; integrationGate.end(); }

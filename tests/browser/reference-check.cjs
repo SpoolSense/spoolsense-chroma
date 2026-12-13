@@ -15,10 +15,12 @@ async function waitText(page, selector, text) {
   page.on('request',r=>{if(r.url().includes('/api/scanner/')&&r.url().endsWith('/save')) saves.push(r.url());});
   await page.route("**/api/hardware/settings", route => route.fulfill({ json: { source: "td1s", enabled: true, device_id: "simulated-td1s" } }));
   await page.goto(url);
+  if (!await page.locator("#settings-dialog").evaluate(dialog => dialog.open)) await page.locator("#settings-open").click();
   await page.getByRole('button',{name:'Hardware',exact:true}).click();
   await page.getByText('TD1S calibration and reference checks',{exact:true}).click();
   assert.equal(await page.getByRole('link',{name:'AJAX calibration guide'}).getAttribute('href'),'https://ajax-3d.com/td1-td1s-color-calibration-guide/');
   await page.getByRole('button',{name:'Close hardware settings'}).click();
+  await page.locator("#settings-close").click();
   await page.getByRole('button',{name:/^Edit slot 1,/}).click();
   const originalHex=await page.getByLabel('Hex color',{exact:true}).inputValue();
   await page.getByRole('button',{name:'Measure filament',exact:true}).click();

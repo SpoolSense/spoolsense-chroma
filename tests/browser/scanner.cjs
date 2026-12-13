@@ -29,6 +29,7 @@ async function simulatedWorkflow(page) {
   });
   await page.route("**/api/hardware/settings", route => route.fulfill({ json: { source: "td1s", enabled: true, device_id: device.id } }));
   await page.goto(url);
+  if (!await page.locator("#settings-dialog").evaluate(dialog => dialog.open)) await page.locator("#settings-open").click();
   await page.getByRole("button", { name: "Hardware", exact: true }).click();
   await waitForText(page, "#hardware-status", "Simulation uses sample readings.");
   assert.equal(await page.locator("#hardware-device").inputValue(), device.id);
@@ -36,6 +37,7 @@ async function simulatedWorkflow(page) {
   await waitForText(page, "#hardware-status", "Simulation uses sample readings.");
   assert.equal(starts.length, 0);
   await page.getByRole("button", { name: "Close hardware settings" }).click();
+  await page.locator("#settings-close").click();
 
   await openSlot(page, 1);
   await page.getByLabel("Name", { exact: true }).fill("Fixture cyan");
@@ -97,7 +99,7 @@ async function simulatedWorkflow(page) {
   assert.equal(await page.getByLabel("Material", { exact: true }).inputValue(), "PETG");
   assert.equal(await page.getByLabel("Save to local catalogue").isChecked(), false);
   assert.match(await page.locator("#editor-color-source").textContent(), /Simulated TD1S measurement.*Lab derived from hex/);
-  assert.equal(await page.locator("#palette-slots .slot").first().getAttribute("aria-label"), "Edit slot 1, Cyan");
+  assert.equal(await page.locator("#palette-slots .slot").first().getAttribute("aria-label"), "Edit slot 1, PLA Cyan");
   const [solve] = await Promise.all([
     page.waitForResponse((response) => response.url().endsWith("/api/solve")),
     page.getByRole("button", { name: "Use filament" }).click(),
@@ -122,10 +124,12 @@ async function simulatedWorkflow(page) {
   await page.route("**/api/scanner", (route) => route.fulfill({ json: {
     available: true, devices: [], simulated: false, message: "No TD1S found. Connect it by USB and refresh devices.",
   } }));
+  if (!await page.locator("#settings-dialog").evaluate(dialog => dialog.open)) await page.locator("#settings-open").click();
   await page.getByRole("button", { name: "Hardware", exact: true }).click();
   await waitForText(page, "#hardware-status", "No TD1S found");
   assert.equal(await page.locator("#hardware-device").isDisabled(), true);
   await page.getByRole("button", { name: "Close hardware settings" }).click();
+  await page.locator("#settings-close").click();
   await openSlot(page, 1);
   await page.getByRole("button", { name: "Measure filament" }).click();
   assert.equal(await page.getByLabel("Local spool label").inputValue(), "browser test spool");
@@ -234,6 +238,7 @@ async function publicWorkflow(page) {
   await page.locator("#conversion-warning").waitFor();
   await openSlot(page, 1);
   assert.equal(await page.locator("#hardware-settings").isVisible(), false);
+  assert.equal(await page.locator("#hardware-settings").evaluate(button => button.hidden), true);
   assert.equal(await page.locator("#measure-filament").isVisible(), false);
   assert.deepEqual(scannerRequests, []);
 }

@@ -6,7 +6,11 @@ const url = process.env.CHROMA_BROWSER_URL || "http://127.0.0.1:8000";
 const connectionId = "12345678123456781234567812345678";
 const measurementId = "88888888-8888-4888-8888-888888888888";
 const scope = "spoolman:0123456789abcdef:spool:17";
-const open = (page) => page.getByRole("button", { name: "Integrations", exact: true }).click();
+// Integrations opens from Settings.
+const open = async (page) => {
+  if (!await page.locator("#settings-dialog").evaluate(dialog => dialog.open)) await page.locator("#settings-open").click();
+  await page.getByRole("button", { name: "Integrations", exact: true }).click();
+};
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 
 async function measurements(page) {
@@ -253,8 +257,8 @@ async function paletteImportValidation(page) {
     } else {
       await page.locator("#integrations-dialog").waitFor({ state: "hidden" });
       assert.deepEqual(await page.locator("#palette-slots .slot").evaluateAll((slots) => slots.map((slot) => slot.getAttribute("aria-label"))),
-        ["Edit slot 1, Reference 1", "Edit slot 2, Reference 2"]);
-      await button(page, "Edit slot 1, Reference 1").click();
+        [`Edit slot 1, ${"P".repeat(80)} Reference 1`, "Edit slot 2, PLA Reference 2"]);
+      await button(page, `Edit slot 1, ${"P".repeat(80)} Reference 1`).click();
       assert.equal(await page.getByLabel("Material", { exact: true }).inputValue(), "P".repeat(80));
     }
     assert.equal(reads, 2);
@@ -321,6 +325,7 @@ async function inlineCapture(page) {
   await page.locator("#inline-status").filter({ hasText: /Inline mappings saved/ }).waitFor();
   assert.deepEqual(mappings, [mapping]);
   await button(page, "Close integrations").click();
+  await page.locator("#settings-close").click();
   await page.getByRole("button", { name: /^Edit slot 1,/ }).click();
   await button(page, "Choose from Spoolman").click();
   await page.getByRole("button", { name: /Desk selection/ }).click();

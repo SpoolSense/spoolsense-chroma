@@ -55,6 +55,7 @@ const candidate = { id: "0123456789abcdef01234567", status: "candidate", transpo
       (text) => document.querySelector("#nix-status").textContent === text, value,
     );
 
+    if (!await page.locator("#settings-dialog").evaluate(dialog => dialog.open)) await page.locator("#settings-open").click();
     await hardware.click();
     await detect.waitFor();
     assert.equal(requests, 0);
@@ -72,6 +73,7 @@ const candidate = { id: "0123456789abcdef01234567", status: "candidate", transpo
     await pending;
     assert.equal(await detect.isDisabled(), true);
     await page.keyboard.press("Escape");
+    if (!await page.locator("#settings-dialog").evaluate(dialog => dialog.open)) await page.locator("#settings-open").click();
     await hardware.click();
     assert.equal(await status.textContent(), "");
     assert.equal(await detect.isEnabled(), true);
@@ -93,6 +95,7 @@ const candidate = { id: "0123456789abcdef01234567", status: "candidate", transpo
     await page.reload();
     await page.waitForFunction(() => !document.querySelector("#catalogue-database").disabled);
     assert.equal(await hardware.isVisible(), false);
+    assert.equal(await page.locator("#hardware-settings").evaluate(button => button.hidden), true);
     assert.equal(await detect.isVisible(), false);
     assert.equal(requests, 5);
     console.log("Nix USB discovery browser checks passed.");

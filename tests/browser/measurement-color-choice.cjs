@@ -70,6 +70,7 @@ async function main() {
     }
 
     await slot.click();
+    await page.locator("#catalogue-picker summary").click();
     await page.getByRole("button", { name: /Fixture teal/ }).click();
     await page.getByLabel("Name", { exact: true }).fill("Edited fixture teal");
     assert.equal(await td.inputValue(), "6.4");
@@ -113,6 +114,7 @@ async function main() {
 
     await slot.click();
     await td.fill("9");
+    await page.locator("#catalogue-picker summary").click();
     await page.getByRole("button", { name: /Fixture white/ }).click();
     assert.equal(await td.inputValue(), "");
     await (await openScanner()).fill(label);
