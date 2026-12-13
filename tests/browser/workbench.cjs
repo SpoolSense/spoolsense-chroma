@@ -65,6 +65,7 @@ async function main() {
     }
 
     await slot.click();
+    await page.locator("#catalogue-picker summary").click();
     await page.getByRole("button", { name: /Measured teal fixture/ }).click();
     assert.match(await page.locator("#editor-color-source").textContent(), /Local catalogue.*measured CIELAB/);
     await hex.fill("#4090ae");

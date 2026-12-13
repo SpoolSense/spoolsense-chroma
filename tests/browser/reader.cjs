@@ -25,6 +25,7 @@ async function privateSettings(page) {
     return route.fulfill({ json: saved });
   });
   await page.goto(url);
+  if (!await page.locator("#settings-dialog").evaluate(dialog => dialog.open)) await page.locator("#settings-open").click();
   await button(page, "Integrations").click();
   await page.getByLabel(/Scanner device ID/).fill("aabbcc");
   await page.getByLabel("Scanner host and optional port").fill("scanner.example.invalid");
@@ -46,6 +47,7 @@ async function privateSettings(page) {
   assert.doesNotMatch(browserStorage, new RegExp(password));
   await button(page, "Close integrations").click();
   await page.reload();
+  if (!await page.locator("#settings-dialog").evaluate(dialog => dialog.open)) await page.locator("#settings-open").click();
   await button(page, "Integrations").click();
   await page.locator('#rfid-password[placeholder*="configured"]').waitFor();
   assert.equal(await secret.inputValue(), "");

@@ -116,12 +116,15 @@ function paletteUsesMixedMaterials() {
   return new Set(palette.map(({ material }) => material.trim().toLowerCase())).size > 1;
 }
 
+// Placeholder brand and material values say nothing about the filament, so they stay out of its title.
+const placeholderIdentities = new Set(["unknown", "unspecified"]);
+
 function filamentTitle(filament) {
   const name = filament.name?.trim() || "Unnamed filament";
   const brand = filament.manufacturer?.trim();
   const type = filament.type?.trim() || filament.material?.trim();
-  return [brand, type].filter(value => value && !name.toLocaleLowerCase().includes(value.toLocaleLowerCase()))
-    .concat(name).join(" ");
+  return [brand, type].filter(value => value && !placeholderIdentities.has(value.toLocaleLowerCase())
+    && !name.toLocaleLowerCase().includes(value.toLocaleLowerCase())).concat(name).join(" ");
 }
 
 function renderSelectedFilament() {
@@ -1294,7 +1297,7 @@ async function searchSavedMeasurements(offset = 0) {
           byId("filament-brand").value = "";
           byId("filament-material").value = "";
           tdInput.value = "";
-          applyNixColor(entry.palette_values, entry.label);
+          applyNixColor(entry.palette_values, entry.label, entry.label.slice(0, 120));
           savedMeasurementsDialog.close();
           return;
         }
@@ -1396,7 +1399,7 @@ function fillEditor(filament) {
   renderSelectedFilament();
 }
 
-function applyNixColor(values, label) {
+function applyNixColor(values, label, name = byId("filament-name").value) {
   const td = tdInput.value === "" ? null : Number(tdInput.value);
   const inventory = editorColor.inventory ? { ...editorColor.inventory } : undefined;
   if (inventory) {
@@ -1404,7 +1407,7 @@ function applyNixColor(values, label) {
     inventory.palette_values = { ...values, td_mm: td };
     inventory.color_source = "Nix printed sample, saved locally";
   }
-  fillEditor({ ...editorColor, ...values, name: label.slice(0, 120),
+  fillEditor({ ...editorColor, ...values, name,
     manufacturer: byId("filament-brand").value, material: byId("filament-material").value,
     td_mm: td, tdSource: editorColor.tdSource, inventory,
     source: "Nix printed-sample measurement", synthetic: false, scannerInput: undefined,
@@ -2505,7 +2508,7 @@ scannerSave.addEventListener("click", async () => {
     const scannerInput = !tdOnly && !capture.snapshot.simulated && measurement.source === "biqu-td1s"
       && !measurement.raw_data?.simulated && !Object.hasOwn(measurement.raw_data || {}, "device_calibration")
       ? scannerInputFor(values) : undefined;
-    fillEditor({ ...color, name: tdOnly || inventory ? name : session.spoolLabel.slice(0, 120), manufacturer, material, td_mm: values.td_mm, tdSource: source, scannerSpoolLabel: inventory ? undefined : session.spoolLabel, inventory, scannerInput });
+    fillEditor({ ...color, name, manufacturer, material, td_mm: values.td_mm, tdSource: source, scannerSpoolLabel: inventory ? undefined : session.spoolLabel, inventory, scannerInput });
     byId("save-catalogue").checked = false;
     updateEditorColorSource(`Measurement saved in Chroma's local ledger. ${editorLibraryOnly ? "You can close this window." : "Use filament to update the palette."}${inventory && !capture.snapshot.simulated ? " Open Integrations to review and save it to Spoolman." : ""} `);
     closeScanner();
