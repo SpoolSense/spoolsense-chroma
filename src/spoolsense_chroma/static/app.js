@@ -3014,6 +3014,7 @@ request("/api/config").then(({ persistent_catalogue: canSave, saved_measurements
   byId("choose-saved-measurement").hidden = !canLoadSaved;
   byId("local-filaments-open").hidden = !canLoadSaved;
   byId("hardware-settings").hidden = !canScan && !canDetectNix;
+  byId("sample-measurement-open").hidden = !canDetectNix;
   configureMeasurementDevices({ td1s: canScan, nix: canDetectNix });
   byId("inventory-settings").hidden = !canImportInventory;
   byId("choose-inventory").hidden = !canImportInventory;
