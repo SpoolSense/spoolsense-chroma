@@ -296,3 +296,13 @@ fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 12px 0; pa
   .color-preview { height: 35px; }
   .color-wheel-details button { grid-column: 1 / -1; justify-self: start; }
 }
+
+.settings-connections { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 24px; }
+#settings-dialog { width: min(640px, calc(100vw - 32px)); }
+.selected-filament { padding: 14px; margin-bottom: 16px; background: #edf5f0; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.selected-filament strong { display: block; font-size: 1.15rem; }
+#catalogue-picker { margin-top: 24px; }
+#catalogue-picker summary { font-weight: 700; cursor: pointer; margin-bottom: 12px; }
+.local-filament-row { display: flex; align-items: center; gap: 8px; }
+.local-filament-row .catalogue-option { flex: 1; min-width: 0; }
+.slot-name { overflow-wrap: anywhere; }

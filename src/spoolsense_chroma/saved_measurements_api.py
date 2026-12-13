@@ -4,6 +4,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -99,5 +100,50 @@ def saved_measurements_router(db_path: Path, *, public: bool) -> APIRouter:
             "limit": limit,
             "offset": offset,
         }
+
+    @router.delete("/api/saved-measurements/{measurement_id}")
+    def remove_saved_filament(measurement_id: UUID):
+        if public:
+            raise HTTPException(403, "Saved measurements are disabled on public sites")
+        if not db_path.exists():
+            raise HTTPException(404, "Saved filament not found")
+        try:
+            uri = db_path.resolve().as_uri() + "?mode=rw"
+            with closing(sqlite3.connect(uri, uri=True)) as connection:
+                connection.create_function("casefold", 1, str.casefold, deterministic=True)
+                connection.execute("PRAGMA foreign_keys = ON")
+                with connection:
+                    connection.execute("BEGIN IMMEDIATE")
+                    record = connection.execute(
+                        "SELECT scope_id, sample_type " + _LOCAL_READINGS + " AND id = ?",
+                        ("", str(measurement_id)),
+                    ).fetchone()
+                    if record is None:
+                        raise HTTPException(404, "Saved filament not found")
+                    matching = _LOCAL_READINGS + " AND scope_id = ? AND sample_type = ?"
+                    params = ("", *record)
+                    latest = connection.execute(
+                        "SELECT id " + matching + " ORDER BY measured_at DESC, id DESC LIMIT 1",
+                        params,
+                    ).fetchone()[0]
+                    if latest != str(measurement_id):
+                        raise HTTPException(409, "A newer reading was saved. Refresh Local filaments before removing it.")
+                    if connection.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                        "AND name = 'measurement_remote_status'"
+                    ).fetchone():
+                        connection.execute(
+                            "DELETE FROM measurement_remote_status WHERE measurement_id IN "
+                            "(SELECT id " + matching + ")",
+                            params,
+                        )
+                    # Remove the eligible history together so an older reading does not reappear.
+                    deleted = connection.execute(
+                        "DELETE FROM measurements WHERE id IN (SELECT id " + matching + ")",
+                        params,
+                    ).rowcount
+            return {"deleted": deleted}
+        except (sqlite3.Error, OSError) as exc:
+            raise HTTPException(503, "Saved filament could not be removed") from exc
 
     return router

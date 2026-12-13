@@ -182,8 +182,8 @@ slicing. [Settings and selection rules](docs/recipe-cli.md#prefer-fewer-physical
 
 ## Download filament colors
 
-Open any palette slot, select a database, and choose **Download catalogue**, then
-search by name, brand or material. **Open Filament Database** is the browser
+Open **Settings**, select a filament database, and choose **Download catalogue**.
+Then open a palette slot and expand **Choose from catalogue** to search by name, brand or material. **Open Filament Database** is the browser
 default for broad product coverage. Select **filamentcolors.xyz** for its measured
 swatches. Selecting a swatch fills its hex color and measured Lab when available;
 catalogue hex values are never labeled as measurements. Searches use the local
@@ -234,7 +234,12 @@ uv run spoolsense-chroma measurements resolve --spool local:sample-a
 
 The optional TD1S capture workflow uses the same ledger. Save color and TD, then
 select **Use filament** to load the reading into a slot. Previously saved readings
-are available under **Saved measurements** in the filament editor.
+are available under **Choose local filament** in the filament editor.
+Open **Local filaments** from the toolbar to add a measured filament or remove saved
+readings. Removal asks for confirmation and removes that local label's saved history
+for the selected sample type; filaments already loaded in the palette stay unchanged.
+Selecting a saved filament uses its own name and color, without carrying over another
+spool's brand or TD. Enter its material before selecting **Use filament**.
 With paired original TD1S values in every slot, **Automatic** selects the shared
 sidewall predictor, including its TD adjustment. The original readings stay
 unchanged. [TD1S prediction workflow](docs/scanner-sidewall-prediction.md)
@@ -242,11 +247,11 @@ unchanged. [TD1S prediction workflow](docs/scanner-sidewall-prediction.md)
 
 ## Select spools from Spoolman
 
-In local mode, open **Spoolman**, enter your server URL and any required bearer
+In local mode, open **Settings → Spoolman**, enter your server URL and any required bearer
 token, then choose **Save settings**. Open a palette slot and choose **Choose from
 Spoolman** to search your physical spools. You can use a spool's color or measure
 that spool with a TD1S. Approval first saves the reading to Chroma's local ledger.
-To send it to Spoolman, open **Integrations → Approved Spoolman measurements**,
+To send it to Spoolman, open **Settings → Integrations → Approved Spoolman measurements**,
 review the target spool and explicitly save. Missing custom fields require your
 consent. Chroma writes measurements on that spool without replacing its catalogue
 color or editing the shared filament record.
@@ -261,7 +266,7 @@ assigned a printer action. [Connections and workflows](docs/integration-plan.md)
 ## TD1S scanner
 
 Install the optional USB dependencies with `uv sync --locked --extra scanner`
-and start `uv run --extra scanner spoolsense-chroma`. Use **Hardware** to discover
+and start `uv run --extra scanner spoolsense-chroma`. Use **Settings → Hardware** to discover
 and select a device, then **Measure filament** from a palette editor. Review the
 capture and explicitly save it before applying its color. Scanned hex-derived
 Lab stays labeled as an estimate; TD is metadata, not a new mixing model.
@@ -276,7 +281,7 @@ color accuracy or compatibility with every host. The remaining hardware checks
 are listed in the [scanner guide](docs/scanner.md#hardware-acceptance-checklist).
 
 After capture, **Reference check** reports repeatability and differences against
-known hex/TD values. It does not adjust readings. **Hardware → Device calibration**
+known hex/TD values. It does not adjust readings. **Settings → Hardware → Device calibration**
 builds an optional software correction from independently known reference samples
 and separate validation samples. Profiles stay on the Chroma host; corrected
 measurements retain the original readings and applied profile. Device firmware
@@ -301,9 +306,9 @@ USB devices on the Mac. Docker and Homebrew are not required.
 
 ## Nix Mini 3 USB development
 
-The optional `nix` extra adds **Hardware → Nix Mini 3 USB** for detecting a device,
+The optional `nix` extra adds **Settings → Hardware → Nix Mini 3 USB** for detecting a device,
 scanning a printed surface, reviewing D50/2 or D65/2 color, and saving or downloading
-an approved reading. Save the selected Nix in Hardware to enable it for
+an approved reading. Save the selected Nix in Settings → Hardware to enable it for
 **Measure filament**. An approved single-filament sample fills the editor with
 measured color while preserving TD; **Use filament** applies it to the palette.
 Saved printed measurements stay separate from TD1S raw-filament readings.

@@ -61,6 +61,7 @@ const { chromium } = require("playwright");
     await page.route("**/api/hardware/settings", route => route.fulfill({ json: { source: "nix", enabled: false, device_id: "" } }));
     await page.goto(process.env.CHROMA_BROWSER_URL || "http://127.0.0.1:8000");
     const hardware = page.getByRole("button", { name: "Hardware", exact: true });
+    if (!await page.locator("#settings-dialog").evaluate(dialog => dialog.open)) await page.locator("#settings-open").click();
     await hardware.click();
     await page.locator("#nix-detect").click();
     assert.equal(await page.locator("#nix-label").count(), 0);
@@ -105,6 +106,7 @@ const { chromium } = require("playwright");
     await page.locator("#nix-capture").click();
     await pending;
     await page.keyboard.press("Escape");
+    if (!await page.locator("#settings-dialog").evaluate(dialog => dialog.open)) await page.locator("#settings-open").click();
     await hardware.click();
     release();
     await page.waitForResponse(response => response.url().endsWith("/captures/2/discard"));
@@ -139,6 +141,7 @@ const { chromium } = require("playwright");
       holdDiscard = undefined;
       await cleaned;
       if (closeDuringCleanup) {
+        if (!await page.locator("#settings-dialog").evaluate(dialog => dialog.open)) await page.locator("#settings-open").click();
         await hardware.click();
         assert.equal(scans, before);
       } else {

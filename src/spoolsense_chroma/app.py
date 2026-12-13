@@ -184,7 +184,7 @@ def create_app(
 
     @app.middleware("http")
     async def headers_and_limits(request: Request, call_next):
-        if request.method == "POST":
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
             # Browser clients may only submit to their own site.
             origin = request.headers.get("origin")
             if (
