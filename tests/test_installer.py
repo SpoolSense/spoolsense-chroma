@@ -641,4 +641,3 @@ def test_runtime_directory_creation_uses_service_account(host):
         f"sudo -u spoolsense-chroma install -d -m 0700 {host.app}/.local/cache/uv"
         f" {host.app}/.local/share/uv/python"
     ) in calls
-

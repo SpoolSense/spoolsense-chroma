@@ -519,4 +519,3 @@ def test_update_recovers_environment_with_missing_legacy_runtime(host):
     assert host.measurement.read_text() == "preserve me"
     retained = list((host.app / ".local").glob("previous-venv.*/venv/old-marker"))
     assert retained and retained[0].read_text() == "broken old environment"
-
