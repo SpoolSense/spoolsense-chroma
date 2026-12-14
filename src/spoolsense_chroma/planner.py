@@ -40,6 +40,7 @@ class FilamentInput(BaseModel):
     lab: tuple[float, float, float] | None = None
     lab_provenance: Literal["measured", "derived"] | None = None
     td_mm: float | None = Field(default=None, ge=0, strict=True)
+    simulated: StrictBool = Field(default=False, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def color_provenance(self):
@@ -191,6 +192,8 @@ def _solve(body: SolveInput) -> dict:
         "Check physical slot mapping in the slicer before printing.",
         "Filament usage counts physical slots. Tool changes and purge amounts require a sliced project.",
     ]
+    if any(f.simulated for f in body.filaments):
+        warnings.append("Simulation data is included. These recipes are not based on physical measurements.")
     if any(f.lab_provenance != "measured" for f in body.filaments):
         warnings.append(
             "Some filament colors use screen hex values rather than measured Lab."

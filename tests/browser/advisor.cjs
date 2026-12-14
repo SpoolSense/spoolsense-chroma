@@ -66,6 +66,7 @@ async function main() {
     await editor.click();
     await page.getByLabel("Material", { exact: true }).fill("PLA");
     await useFilament.click();
+    await page.locator("#advanced-toggle").click();
     const color = targets[0].hex;
     await page.getByRole("button", { name: `Edit recipe for ${color}` }).click();
     const recipe = page.getByRole("dialog", { name: "Edit recipe" });
