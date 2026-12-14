@@ -153,7 +153,7 @@ check_system() {
   if [ ! -d "$ROOT/run/systemd/system" ]; then
     fail "systemd is not running on this system. Use Docker or the manual steps in docs/raspberry-pi.md."
   fi
-  for tool in dpkg git curl sudo systemctl systemd-analyze ss getent stat install tar sha256sum; do
+  for tool in dpkg git curl sudo systemctl systemd-analyze ss getent stat install tar sha256sum find; do
     if ! command -v "$tool" > /dev/null 2>&1; then missing="$missing $tool"; fi
   done
   if [ -n "$missing" ]; then
@@ -267,6 +267,21 @@ show_plan() {
   say "Chroma gets its own uv-managed Python 3.12. System Python, Klipper,"
   say "Moonraker and middleware environments are not changed. sudo is used only"
   say "for the account, folders and service."
+}
+
+check_checkout_ownership() {
+  local foreign
+  [ "$CHECKOUT_EXISTS" = 1 ] || return 0
+  STEP="check program file ownership"
+  foreign=$(sudo find "$APP_DIR" ! -path "$UV" ! -user "$ACCOUNT" -print -quit) \
+    || fail 'Could not check program file ownership. Chroma was not stopped.'
+  if [ -n "$foreign" ]; then
+    say "A program file belongs to another account: $foreign"
+    say 'Review the ownership, then repair only the program folder with:'
+    printf '  sudo find %q ! -path %q ! -user %q -exec chown -h %q {} +\n' \
+      "$APP_DIR" "$UV" "$ACCOUNT" "$ACCOUNT:$ACCOUNT"
+    fail 'Program ownership must be corrected before setup. Chroma was not stopped.'
+  fi
 }
 
 create_account() {
@@ -437,6 +452,7 @@ main() {
   if [ "$(ask_flag "Continue?" 0)" != 1 ]; then fail "Setup cancelled."; fi
   STEP="confirm sudo access"
   sudo -v
+  check_checkout_ownership
   WORK=$(mktemp -d)
   CHANGED=1
   step "Create the service account"
