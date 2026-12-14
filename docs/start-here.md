@@ -195,7 +195,11 @@ or connect it to a Linux Chroma host. Windows hardware validation is pending.
 
 1. The page opens with a numbered 16-color reference. Set the physical palette to
    the filaments actually loaded, in the same slot order as your printer. Remove
-   unused example slots. The starting palette is synthetic.
+   unused example slots. The starting palette is synthetic. Drag the grip beside a
+   filament to reorder slots, or focus its grip and use the up/down arrow keys.
+   Measurements and manual recipe ingredients follow the filament. Reordering
+   clears any active print calibration or printed response profile tied to the
+   previous slot order.
 2. Edit a slot and select a catalogue. Choose **Download catalogue**, then search
    by name, brand or material. You can also enter a hex color or measured Lab.
    Do not treat catalogue hex values as measurements of your own spool.
