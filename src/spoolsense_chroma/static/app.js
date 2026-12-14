@@ -921,7 +921,16 @@ function openPrintCalibrationKey(key) {
   printCalibrationKey = { slicer, filaments, tiles, print_context: key.print_context };
   byId("print-calibration-slicer").value = slicer;
   byId("print-calibration-palette-help").textContent = filaments.map(({ slot, name }) => `Slot ${slot} · ${name}`).join(" / ");
-  printCalibrationTiles.replaceChildren(...[...tiles].sort((a, b) => a.number - b.number).map((tile) => {
+  const groups = new Map();
+  for (const tile of [...tiles].sort((a, b) => a.number - b.number)) {
+    const recipe = tile.physical_slots.map((slot, index) => [slot, Math.round(tile.ratios[index] * 100)])
+      .sort((a, b) => a[0] - b[0]);
+    const identity = JSON.stringify(recipe);
+    if (!groups.has(identity)) groups.set(identity, []);
+    groups.get(identity).push(tile);
+  }
+  printCalibrationTiles.replaceChildren(...[...groups.values()].map((group) => {
+    const tile = group[0];
     const details = element("details", "calibration-tile");
     const label = /^#[0-9a-f]{6}$/i.test(tile.target_hex) ? ` · ${tile.target_hex}` : "";
     const recipe = tile.physical_slots.map((slot, index) => `Slot ${slot} · ${Math.round(tile.ratios[index] * 100)}%`);
@@ -943,6 +952,10 @@ function openPrintCalibrationKey(key) {
       renderCalibrationReading(details, tile.number, readingNumber),
       add,
     );
+    if (group.length > 1) {
+      details.querySelector("summary").after(element("p", "form-help",
+        `Tiles ${group.map(({ number }) => number).join(", ")} use the same recipe. Measure tile ${tile.number} once per print run. Use a separate print run for holdout measurements.`));
+    }
     details.open = tile.number === 1;
     return details;
   }));
