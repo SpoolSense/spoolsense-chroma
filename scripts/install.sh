@@ -308,7 +308,7 @@ uv_ok() {
 
 install_uv() {
   local existing expected actual
-  sudo install -d -o "$ACCOUNT" -g "$ACCOUNT" "$APP_DIR/.local" "$APP_DIR/.local/bin"
+  sudo -u "$ACCOUNT" install -d "$APP_DIR/.local" "$APP_DIR/.local/bin" || return 1
   if uv_ok "$UV"; then return 0; fi
   existing=$(command -v uv || true)
   if [ -n "$existing" ] && uv_ok "$existing"; then
