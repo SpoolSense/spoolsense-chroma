@@ -7,6 +7,9 @@ this as your normal login user. It asks for sudo when needed:
 spoolsense-chroma-update
 ```
 
+For the first update from a version without automatic backups, use the
+[one-time bootstrap](#one-time-updater-bootstrap) below.
+
 The root-owned command lives in `/usr/local/bin`, outside the service-owned
 application checkout. It refreshes itself from the official repository at the
 same downloaded commit. The updater checks the latest `dev` revision and asks before replacing the
@@ -41,9 +44,9 @@ the data directory. Those files are included, so leave enough free space for a
 complete copy. Backups are not automatically deleted. An already-current
 installation does not create another backup.
 
-If installation or
-startup fails, the updater first confirms the service has stopped, then attempts to restore the previous revision and its
-locked dependencies, then restarts it if it was previously running. An instance
+If installation or startup fails, the updater first confirms the service has
+stopped. It then attempts to restore the previous revision and its locked
+dependencies and restart the service if it was previously running. An instance
 that was stopped before an update stays stopped. If recovery also fails, the
 updater reports that explicitly and gives the log location. Data migrations are
 not undone by restoring code. Data recovery is a separate, manual action.
@@ -58,27 +61,40 @@ Stop Chroma with `sudo systemctl stop spoolsense-chroma.service` and confirm it
 is stopped before restoring. Move the existing `/var/lib/spoolsense-chroma`
 directory aside to a private recovery location. Keep it so readings saved after
 the backup are not silently lost. The original path must no longer exist.
-Restore the application revision recorded in `manifest.json`. Before starting
-it with older data, run a locked dependency sync for that revision using every
-extra enabled in `/etc/spoolsense-chroma/installer.conf`. For example, run
-`uv sync --locked --python 3.12 --managed-python --no-dev --extra scanner`
-as the service account from the application directory, using its installed uv.
-Include `--extra rfid` and `--extra nix` when those options are enabled.
 
 Each backup contains `data.tar`; all entries are inside its `data/` directory.
 Extract it into a new, empty private directory using `sudo tar -xpf`, then move
 that extracted `data` directory to the now-absent path
-`/var/lib/spoolsense-chroma`, not inside an existing directory. Do not extract
-over a live or nonempty database directory: old WAL files can invalidate a restore.
+`/var/lib/spoolsense-chroma`. A live or nonempty database directory can contain
+old WAL files that invalidate a restore.
 Set ownership to `spoolsense-chroma:spoolsense-chroma` and the directory mode to
 0700. Preserve the archive's file modes, including executable runtime files on
-older installations. Start Chroma, inspect the service logs, and check the saved
-measurements before removing the copy of the newer state.
+older installations.
 
-## Older installations
+Restore the application revision recorded in `manifest.json`. From the
+application directory, run a locked dependency sync as the service account
+using the installed uv and the extras enabled in
+`/etc/spoolsense-chroma/installer.conf`. For an installation using the runtime
+under `/opt/spoolsense-chroma/.local` with the scanner extra, run:
 
-If the update command is not installed yet, download the updater
-from `dev` and run it against the existing installation:
+```sh
+sudo -u spoolsense-chroma -H env \
+  UV_CACHE_DIR=/opt/spoolsense-chroma/.local/cache/uv \
+  UV_PYTHON_INSTALL_DIR=/opt/spoolsense-chroma/.local/share/uv/python \
+  .local/bin/uv sync --locked --python 3.12 --managed-python --no-dev --extra scanner
+```
+
+Omit the two environment variables if the installation still uses the runtime
+in its data directory. Include `--extra scanner`, `--extra rfid` and
+`--extra nix` as enabled. Start Chroma, inspect the service logs, and check the
+saved measurements before removing the copy of the newer state.
+
+## One-time updater bootstrap
+
+Download and run the current updater from `dev` if the update command is
+missing or predates automatic backups. An older installed updater refreshes
+itself after updating Chroma. Running the downloaded updater makes a backup
+before that first update.
 
 ```sh
 chroma_updater=$(mktemp) &&

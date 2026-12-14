@@ -59,30 +59,16 @@ service_stopped() {
 }
 
 backup_state() {
-  # This code belongs to the trusted updater, not the service-owned checkout.
-  BACKUP=$(sudo python3 -I - "$ROOT/var/lib/spoolsense-chroma" \
-    "$ROOT/var/backups/spoolsense-chroma" "$OLD" <<'PY'
+  local reader_script
+  # The service account reads its own data. Only the publisher can write backups.
+  reader_script=$(cat <<'PY'
 import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import stat
 import sys
 import tarfile
-import tempfile
-from datetime import datetime, timezone
-
-source, destination = map(Path, sys.argv[1:3])
-os.umask(0o077)
-if source.is_symlink() or not source.is_dir():
-    raise SystemExit("The managed data directory must be a real directory.")
-if destination.is_symlink():
-    raise SystemExit("The backup directory must not be a symbolic link.")
-destination.mkdir(parents=True, exist_ok=True, mode=0o700)
-os.chmod(destination, 0o700)
-if source.resolve() in destination.resolve().parents or source.resolve() == destination.resolve():
-    raise SystemExit("Backups must be stored outside the data directory.")
 
 def fingerprint(path):
     result = {}
@@ -96,12 +82,54 @@ def fingerprint(path):
             elif stat.S_ISDIR(info.st_mode):
                 result[relative] = {"kind": "directory"}
             elif stat.S_ISREG(info.st_mode):
+                digest = hashlib.sha256()
+                size = 0
                 with entry.open("rb") as stream:
-                    digest, _ = digest_stream(stream)
-                result[relative] = {"kind": "file", "sha256": digest, "size": info.st_size}
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                        size += len(chunk)
+                result[relative] = {"kind": "file", "sha256": digest.hexdigest(), "size": size}
             else:
                 raise RuntimeError("The data directory contains an unsupported special file.")
     return result
+
+source = Path(sys.argv[1])
+if source.is_symlink() or not source.is_dir():
+    raise SystemExit("The managed data directory must be a real directory.")
+before = fingerprint(source)
+output = sys.stdout.buffer
+output.write((json.dumps(before) + "\n").encode())
+with tarfile.open(fileobj=output, mode="w|", dereference=False) as archive:
+    archive.add(source, arcname="data")
+if before != fingerprint(source):
+    raise SystemExit("Data changed during the backup.")
+PY
+  ) || fail 'Could not prepare the data backup.'
+
+  BACKUP=$(sudo python3 -I - "$ROOT/var/lib/spoolsense-chroma" \
+    "$ROOT/var/backups/spoolsense-chroma" "$OLD" "$ACCOUNT" "$reader_script" <<'PY'
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from datetime import datetime, timezone
+
+source, destination = map(Path, sys.argv[1:3])
+revision, account, reader_script = sys.argv[3:]
+os.umask(0o077)
+if destination.is_symlink():
+    raise SystemExit("The backup directory must not be a symbolic link.")
+if destination.resolve().is_relative_to(source.resolve()):
+    raise SystemExit("Backups must be stored outside the data directory.")
+destination.mkdir(parents=True, exist_ok=True, mode=0o700)
+if destination.stat().st_uid != os.geteuid():
+    raise SystemExit("The backup directory must be owned by the backup publisher.")
+os.chmod(destination, 0o700)
 
 def digest_stream(stream):
     digest, size = hashlib.sha256(), 0
@@ -112,15 +140,25 @@ def digest_stream(stream):
 
 temporary = Path(tempfile.mkdtemp(prefix=".incomplete-", dir=destination))
 try:
-    before = fingerprint(source)
     archive = temporary / "data.tar"
-    with tarfile.open(archive, "w", dereference=False) as output:
-        output.add(source, arcname="data")
-    with tarfile.open(archive, "r") as saved:
+    command = ["sudo", "-u", account, "-H", sys.executable, "-I", "-c", reader_script, str(source)]
+    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as reader:
+        manifest = reader.stdout.readline()
+        with archive.open("wb") as output:
+            shutil.copyfileobj(reader.stdout, output)
+        if reader.wait() != 0:
+            raise RuntimeError("Could not archive data as the service account.")
+    before = json.loads(manifest)
+    with tarfile.open(archive, "r:") as saved:
+        root_entry = saved.next()
+        if root_entry is None or root_entry.name != "data" or not root_entry.isdir():
+            raise RuntimeError("The backup must contain a data directory.")
         found = {}
         for entry in saved:
             if entry.name == "data":
                 continue
+            if not entry.name.startswith("data/"):
+                raise RuntimeError("The backup contains an entry outside the data directory.")
             relative = entry.name.removeprefix("data/")
             if entry.isdir():
                 found[relative] = {"kind": "directory"}
@@ -132,11 +170,11 @@ try:
                 found[relative] = {"kind": "file", "sha256": digest, "size": size}
             else:
                 raise RuntimeError("The backup contains an unsupported entry.")
-    if before != found or before != fingerprint(source):
-        raise RuntimeError("Backup verification failed or data changed during the backup.")
+    if before != found:
+        raise RuntimeError("Backup verification failed.")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     (temporary / "manifest.json").write_text(json.dumps({
-        "revision": sys.argv[3], "created_at": stamp, "files": before,
+        "revision": revision, "created_at": stamp, "files": before,
     }, indent=2) + "\n")
     final = destination / (stamp + "-" + temporary.name.removeprefix(".incomplete-"))
     temporary.rename(final)

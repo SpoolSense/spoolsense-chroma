@@ -80,6 +80,7 @@ exec /usr/bin/install "${args[@]}"
         self.stub(
             "sudo",
             """if [ "${1:-}" = -v ]; then exit 0; fi
+if [ "${FAIL_BACKUP_READER:-0}" = 1 ] && [ "${5:-}" = -I ] && [ "${6:-}" = -c ]; then exit 1; fi
 while [ $# -gt 0 ]; do
  case "$1" in -u) shift 2 ;; -H) shift ;; *) break ;; esac
 done
@@ -254,6 +255,10 @@ def test_update_backup_restores_committed_sqlite_wal_and_private_settings(host, 
     assert "test-only-secret" not in result.stdout + result.stderr
     calls = host.log.read_text()
     assert calls.index("systemctl stop") < calls.index("sudo python3") < calls.index("checkout --detach")
+    assert any(
+        line.startswith("sudo -u spoolsense-chroma -H ") and line.endswith(" -I -c import hashlib")
+        for line in calls.splitlines()
+    )
     assert host.run().returncode == 0
     assert completed_backups(host) == [backup]
 
@@ -277,6 +282,15 @@ def test_backup_refuses_special_files_without_publishing_incomplete_backup(host)
     result = host.run()
     assert result.returncode != 0
     assert completed_backups(host) == []
+    assert host.active.exists()
+    assert host.git("-C", str(host.app), "rev-parse", "HEAD").strip() == host.old
+
+
+def test_backup_reader_failure_leaves_no_archive_and_restarts_service(host):
+    result = host.run(FAIL_BACKUP_READER="1")
+    assert result.returncode != 0
+    assert "Data backup failed" in result.stderr
+    assert list((host.root / "var/backups/spoolsense-chroma").iterdir()) == []
     assert host.active.exists()
     assert host.git("-C", str(host.app), "rev-parse", "HEAD").strip() == host.old
 
