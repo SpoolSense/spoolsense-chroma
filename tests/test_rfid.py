@@ -274,9 +274,10 @@ def test_untrusted_scanner_id_does_not_bypass_ranking_or_completeness(
     def spoolman(request):
         if request.url.path == "/api/v1/spool":
             list_requests.append(request)
-            assert "offset" not in request.url.params
-            assert int(request.url.params["limit"]) >= len(records)
-            return spool_list(*records)
+            offset = int(request.url.params["offset"])
+            limit = int(request.url.params["limit"])
+            return httpx.Response(200, json=records[offset:offset + limit],
+                                  headers={"x-total-count": str(len(records))})
         assert request.url.path == "/api/v1/spool/101"
         return httpx.Response(200, json=records[100])
 
@@ -290,7 +291,7 @@ def test_untrusted_scanner_id_does_not_bypass_ranking_or_completeness(
             assert result["spool"] is None
         else:
             assert result["spool"]["spool_id"] == 101
-        assert len(list_requests) == 1
+        assert len(list_requests) == 2
     service.close()
 
 
@@ -503,10 +504,11 @@ def test_mqtt_preferred_exact_topics_and_freshness(tmp_path, monkeypatch):
         assert reading["state"] == "present" and reading["uid"] == "aa01"
         assert not reading["tag_data_valid"]
 
-        clock[0] += rfid.MQTT_TAG_MAX_AGE + 1
-        assert http.get(request_path).json()["state"] == "stale"
+        clock[0] += 3600
+        assert http.get(request_path).json()["state"] == "present"
+        assert http.get(request_path).json()["reading_id"] == reading["reading_id"]
         broker.send(topic, payload)
-        assert http.get(request_path).json()["reading_id"] != reading["reading_id"]
+        assert http.get(request_path).json()["reading_id"] == reading["reading_id"]
         broker.send("spoolsense/aabbcc/availability", b"offline")
         assert http.get(request_path).json()["state"] == "unavailable"
         broker.send(topic, payload)

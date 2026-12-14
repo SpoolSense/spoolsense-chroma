@@ -460,7 +460,7 @@ class SpoolmanClient:
                     rows.append(spool)
         return self._search_response(rows, total=matched, has_more=False)
 
-    def active_spool_pages(self, *, filters: dict[str, str] | None = None):
+    def active_spool_pages(self, *, filters: dict[str, str] | None = None, require_total=False):
         """Read bounded pages of active Spoolman records in stable ID order."""
         page_size = _ACTIVE_PAGE_SIZE
         previous_id = 0
@@ -499,6 +499,8 @@ class SpoolmanClient:
                 if row.get("archived", False) is False:
                     active.append(row)
             count = headers.get("x-total-count")
+            if count is None and require_total:
+                raise InventoryUnavailable("Spoolman omitted the inventory count.")
             if count is not None:
                 if not re.fullmatch(r"[0-9]{1,18}", count):
                     raise InventoryUnavailable(
@@ -524,33 +526,21 @@ class SpoolmanClient:
         )
 
     def active_spool_snapshot(self) -> list[dict]:
-        """Read the active spool list in one response for comparisons across spools."""
-        rows, headers = self._get(
-            "spool",
-            {"allow_archived": "false", "sort": "id:asc", "limit": _ACTIVE_SCAN_LIMIT},
-        )
-        count = headers.get("x-total-count", "")
-        if (
-            not isinstance(rows, list)
-            or len(rows) > _ACTIVE_SCAN_LIMIT
-            or not re.fullmatch(r"[0-9]{1,18}", count)
-            or int(count) != len(rows)
-        ):
+        """Read all bounded active pages, rejecting count or ordering changes."""
+        try:
+            return [row for page in self.active_spool_pages(require_total=True) for row in page]
+        except InventoryUnavailable as exc:
             raise InventoryUnavailable(
                 "Could not read the complete Spoolman inventory for RFID lookup. Choose the spool manually."
-            )
-        previous_id = 0
-        for row in rows:
-            if (
-                not isinstance(row, dict)
-                or type(row.get("id")) is not int
-                or row["id"] <= previous_id
-            ):
-                raise InventoryUnavailable(
-                    "Spoolman returned an inconsistent inventory list."
-                )
-            previous_id = row["id"]
-        return rows
+            ) from exc
+
+    def server_version(self) -> tuple[int, int, int]:
+        payload, _ = self._get("info")
+        version = payload.get("version") if isinstance(payload, dict) else None
+        match = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", version) if isinstance(version, str) else None
+        if not match:
+            raise InventoryUnavailable("Could not determine the Spoolman version before saving.")
+        return tuple(int(part) for part in match.groups())
 
     @property
     def namespace(self) -> str:

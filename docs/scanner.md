@@ -175,8 +175,8 @@ behavior must be verified on the actual host.
 
 ## Docker scanner setup
 
-Connect the TD1S to the Linux Docker host. Set `CHROMA_INSTALL_SCANNER=1` in
-the Compose `.env` to build the image with the optional scanner dependencies.
+Connect the TD1S to the Linux Docker host. The image includes scanner
+dependencies by default; `CHROMA_INSTALL_SCANNER=0` opts out.
 Find the detected tty with `udevadm monitor --subsystem-match=tty` while
 connecting the TD1S. If Linux supplies a `/dev/serial/by-id/` symlink, it can
 identify the device across reconnects. Use `readlink -f` on it to find the
@@ -314,6 +314,19 @@ the approved record. This does not calibrate the firmware; see the
 [correction workflow](td1s-calibration.md).
 
 To include MQTT support in Docker, set `CHROMA_INSTALL_RFID=1` when building,
-independently of `CHROMA_INSTALL_SCANNER=1`. Both default off. HTTP RFID status
+independently of TD1S support. MQTT defaults off; TD1S defaults on. HTTP RFID status
 needs no extra dependency. The MQTT connection is a LAN integration; its current
 settings do not expose TLS certificates. Use a trusted broker network.
+
+### Spoolman field compatibility
+
+For Spoolman 0.22 and later, measurement saves send only Chroma's `chroma_*`
+fields. Unrelated fields, including RFID identities, are not sent back.
+Older servers replace the entire extra map, so Chroma preserves and checks that
+map before writing. Those servers cannot protect against another client changing
+unrelated fields between the final read and write; upgrading is recommended.
+
+Spoolman 0.22 through 0.25 cannot clear an existing typed extra field. If a new
+reading omits a value that is already on the spool, Chroma keeps the measurement
+locally and asks for an upgrade to 0.26 or later before saving remotely. It does
+not substitute zero, retain a stale optical value or delete a shared field.

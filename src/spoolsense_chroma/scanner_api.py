@@ -202,32 +202,34 @@ def scanner_router(
     @router.post("/settings")
     def save_settings(body: InlineSettings):
         scanner = enabled()
-        with lock:
+
+        def current_settings():
             try:
-                previous = mapping_store.load()
+                return mapping_store.load()
             except InlineSettingsError:
-                previous = InlineSettings(mappings=())
-            changed = [row for row in body.mappings if row not in previous.mappings]
-            if changed:
-                if printers is None:
-                    raise HTTPException(503, "Printer inventory is unavailable")
-                devices = {device["id"] for device in call(scanner.discover)}
-                snapshots = {}
-                for row in changed:
-                    if row.device_id not in devices:
-                        raise HTTPException(409, "The selected TD1S is not connected")
-                    if row.connection_id not in snapshots:
-                        snapshots[row.connection_id] = printers.snapshot(
-                            row.connection_id
-                        )
-                    snapshot = snapshots[row.connection_id]
-                    if snapshot.status in ("unavailable", "blocked"):
-                        raise HTTPException(409, snapshot.message)
-                    if not any(slot.id == row.slot_id for slot in snapshot.slots):
-                        raise HTTPException(
-                            409,
-                            "The selected physical slot was not reported by this printer",
-                        )
+                return InlineSettings(mappings=())
+
+        with lock:
+            previous = current_settings()
+        changed = [row for row in body.mappings if row not in previous.mappings]
+        if changed:
+            if printers is None:
+                raise HTTPException(503, "Printer inventory is unavailable")
+            devices = {device["id"] for device in call(scanner.discover)}
+            snapshots = {}
+            for row in changed:
+                if row.device_id not in devices:
+                    raise HTTPException(409, "The selected TD1S is not connected")
+                if row.connection_id not in snapshots:
+                    snapshots[row.connection_id] = printers.snapshot(row.connection_id)
+                printer = snapshots[row.connection_id]
+                if printer.status in ("unavailable", "blocked"):
+                    raise HTTPException(409, printer.message)
+                if not any(slot.id == row.slot_id for slot in printer.slots):
+                    raise HTTPException(409, "The selected physical slot was not reported by this printer")
+        with lock:
+            if current_settings() != previous:
+                raise HTTPException(409, "Device mappings changed. Review them and save again.")
             call(mapping_store.save, body)
             for context in captures.values():
                 binding = context.get("mapping")
@@ -277,6 +279,14 @@ def scanner_router(
                 raise HTTPException(
                     409, "Inventory changed. Select the spool again before measuring."
                 )
+        binding = None
+        if body.inline:
+            with lock:
+                binding = call(mapping_store.load).for_device(body.device_id)
+            if binding is None:
+                raise HTTPException(409, "Map this TD1S to a printer slot before an inline capture.")
+            spool = inline_spool(binding)
+            scope_id = spool["spool_scope_id"]
         with lock:
             calibration = None
             if body.calibration_id is not None:
@@ -292,16 +302,10 @@ def scanner_router(
                     raise HTTPException(
                         409, "Choose a saved calibration for this device"
                     )
-            binding = None
             inline_binding = None
             if body.inline:
-                binding = call(mapping_store.load).for_device(body.device_id)
-                if binding is None:
-                    raise HTTPException(
-                        409, "Map this TD1S to a printer slot before an inline capture."
-                    )
-                spool = inline_spool(binding)
-                scope_id = spool["spool_scope_id"]
+                if call(mapping_store.load).for_device(body.device_id) != binding:
+                    raise HTTPException(409, "Device mappings changed. Start the capture again.")
                 inline_binding = {
                     **binding.model_dump(),
                     "printer_name": spool["printer_name"],
@@ -373,6 +377,19 @@ def scanner_router(
             context = context_for(capture_id, x_chroma_scanner_token)
             if "approved" in context:
                 return context["approved"]
+            binding = context.get("mapping")
+        spool = None
+        if binding:
+            try:
+                spool = inline_spool(binding)
+            except InlineAssignmentChanged:
+                with lock:
+                    context["identity_changed"] = True
+                raise
+        with lock:
+            context = context_for(capture_id, x_chroma_scanner_token)
+            if "approved" in context:
+                return context["approved"]
             state = snapshot(capture_id, context)
             result = state.get("result")
             if result and result.get("raw_data", {}).get("calibration_error"):
@@ -391,11 +408,6 @@ def scanner_router(
                         409,
                         "The inline device mapping or assignment changed. Review the reading and capture again.",
                     )
-                try:
-                    spool = inline_spool(binding)
-                except InlineAssignmentChanged:
-                    context["identity_changed"] = True
-                    raise
                 if (
                     spool["spool_scope_id"] != context["spool_scope_id"]
                     or spool["filament_id"] != context["inventory_spool"]["filament_id"]

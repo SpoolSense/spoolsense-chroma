@@ -18,7 +18,10 @@ from spoolsense_chroma.storage import ColorStore
 
 
 class Remote:
-    def __init__(self):
+    def __init__(self, version="0.21.0"):
+        self.version = version
+        self.last_patch = None
+        self.before_patch = None
         self.extras = {"nfc_id": '"00-AA"', "unrelated": '  "verbatim" '}
         self.fields = {}
         self.requests = []
@@ -37,6 +40,8 @@ class Remote:
     def respond(self, req):
         path = req.url.path
         self.requests.append((req.method, path))
+        if path == "/api/v1/info":
+            return httpx.Response(200, json={"version": self.version})
         if path == "/api/v1/field/spool" and req.method == "GET":
             return httpx.Response(200, json=list(self.fields.values()))
         if req.method == "POST" and path.startswith("/api/v1/field/spool/chroma_"):
@@ -55,8 +60,17 @@ class Remote:
                     return httpx.Response(self.reject_patch)
                 body = json.loads(req.content)
                 assert set(body) == {"extra"}
-                # Simulate replacement semantics; an omitted unrelated field is lost.
-                self.extras = {k: v for k, v in body["extra"].items() if v is not None}
+                self.last_patch = body["extra"]
+                if self.before_patch:
+                    self.before_patch()
+                version = tuple(map(int, self.version.split(".")))
+                if version < (0, 26, 0) and any(v is None for v in body["extra"].values()):
+                    return httpx.Response(422)
+                if version < (0, 22, 0):
+                    self.extras = dict(body["extra"])
+                else:
+                    self.extras.update(body["extra"])
+                    self.extras = {k: v for k, v in self.extras.items() if v is not None}
                 if self.after_patch:
                     self.after_patch()
                 if self.timeout_after_apply:
@@ -358,3 +372,38 @@ def test_active_spool_paging_checks_completeness_and_archived_state():
     with pytest.raises(InventoryUnavailable):
         list(incomplete.active_spool_pages())
     incomplete.close()
+
+
+@pytest.mark.parametrize("version", ["0.22.0", "0.25.0", "0.26.0", "0.27.0"])
+def test_modern_patch_preserves_concurrent_unrelated_changes(tmp_path, version):
+    remote = Remote(version)
+    path = tmp_path / "db"
+    record = approve(path, remote)
+    remote.before_patch = lambda: remote.extras.update(nfc_id='"new-tag"')
+    with api(path, remote) as client:
+        preview = prepare(client, record)
+        saved = save(client, record, preview["token"])
+        assert saved.status_code == 200, saved.text
+        assert remote.extras["nfc_id"] == '"new-tag"'
+        assert all(key.startswith("chroma_") for key in remote.last_patch)
+        second = approve(path, remote, td_mm=None, lab=None, lab_provenance=None)
+        preview = prepare(client, second)
+        saved = save(client, second, preview["token"])
+        if version in {"0.22.0", "0.25.0"}:
+            assert saved.status_code == 409
+            assert "Upgrade Spoolman" in saved.json()["detail"]
+            assert remote.patches == 1
+        else:
+            assert saved.status_code == 200, saved.text
+            assert "chroma_td_mm" not in remote.extras
+            assert remote.last_patch["chroma_td_mm"] is None
+
+
+def test_unknown_server_version_never_writes(tmp_path):
+    remote = Remote("unknown")
+    path = tmp_path / "db"
+    record = approve(path, remote)
+    with api(path, remote) as client:
+        preview = prepare(client, record)
+        assert save(client, record, preview["token"]).status_code == 502
+        assert not remote.fields and not remote.patches

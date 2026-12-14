@@ -65,7 +65,7 @@ def test_docker_device_flags_select_locked_uv_extras(scanner, rfid, nix):
         for line in dockerfile.splitlines()
         if line.startswith("ARG ") and "=" in line
     )
-    assert settings["CHROMA_INSTALL_SCANNER"] == "0"
+    assert settings["CHROMA_INSTALL_SCANNER"] == "1"
     assert settings["CHROMA_INSTALL_RFID"] == "0"
     assert settings["CHROMA_INSTALL_NIX"] == "0"
     # Run the same shell block with a stub that records the arguments to uv.
@@ -74,8 +74,7 @@ def test_docker_device_flags_select_locked_uv_extras(scanner, rfid, nix):
         for line in dockerfile.replace("\\\n", " ").splitlines()
         if line.startswith("RUN ") and "CHROMA_INSTALL_SCANNER" in line
     )
-    if scanner:
-        settings["CHROMA_INSTALL_SCANNER"] = "1"
+    settings["CHROMA_INSTALL_SCANNER"] = "1" if scanner else "0"
     if rfid:
         settings["CHROMA_INSTALL_RFID"] = "1"
     if nix:
@@ -97,7 +96,7 @@ def test_docker_device_flags_select_locked_uv_extras(scanner, rfid, nix):
     assert result.stdout.splitlines() == expected
 
 
-@pytest.mark.parametrize("scanner", [None, "1"])
+@pytest.mark.parametrize("scanner", [None, "0", "1"])
 @pytest.mark.parametrize("rfid", [None, "1"])
 @pytest.mark.parametrize("nix", [None, "1"])
 def test_compose_forwards_device_build_arguments(scanner, rfid, nix):
@@ -128,7 +127,7 @@ def test_compose_forwards_device_build_arguments(scanner, rfid, nix):
         check=True,
     )
     args = json.loads(result.stdout)["services"]["web"]["build"]["args"]
-    assert args["CHROMA_INSTALL_SCANNER"] == (scanner or "0")
+    assert args["CHROMA_INSTALL_SCANNER"] == ("1" if scanner is None else scanner)
     assert args["CHROMA_INSTALL_RFID"] == (rfid or "0")
     assert args["CHROMA_INSTALL_NIX"] == (nix or "0")
 

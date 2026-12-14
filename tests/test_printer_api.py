@@ -221,7 +221,7 @@ def test_multiple_middleware_installations_report_the_missing_contract(tmp_path)
             assert result["printer"]["name"] == printer["name"]
             assert result["status"] == "blocked"
             assert result["slots"] == []
-            assert "#130" in result["message"]
+            assert "#133" in result["message"]
         assert [call.url.host for call in calls] == ["one.invalid", "two.invalid"]
 
 

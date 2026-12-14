@@ -14,7 +14,6 @@ from .rfid_settings import RfidSettings
 
 HTTP_POLL_INTERVAL = 1.0
 HTTP_TIMEOUT = 1.5
-MQTT_TAG_MAX_AGE = 180.0
 MAX_STATUS_BYTES = 16384
 _UID_NOISE = re.compile(r'[\s:_.\-"]+')
 
@@ -296,9 +295,8 @@ class MqttTagReader(TagReader):
 
     def snapshot(self) -> Observation:
         with self.lock:
-            timestamp = self.observation.observed_monotonic
-            if timestamp is not None and monotonic() - timestamp > MQTT_TAG_MAX_AGE:
-                self._clear("stale", "The MQTT tag reading expired. Scan again.")
+            # The scanner publishes changes, not a periodic heartbeat. Disconnect
+            # and offline notifications invalidate the live observation instead.
             return self.observation
 
     def read(self, *, refresh=False) -> Observation:
