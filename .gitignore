@@ -26,3 +26,6 @@ htmlcov/
 *.inline-settings.json.*.tmp
 *.rfid-settings.json
 *.rfid-settings.json.*.tmp
+
+node_modules/
+/browser-artifacts/
