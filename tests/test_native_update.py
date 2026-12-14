@@ -437,3 +437,15 @@ def test_updater_install_failure_does_not_report_success(host):
     assert result.returncode != 0
     assert "Chroma updated" not in result.stdout
     assert host.git("-C", str(host.app), "rev-parse", "HEAD").strip() == host.old
+
+
+
+def test_privileged_backup_ignores_modules_in_working_directory(host, monkeypatch):
+    planted = host.app / "json.py"
+    planted.write_text("raise RuntimeError('Untrusted module imported')\n")
+    monkeypatch.chdir(host.app)
+    result = host.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert len(completed_backups(host)) == 1
+    assert "sudo python3 -I - " in host.log.read_text()
+    assert planted.read_text() == "raise RuntimeError('Untrusted module imported')\n"

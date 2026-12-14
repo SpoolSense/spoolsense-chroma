@@ -60,7 +60,7 @@ service_stopped() {
 
 backup_state() {
   # This code belongs to the trusted updater, not the service-owned checkout.
-  BACKUP=$(sudo python3 - "$ROOT/var/lib/spoolsense-chroma" \
+  BACKUP=$(sudo python3 -I - "$ROOT/var/lib/spoolsense-chroma" \
     "$ROOT/var/backups/spoolsense-chroma" "$OLD" <<'PY'
 import hashlib
 import json

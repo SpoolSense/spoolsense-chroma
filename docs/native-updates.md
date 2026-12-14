@@ -55,13 +55,20 @@ future updates still follow the channel saved by the installer.
 ## Restoring data
 
 Stop Chroma with `sudo systemctl stop spoolsense-chroma.service` and confirm it
-is stopped before restoring. Keep a copy of the current state directory so
-readings saved after the backup are not silently lost. Restore the application
-revision recorded in `manifest.json` before starting it with older data.
+is stopped before restoring. Move the existing `/var/lib/spoolsense-chroma`
+directory aside to a private recovery location. Keep it so readings saved after
+the backup are not silently lost. The original path must no longer exist.
+Restore the application revision recorded in `manifest.json`. Before starting
+it with older data, run a locked dependency sync for that revision using every
+extra enabled in `/etc/spoolsense-chroma/installer.conf`. For example, run
+`uv sync --locked --python 3.12 --managed-python --no-dev --extra scanner`
+as the service account from the application directory, using its installed uv.
+Include `--extra rfid` and `--extra nix` when those options are enabled.
 
 Each backup contains `data.tar`; all entries are inside its `data/` directory.
 Extract it into a new, empty private directory using `sudo tar -xpf`, then move
-that extracted `data` directory into `/var/lib/spoolsense-chroma`. Do not extract
+that extracted `data` directory to the now-absent path
+`/var/lib/spoolsense-chroma`, not inside an existing directory. Do not extract
 over a live or nonempty database directory: old WAL files can invalidate a restore.
 Set ownership to `spoolsense-chroma:spoolsense-chroma` and the directory mode to
 0700. Preserve the archive's file modes, including executable runtime files on
