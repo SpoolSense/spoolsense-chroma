@@ -807,9 +807,9 @@ function showCalibrationFeedback(node, message, error = false) {
   node.classList.toggle("form-error", error);
 }
 
-async function runPrintCalibration(status, pending, work) {
+async function runPrintCalibration(status, pending, work, { activating = false } = {}) {
   if (printCalibrationBusy) return;
-  printCalibrationBusy = true;
+  printCalibrationBusy = activating ? "activating" : "working";
   refreshPrintCalibration();
   showCalibrationFeedback(status, pending);
   try {
@@ -1052,7 +1052,7 @@ printCalibrationActivate.addEventListener("click", () => {
     updateConversionTarget();
     printCalibrationConfirm.checked = false;
     return "Print calibration is active.";
-  });
+  }, { activating: true });
 });
 byId("print-calibration-clear").addEventListener("click", () => {
   activePrintCalibration = undefined;
@@ -2625,21 +2625,24 @@ function updateConversionTarget() {
 
 byId("conversion-slicer").addEventListener("change", () => {
   const slicer = byId("conversion-slicer").value;
+  let refreshRecipes = printCalibrationBusy === "activating" || responseProfileBusy === "activating";
   closePaletteAdvisor();
   if (activeResponseProfile && activeResponseProfile.context.slicer !== slicer) {
     clearResponseProfile();
     setStatus("Printed response cleared because the slicer changed.");
+    refreshRecipes = true;
   }
   if (activePrintCalibration && activePrintCalibration.context.slicer !== slicer) {
     activePrintCalibration = undefined;
     printCalibrationConfirm.checked = false;
     if (loadingModel) refreshPrintCalibration();
     setStatus("Print calibration cleared because the slicer changed.");
+    refreshRecipes = true;
   }
   try { localStorage.setItem("chroma.export-slicer", slicer); } catch { /* Storage is optional. */ }
   updateConversionTarget();
   // A new solve also invalidates an activation that has not become active yet.
-  if (!loadingModel) solve();
+  if (refreshRecipes && !loadingModel) solve();
 });
 
 byId("convert").addEventListener("click", async () => {

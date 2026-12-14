@@ -12,7 +12,6 @@ const url = process.env.CHROMA_BROWSER_URL || "http://127.0.0.1:8003";
     await page.goto(url);
     await page.locator("#recipes tr").first().waitFor();
     await page.locator("#conversion-slicer").selectOption("orca");
-    await page.locator("#recipes .recipe-sample").nth(15).waitFor();
     const all = page.locator("#download-color-samples");
     assert.equal(await all.isVisible(), true);
     assert.equal(await page.locator("#advanced-toggle").getAttribute("aria-expanded"), "false");

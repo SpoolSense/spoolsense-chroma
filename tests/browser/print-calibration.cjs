@@ -41,6 +41,10 @@ async function main() {
       const send = window.fetch.bind(window);
       window.fetch = (path, options) => {
         if (path === "/api/convert") window.conversionSettings = options.body.get("settings");
+        if (path === "/api/solve" && window.blockSolve) {
+          window.unexpectedSolve = true;
+          return Promise.resolve(new Response(JSON.stringify({ detail: "Server is busy." }), { status: 503 }));
+        }
         return send(path, options);
       };
     });
@@ -48,6 +52,15 @@ async function main() {
     assert.equal(initial.status(), 200);
     await page.locator("#advanced-toggle").click();
     const { targets, filaments } = initial.request().postDataJSON();
+    const slicer = page.locator("#conversion-slicer");
+    const readyRecipes = page.locator("#recipes tr");
+    await readyRecipes.first().waitFor();
+    await page.evaluate(() => { window.blockSolve = true; });
+    await slicer.selectOption(await slicer.inputValue() === "bambu" ? "orca" : "bambu");
+    assert.equal(await page.evaluate(() => window.unexpectedSolve), undefined);
+    assert.equal(await readyRecipes.count(), targets.length);
+    assert.equal(await page.getByRole("button", { name: "Download converted 3MF" }).isEnabled(), true);
+    await page.evaluate(() => { window.blockSolve = false; });
     const [first, second] = targets;
     await setPureRecipe(page, first, 0);
     await setPureRecipe(page, second, 1);
