@@ -360,3 +360,29 @@ def test_updater_install_failure_does_not_report_success(host):
     assert result.returncode != 0
     assert "Chroma updated" not in result.stdout
     assert host.git("-C", str(host.app), "rev-parse", "HEAD").strip() == host.old
+
+
+@pytest.mark.parametrize("fail_sync", [False, True])
+def test_update_rebuilds_legacy_runtime_and_preserves_data(host, fail_sync):
+    legacy = host.root / "var/lib/spoolsense-chroma/.local/share/uv/python/bin/python3.12"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("legacy interpreter fixture")
+    venv = host.app / ".venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin/python").symlink_to(legacy)
+    (venv / "old-marker").write_text("original environment")
+    uv = host.app / ".local/bin/uv"
+    uv.write_text(uv.read_text().replace("exit 0", '''mkdir -p "$UV_PYTHON_INSTALL_DIR/bin" .venv/bin
+printf new > "$UV_PYTHON_INSTALL_DIR/bin/python3.12"
+ln -sf "$UV_PYTHON_INSTALL_DIR/bin/python3.12" .venv/bin/python
+exit 0'''))
+    result = host.run(FAIL_SYNC="1" if fail_sync else "0")
+    assert result.returncode == int(fail_sync), result.stdout + result.stderr
+    assert host.measurement.read_text() == "preserve me"
+    assert legacy.read_text() == "legacy interpreter fixture"
+    assert (venv / "bin/python").resolve().is_relative_to(host.app / ".local/share/uv/python")
+    retained = list((host.app / ".local").glob("previous-venv.*/venv/old-marker"))
+    assert retained and retained[0].read_text() == "original environment"
+    calls = host.log.read_text()
+    assert f"UV_CACHE_DIR={host.app}/.local/cache/uv" in calls
+    assert f"UV_PYTHON_INSTALL_DIR={host.app}/.local/share/uv/python" in calls

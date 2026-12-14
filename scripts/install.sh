@@ -16,6 +16,8 @@ DROPIN_DIR=$UNIT.d
 DROPIN=$DROPIN_DIR/10-spoolsense-installer.conf
 CONFIG=$ROOT/etc/spoolsense-chroma/installer.conf
 UV=$APP_DIR/.local/bin/uv
+UV_CACHE=$APP_DIR/.local/cache/uv
+UV_PYTHON=$APP_DIR/.local/share/uv/python
 UV_VERSION=0.12.3
 UV_RELEASES=https://github.com/astral-sh/uv/releases/download
 UV_ASSET=""
@@ -271,7 +273,7 @@ show_plan() {
 
 create_account() {
   if [ "$ACCOUNT_EXISTS" = 1 ]; then return 0; fi
-  sudo useradd --system --user-group --create-home --home-dir "$STATE_DIR" --shell /usr/sbin/nologin "$ACCOUNT"
+  sudo useradd --system --user-group --no-create-home --home-dir "$STATE_DIR" --shell /usr/sbin/nologin "$ACCOUNT"
 }
 
 fetch_source() {
@@ -286,7 +288,7 @@ fetch_source() {
 uv_ok() {
   local found
   if [ ! -x "$1" ]; then return 1; fi
-  found=$("$1" --version 2> /dev/null | cut -d' ' -f2) || return 1
+  found=$(env UV_CACHE_DIR="$UV_CACHE" UV_PYTHON_INSTALL_DIR="$UV_PYTHON" "$1" --version 2> /dev/null | cut -d' ' -f2) || return 1
   if [ -z "$found" ]; then return 1; fi
   [ "$(printf '%s\n' "$UV_VERSION" "$found" | sort -V | head -n 1)" = "$UV_VERSION" ]
 }
@@ -326,7 +328,28 @@ sync_dependencies() {
     STOPPED=1
   fi
   say "Installing Python 3.12 and the locked dependencies. This can take several minutes on a Pi."
-  (cd "$APP_DIR" && sudo -u "$ACCOUNT" -H "$UV" sync --locked --python 3.12 --managed-python --no-dev ${extras[@]+"${extras[@]}"})
+  sudo install -d -o "$ACCOUNT" -g "$ACCOUNT" "$APP_DIR/.local"
+  sudo install -d -m 0700 -o "$ACCOUNT" -g "$ACCOUNT" "$UV_CACHE" "$UV_PYTHON"
+  local old_venv="" interpreter="" status=0
+  if [ -L "$APP_DIR/.venv/bin/python" ]; then
+    interpreter=$(readlink -f "$APP_DIR/.venv/bin/python") || return 1
+    case "$interpreter" in
+      "$ROOT/var/lib/spoolsense-chroma/"*)
+        old_venv=$(sudo -u "$ACCOUNT" mktemp -d "$APP_DIR/.local/previous-venv.XXXXXXXX") || return 1
+        sudo -u "$ACCOUNT" mv "$APP_DIR/.venv" "$old_venv/venv" || return 1
+        ;;
+    esac
+  fi
+  (cd "$APP_DIR" && sudo -u "$ACCOUNT" -H env UV_CACHE_DIR="$UV_CACHE" UV_PYTHON_INSTALL_DIR="$UV_PYTHON" "$UV" sync --locked --python 3.12 --managed-python --no-dev ${extras[@]+"${extras[@]}"}) || status=$?
+  if [ "$status" != 0 ] && [ -n "$old_venv" ]; then
+    if [ -e "$APP_DIR/.venv" ]; then
+      sudo -u "$ACCOUNT" mv "$APP_DIR/.venv" "$old_venv/failed-venv" || return 1
+    fi
+    sudo -u "$ACCOUNT" mv "$old_venv/venv" "$APP_DIR/.venv" || return 1
+  elif [ -n "$old_venv" ]; then
+    say "Previous environment retained at $old_venv/venv. Legacy runtime files in the data folder were kept."
+  fi
+  return "$status"
 }
 
 grant_serial_access() {
@@ -441,6 +464,7 @@ main() {
   CHANGED=1
   step "Create the service account"
   create_account
+  sudo install -d -m 0700 -o "$ACCOUNT" -g "$ACCOUNT" "$STATE_DIR"
   step "Download the program"
   fetch_source
   step "Install uv"

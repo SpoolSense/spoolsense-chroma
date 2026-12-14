@@ -126,7 +126,8 @@ class Host:
 
     def sync_call(self, extras=""):
         return (
-            f"sudo -u spoolsense-chroma -H {self.app}/.local/bin/uv sync --locked"
+            f"sudo -u spoolsense-chroma -H env UV_CACHE_DIR={self.app}/.local/cache/uv"
+            f" UV_PYTHON_INSTALL_DIR={self.app}/.local/share/uv/python {self.app}/.local/bin/uv sync --locked"
             f" --python 3.12 --managed-python --no-dev{extras}"
         )
 
@@ -168,7 +169,7 @@ def test_fresh_install_defaults_to_this_host_only(host):
     assert code == 0, out
     assert "Setup finished." in out
     assert (
-        f"useradd --system --user-group --create-home --home-dir {host.state}"
+        f"useradd --system --user-group --no-create-home --home-dir {host.state}"
         " --shell /usr/sbin/nologin spoolsense-chroma"
     ) in calls
     assert (
@@ -276,7 +277,7 @@ def test_rerun_keeps_data_and_administrator_overrides(host):
     override = host.dropin_dir / "override.conf"
     kept = "[Service]\nEnvironment=FORWARDED_ALLOW_IPS=192.0.2.1\n"
     override.write_text(kept)
-    host.state.mkdir(parents=True)
+    assert host.state.is_dir()
     database = host.state / "colors.sqlite3"
     database.write_bytes(b"catalogue")
 
@@ -582,7 +583,18 @@ def test_guides_describe_the_installer():
     assert "sudo useradd" not in start
     assert "update.sh" not in start and "--update" not in start
     manual = (ROOT / "docs/raspberry-pi.md").read_text()
-    assert "sudo useradd --system --user-group --create-home" in manual
+    assert "sudo useradd --system --user-group --no-create-home" in manual
     assert "start-here.md#raspberry-pi-with-klipper" in manual
     assert "./scripts/install.sh" in manual
     assert "update.sh" not in manual and "--update" not in manual
+
+
+def test_fresh_install_keeps_runtime_out_of_private_state(host):
+    code, out, calls = host.run(YES)
+    assert code == 0, out
+    assert host.state.stat().st_mode & 0o777 == 0o700
+    assert list(host.state.iterdir()) == []
+    assert (host.app / ".local/cache/uv").is_dir()
+    assert (host.app / ".local/share/uv/python").is_dir()
+    assert any("useradd" in call and "--no-create-home" in call for call in calls)
+    assert host.sync_call() in calls

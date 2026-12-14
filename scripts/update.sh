@@ -19,6 +19,8 @@ CONFIG=$ROOT/etc/spoolsense-chroma/installer.conf
 SERVICE=spoolsense-chroma.service
 ACCOUNT=spoolsense-chroma
 UV=$APP_DIR/.local/bin/uv
+UV_CACHE=$APP_DIR/.local/cache/uv
+UV_PYTHON=$APP_DIR/.local/share/uv/python
 CHANNEL=dev
 PORT=8000
 SCANNER=0
@@ -45,7 +47,28 @@ sync_dependencies() {
   [ "$SCANNER" = 0 ] || extras+=(--extra scanner)
   [ "$RFID" = 0 ] || extras+=(--extra rfid)
   [ "$NIX" = 0 ] || extras+=(--extra nix)
-  (cd "$APP_DIR" && sudo -u "$ACCOUNT" -H "$UV" sync --locked --python 3.12 --managed-python --no-dev ${extras[@]+"${extras[@]}"})
+  sudo install -d -o "$ACCOUNT" -g "$ACCOUNT" "$APP_DIR/.local"
+  sudo install -d -m 0700 -o "$ACCOUNT" -g "$ACCOUNT" "$UV_CACHE" "$UV_PYTHON"
+  local old_venv="" interpreter="" status=0
+  if [ -L "$APP_DIR/.venv/bin/python" ]; then
+    interpreter=$(readlink -f "$APP_DIR/.venv/bin/python") || return 1
+    case "$interpreter" in
+      "$ROOT/var/lib/spoolsense-chroma/"*)
+        old_venv=$(sudo -u "$ACCOUNT" mktemp -d "$APP_DIR/.local/previous-venv.XXXXXXXX") || return 1
+        sudo -u "$ACCOUNT" mv "$APP_DIR/.venv" "$old_venv/venv" || return 1
+        ;;
+    esac
+  fi
+  (cd "$APP_DIR" && sudo -u "$ACCOUNT" -H env UV_CACHE_DIR="$UV_CACHE" UV_PYTHON_INSTALL_DIR="$UV_PYTHON" "$UV" sync --locked --python 3.12 --managed-python --no-dev ${extras[@]+"${extras[@]}"}) || status=$?
+  if [ "$status" != 0 ] && [ -n "$old_venv" ]; then
+    if [ -e "$APP_DIR/.venv" ]; then
+      sudo -u "$ACCOUNT" mv "$APP_DIR/.venv" "$old_venv/failed-venv" || return 1
+    fi
+    sudo -u "$ACCOUNT" mv "$old_venv/venv" "$APP_DIR/.venv" || return 1
+  elif [ -n "$old_venv" ]; then
+    say "Previous environment retained at $old_venv/venv. Legacy runtime files in the data folder were kept."
+  fi
+  return "$status"
 }
 
 service_stopped() {
