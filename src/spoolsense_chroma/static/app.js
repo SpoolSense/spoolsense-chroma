@@ -331,8 +331,9 @@ byId("advanced-toggle").addEventListener("click", () => {
 });
 
 function solveFilaments() {
-  return palette.map(({ name, manufacturer, hex, material, lab, lab_provenance, td_mm }) => ({
+  return palette.map(({ name, manufacturer, hex, material, lab, lab_provenance, td_mm, simulated }) => ({
     name, manufacturer: manufacturer || "Unspecified", material, hex,
+    ...(simulated ? { simulated: true } : {}),
     lab: lab ?? null, lab_provenance: lab ? lab_provenance || "measured" : null, td_mm: td_mm ?? null,
   }));
 }
@@ -921,7 +922,16 @@ function openPrintCalibrationKey(key) {
   printCalibrationKey = { slicer, filaments, tiles, print_context: key.print_context };
   byId("print-calibration-slicer").value = slicer;
   byId("print-calibration-palette-help").textContent = filaments.map(({ slot, name }) => `Slot ${slot} · ${name}`).join(" / ");
-  printCalibrationTiles.replaceChildren(...[...tiles].sort((a, b) => a.number - b.number).map((tile) => {
+  const groups = new Map();
+  for (const tile of [...tiles].sort((a, b) => a.number - b.number)) {
+    const recipe = tile.physical_slots.map((slot, index) => [slot, Math.round(tile.ratios[index] * 100)])
+      .sort((a, b) => a[0] - b[0]);
+    const identity = JSON.stringify(recipe);
+    if (!groups.has(identity)) groups.set(identity, []);
+    groups.get(identity).push(tile);
+  }
+  printCalibrationTiles.replaceChildren(...[...groups.values()].map((group) => {
+    const tile = group[0];
     const details = element("details", "calibration-tile");
     const label = /^#[0-9a-f]{6}$/i.test(tile.target_hex) ? ` · ${tile.target_hex}` : "";
     const recipe = tile.physical_slots.map((slot, index) => `Slot ${slot} · ${Math.round(tile.ratios[index] * 100)}%`);
@@ -943,6 +953,10 @@ function openPrintCalibrationKey(key) {
       renderCalibrationReading(details, tile.number, readingNumber),
       add,
     );
+    if (group.length > 1) {
+      details.querySelector("summary").after(element("p", "form-help",
+        `Tiles ${group.map(({ number }) => number).join(", ")} use the same recipe. Measure tile ${tile.number} once per print run. Use a separate print run for holdout measurements.`));
+    }
     details.open = tile.number === 1;
     return details;
   }));
@@ -1381,6 +1395,8 @@ function updateCatalogueCredit() {
 function fillEditor(filament) {
   const tdSource = filament.tdSource ?? (filament.inventory && !filament.inventory.local_measurement_id ? "Spoolman optical field" : filament.source);
   editorColor = { ...filament, tdSource };
+  byId("save-catalogue").disabled = Boolean(filament.simulated);
+  if (filament.simulated) byId("save-catalogue").checked = false;
   byId("filament-name").value = filament.name ?? "";
   byId("filament-brand").value = filament.manufacturer ?? "";
   byId("filament-material").value = filament.material ?? "PLA";
@@ -1599,6 +1615,7 @@ form.addEventListener("submit", async (event) => {
     lab: hasLab ? values.map(Number) : null,
     lab_provenance: hasLab ? (editorColor.lab_provenance || "measured") : null,
     td_mm: td,
+    ...(editorColor.simulated ? { simulated: true } : {}),
   };
   if (!filament.name || !filament.material || (hasLab && !values.every(Boolean))) {
     errorNode.textContent = "Enter a name and material, and complete all three measured Lab fields if used.";
@@ -2508,7 +2525,7 @@ scannerSave.addEventListener("click", async () => {
     const scannerInput = !tdOnly && !capture.snapshot.simulated && measurement.source === "biqu-td1s"
       && !measurement.raw_data?.simulated && !Object.hasOwn(measurement.raw_data || {}, "device_calibration")
       ? scannerInputFor(values) : undefined;
-    fillEditor({ ...color, name, manufacturer, material, td_mm: values.td_mm, tdSource: source, scannerSpoolLabel: inventory ? undefined : session.spoolLabel, inventory, scannerInput });
+    fillEditor({ ...color, name, manufacturer, material, td_mm: values.td_mm, tdSource: source, simulated: Boolean(capture.snapshot.simulated) || Boolean(tdOnly && session.filament.simulated), scannerSpoolLabel: inventory ? undefined : session.spoolLabel, inventory, scannerInput });
     byId("save-catalogue").checked = false;
     updateEditorColorSource(`Measurement saved in Chroma's local ledger. ${editorLibraryOnly ? "You can close this window." : "Use filament to update the palette."}${inventory && !capture.snapshot.simulated ? " Open Integrations to review and save it to Spoolman." : ""} `);
     closeScanner();

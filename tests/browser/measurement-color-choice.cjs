@@ -84,7 +84,7 @@ async function main() {
     assert.match(await colorSource.textContent(), /^Local catalogue.*measured CIELAB/);
     assert.match(await tdSource.textContent(), /Simulated TD1S measurement/);
     assert.match(await slot.textContent(), /Cyan.*Synthetic example/);
-    const original = { name: "Edited fixture teal", manufacturer: "Fixture brand", material: "PETG", hex, lab, lab_provenance: "measured", td_mm: measured.td_mm };
+    const original = { name: "Edited fixture teal", manufacturer: "Fixture brand", material: "PETG", hex, lab, lab_provenance: "measured", td_mm: measured.td_mm, simulated: true };
     await apply(original);
     assert.match(await slot.textContent(), /Measured CIELAB.*Local catalogue.*TD .*Simulated TD1S measurement/);
 
@@ -123,7 +123,7 @@ async function main() {
     assert.equal(await color.inputValue(), full.hex);
     assert.equal(await td.inputValue(), String(full.td_mm));
     assert.match(await colorSource.textContent(), /^Simulated TD1S measurement.*Lab derived from hex/);
-    await apply({ name: "Fixture white", manufacturer: "Fixture brand", material: "PLA", ...full });
+    await apply({ name: "Fixture white", manufacturer: "Fixture brand", material: "PLA", ...full, simulated: true });
     const editorSpool = { spool_id: 7, spool_scope_id: "fixture-a:7", name: "Fixture spool", material: "PETG" };
     let capturedSpool;
     let inlineSaves = 0;
