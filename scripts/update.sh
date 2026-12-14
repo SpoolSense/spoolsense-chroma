@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Update the native Linux installation while keeping its data and service settings.
+# Logs intentionally belong to the invoking user; sudo commands write into that log.
+# The guarded AND/OR conditions below intentionally fail when either check fails.
+# shellcheck disable=SC2024,SC2015
 set -euo pipefail
 
 # Continue from a snapshot because checkout may replace this script mid-update.
@@ -36,6 +39,7 @@ PROBE_HEADER=localhost
 UPDATER=$ROOT/usr/local/bin/spoolsense-chroma-update
 NEXT_SCRIPT=""
 TRUSTED_DIR=""
+BACKUP=""
 
 say() { printf '%s\n' "$*"; }
 fail() { say "Error: $*" >&2; exit 1; }
@@ -52,6 +56,97 @@ service_stopped() {
   local state
   state=$(systemctl show --property=ActiveState --value "$SERVICE") || return 1
   case "$state" in inactive|failed) return 0 ;; *) return 1 ;; esac
+}
+
+backup_state() {
+  # This code belongs to the trusted updater, not the service-owned checkout.
+  BACKUP=$(sudo python3 - "$ROOT/var/lib/spoolsense-chroma" \
+    "$ROOT/var/backups/spoolsense-chroma" "$OLD" <<'PY'
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import sys
+import tarfile
+import tempfile
+from datetime import datetime, timezone
+
+source, destination = map(Path, sys.argv[1:3])
+os.umask(0o077)
+if source.is_symlink() or not source.is_dir():
+    raise SystemExit("The managed data directory must be a real directory.")
+if destination.is_symlink():
+    raise SystemExit("The backup directory must not be a symbolic link.")
+destination.mkdir(parents=True, exist_ok=True, mode=0o700)
+os.chmod(destination, 0o700)
+if source.resolve() in destination.resolve().parents or source.resolve() == destination.resolve():
+    raise SystemExit("Backups must be stored outside the data directory.")
+
+def fingerprint(path):
+    result = {}
+    for folder, directories, files in os.walk(path, followlinks=False):
+        for name in sorted(directories + files):
+            entry = Path(folder) / name
+            info = entry.lstat()
+            relative = entry.relative_to(path).as_posix()
+            if stat.S_ISLNK(info.st_mode):
+                result[relative] = {"kind": "link", "target": os.readlink(entry)}
+            elif stat.S_ISDIR(info.st_mode):
+                result[relative] = {"kind": "directory"}
+            elif stat.S_ISREG(info.st_mode):
+                with entry.open("rb") as stream:
+                    digest, _ = digest_stream(stream)
+                result[relative] = {"kind": "file", "sha256": digest, "size": info.st_size}
+            else:
+                raise RuntimeError("The data directory contains an unsupported special file.")
+    return result
+
+def digest_stream(stream):
+    digest, size = hashlib.sha256(), 0
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        digest.update(chunk)
+        size += len(chunk)
+    return digest.hexdigest(), size
+
+temporary = Path(tempfile.mkdtemp(prefix=".incomplete-", dir=destination))
+try:
+    before = fingerprint(source)
+    archive = temporary / "data.tar"
+    with tarfile.open(archive, "w", dereference=False) as output:
+        output.add(source, arcname="data")
+    with tarfile.open(archive, "r") as saved:
+        found = {}
+        for entry in saved:
+            if entry.name == "data":
+                continue
+            relative = entry.name.removeprefix("data/")
+            if entry.isdir():
+                found[relative] = {"kind": "directory"}
+            elif entry.issym():
+                found[relative] = {"kind": "link", "target": entry.linkname}
+            elif entry.isfile() or entry.islnk():
+                with saved.extractfile(entry) as stream:
+                    digest, size = digest_stream(stream)
+                found[relative] = {"kind": "file", "sha256": digest, "size": size}
+            else:
+                raise RuntimeError("The backup contains an unsupported entry.")
+    if before != found or before != fingerprint(source):
+        raise RuntimeError("Backup verification failed or data changed during the backup.")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    (temporary / "manifest.json").write_text(json.dumps({
+        "revision": sys.argv[3], "created_at": stamp, "files": before,
+    }, indent=2) + "\n")
+    final = destination / (stamp + "-" + temporary.name.removeprefix(".incomplete-"))
+    temporary.rename(final)
+    print(final)
+except BaseException:
+    shutil.rmtree(temporary)
+    raise
+PY
+  ) || fail 'Data backup failed. The application was not updated.'
+  say "Data backup: $BACKUP"
 }
 
 effective_endpoint() {
@@ -114,6 +209,7 @@ recover() {
     say 'Automatic recovery did not finish. Inspect the service and log before continuing.' >&2
   fi
   [ -z "$LOG" ] || say "Details: $LOG" >&2
+  [ -z "$BACKUP" ] || say "Data backup retained: $BACKUP" >&2
   [ -z "$NEXT_SCRIPT" ] || rm -f "$NEXT_SCRIPT"
   exit "$result"
 }
@@ -128,7 +224,7 @@ while [ "$#" -gt 0 ]; do
 done
 [ "$(id -u)" -ne 0 ] || fail 'Run as your normal login user, without sudo. Sudo is requested when needed.'
 [ -r "$CONFIG" ] && [ -d "$APP_DIR/.git" ] && [ -x "$UV" ] || fail 'No installer-managed installation found. Run scripts/install.sh first.'
-for command in sudo git systemctl curl stat flock; do command -v "$command" >/dev/null || fail "Missing command: $command"; done
+for command in sudo git systemctl curl stat flock python3; do command -v "$command" >/dev/null || fail "Missing command: $command"; done
 [ "$(stat -c %U "$APP_DIR")" = "$ACCOUNT" ] || fail 'The program folder is not owned by the Chroma service account.'
 while IFS='=' read -r key value; do
   case "$key" in
@@ -192,9 +288,12 @@ if [ "$WAS_RUNNING" = 1 ]; then
   STOPPED=1
 fi
 service_stopped || fail 'The service must be fully stopped before updating'
+backup_state
 CHANGED=1
 git_app checkout --detach --no-overwrite-ignore "$NEW" >>"$LOG" 2>&1
-sync_dependencies >>"$LOG" 2>&1
+if ! sync_dependencies >>"$LOG" 2>&1; then
+  fail 'Dependency installation failed. See the update log for details.'
+fi
 if [ "$WAS_RUNNING" = 1 ]; then
   sudo systemctl start "$SERVICE" >>"$LOG" 2>&1
   READY=0

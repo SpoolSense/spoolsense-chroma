@@ -26,16 +26,47 @@ Ignored local files are protected as well. The updater never resets or cleans
 the checkout. A shared lock prevents overlapping updates. If the installed revision is
 already current, it does not restart the service.
 
-The service is stopped before changing code or dependencies. If installation or
+The service is stopped before changing code or dependencies. The updater then
+backs up the entire managed data directory, including SQLite sidecars and private
+settings, under `/var/backups/spoolsense-chroma/<timestamp>-<suffix>/`. It verifies
+the saved contents against the source before continuing. Backup directories are
+private (0700), and the archive and manifest are private files (0600). The
+manifest records the preceding application revision. The backup location is
+printed on success and retained if the update fails. A backup failure stops the
+update before code or dependencies change and attempts to restore the previous
+running/stopped service state.
+
+Existing installations may still keep managed Python and the uv cache inside
+the data directory. Those files are included, so leave enough free space for a
+complete copy. Backups are not automatically deleted. An already-current
+installation does not create another backup.
+
+If installation or
 startup fails, the updater first confirms the service has stopped, then attempts to restore the previous revision and its
 locked dependencies, then restarts it if it was previously running. An instance
 that was stopped before an update stays stopped. If recovery also fails, the
 updater reports that explicitly and gives the log location. Data migrations are
-not undone by restoring code; keep a data backup before updating.
+not undone by restoring code. Data recovery is a separate, manual action.
 
 The updater runs from a temporary snapshot so it can safely update its own
 installed script. The checked-out application ends on the downloaded commit;
 future updates still follow the channel saved by the installer.
+
+## Restoring data
+
+Stop Chroma with `sudo systemctl stop spoolsense-chroma.service` and confirm it
+is stopped before restoring. Keep a copy of the current state directory so
+readings saved after the backup are not silently lost. Restore the application
+revision recorded in `manifest.json` before starting it with older data.
+
+Each backup contains `data.tar`; all entries are inside its `data/` directory.
+Extract it into a new, empty private directory using `sudo tar -xpf`, then move
+that extracted `data` directory into `/var/lib/spoolsense-chroma`. Do not extract
+over a live or nonempty database directory: old WAL files can invalidate a restore.
+Set ownership to `spoolsense-chroma:spoolsense-chroma` and the directory mode to
+0700. Preserve the archive's file modes, including executable runtime files on
+older installations. Start Chroma, inspect the service logs, and check the saved
+measurements before removing the copy of the newer state.
 
 ## Older installations
 

@@ -1,7 +1,10 @@
+import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -211,6 +214,80 @@ def test_update_does_not_start_a_stopped_service(host):
     assert result.returncode == 0, result.stdout + result.stderr
     assert not host.active.exists()
     assert "systemctl start" not in host.log.read_text()
+
+
+def completed_backups(host):
+    directory = host.root / "var/backups/spoolsense-chroma"
+    return sorted(path for path in directory.iterdir() if not path.name.startswith("."))
+
+
+def test_update_backup_restores_committed_sqlite_wal_and_private_settings(host, tmp_path):
+    data = host.measurement.parent
+    settings = data / "connection-settings.json"
+    settings.write_text('{"token":"test-only-secret"}')
+    database = data / "colors.sqlite3"
+    # Keep the connection open so committed data remains in the WAL during backup.
+    with sqlite3.connect(database) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA wal_autocheckpoint=0")
+        db.execute("CREATE TABLE measurements (value TEXT)")
+        db.execute("INSERT INTO measurements VALUES ('retained reading')")
+        db.commit()
+        assert database.with_name(database.name + "-wal").is_file()
+        result = host.run()
+        assert result.returncode == 0, result.stdout + result.stderr
+        backup, = completed_backups(host)
+        assert backup.stat().st_mode & 0o777 == 0o700
+        assert all(p.stat().st_mode & 0o077 == 0 for p in backup.iterdir())
+        manifest = json.loads((backup / "manifest.json").read_text())
+        assert manifest["revision"] == host.old
+        assert "colors.sqlite3-wal" in manifest["files"]
+        restored = tmp_path / "restored"
+        with tarfile.open(backup / "data.tar") as archive:
+            archive.extractall(restored, filter="data")
+        with sqlite3.connect(restored / "data/colors.sqlite3") as recovered:
+            assert recovered.execute("SELECT value FROM measurements").fetchall() == [
+                ("retained reading",)
+            ]
+        assert (restored / "data/connection-settings.json").read_bytes() == settings.read_bytes()
+    assert str(backup) in result.stdout
+    assert "test-only-secret" not in result.stdout + result.stderr
+    calls = host.log.read_text()
+    assert calls.index("systemctl stop") < calls.index("sudo python3") < calls.index("checkout --detach")
+    assert host.run().returncode == 0
+    assert completed_backups(host) == [backup]
+
+
+@pytest.mark.parametrize("running", [False, True])
+def test_backup_failure_aborts_before_code_changes_and_preserves_service_state(host, running):
+    if not running:
+        host.active.unlink()
+    host.stub("python3", "echo 'Backup could not be written' >&2; exit 1")
+    result = host.run()
+    assert result.returncode != 0
+    assert host.git("-C", str(host.app), "rev-parse", "HEAD").strip() == host.old
+    assert host.active.exists() == running
+    assert "uv sync" not in host.log.read_text()
+    assert "Data backup failed" in result.stderr
+    assert "Chroma updated" not in result.stdout
+
+
+def test_backup_refuses_special_files_without_publishing_incomplete_backup(host):
+    os.mkfifo(host.measurement.parent / "unexpected-pipe")
+    result = host.run()
+    assert result.returncode != 0
+    assert completed_backups(host) == []
+    assert host.active.exists()
+    assert host.git("-C", str(host.app), "rev-parse", "HEAD").strip() == host.old
+
+
+@pytest.mark.parametrize("failure", ["FAIL_SYNC", "FAIL_START", "FAIL_READY"])
+def test_completed_backup_is_retained_after_update_recovery(host, failure):
+    result = host.run(**{failure: "1"})
+    assert result.returncode != 0
+    backup, = completed_backups(host)
+    assert str(backup) in result.stderr
+    assert (backup / "data.tar").is_file()
 
 
 def test_dirty_tracked_files_are_not_overwritten(host):
