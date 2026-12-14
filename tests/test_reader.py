@@ -47,6 +47,26 @@ def package(root, extras=None):
     return buffer.getvalue()
 
 
+@pytest.mark.parametrize("published", [False, True])
+@pytest.mark.parametrize("extra", [0, 1])
+def test_source_palette_limit_is_independent_of_physical_slots(published, extra):
+    colors = ["#112233"] * (reader.MAX_SOURCE_PALETTE + extra)
+    root = model(obj(face='paint_color="0"'))
+    extras = {}
+    if published:
+        root = root.replace("<resources>", '<metadata name="orca_published">1</metadata>'
+                            '<metadata name="orca_published_config">filament_colour = '
+                            + ";".join(colors) + '</metadata><resources>')
+    else:
+        extras["Metadata/project_settings.config"] = json.dumps({"filament_colour": colors})
+    if extra:
+        with pytest.raises(ValueError, match="Source filament palette exceeds"):
+            read_3mf(package(root, extras))
+    else:
+        scene = read_3mf(package(root, extras))
+        assert len(scene["meshes"]) == 1
+
+
 def test_demo_title_target_counts_and_planar_bounds():
     scene = read_3mf(demo_3mf())
     assert demo_3mf() == demo_3mf()

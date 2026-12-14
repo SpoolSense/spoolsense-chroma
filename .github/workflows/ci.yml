@@ -29,3 +29,22 @@ jobs:
       - name: Native install and update smoke test
         shell: powershell
         run: ./tests/windows-installer-smoke.ps1
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      UV_PYTHON: "3.12"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - run: uv sync --locked --extra scanner
+      - run: npm ci --prefix tests/browser --ignore-scripts
+      - run: tests/browser/node_modules/.bin/playwright install --with-deps chromium
+      - run: uv run --no-sync python tests/browser/run.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: browser-failures
+          path: browser-artifacts/
+          retention-days: 7

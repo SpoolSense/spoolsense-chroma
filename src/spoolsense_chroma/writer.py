@@ -24,6 +24,7 @@ from .reader import (
     PRODUCTION,
     RELATIONSHIPS,
     SEGMENTATION,
+    _check_source_palette_size,
     _hex,
     _model,
     _Package,
@@ -502,6 +503,7 @@ def _write_native(output, package, root, target_slots, metadata, plate=None, sce
     )
     if has_project_settings:
         colors = json.loads(package.read(SETTINGS, 4 * MIB)).get("filament_colour", [])
+        _check_source_palette_size(len(colors))
     else:
         colors = _published_colors(model.root)
         if colors is None:
@@ -512,10 +514,7 @@ def _write_native(output, package, root, target_slots, metadata, plate=None, sce
     slots = {i: target_slots[rgb] for i, rgb in valid_colors.items() if rgb in target_slots}
     # The preview includes every resolved printable face in the targets. An
     # unused default can use a physical slot while paint retains strict mapping.
-    unused_slots = (
-        valid_colors.keys() - slots.keys()
-        if plate is not None or not has_project_settings else frozenset()
-    )
+    unused_slots = valid_colors.keys() - slots.keys()
     remap = lru_cache(maxsize=32768)(lambda code: _remap_paint(code, slots))
     selection = None
     resources = None

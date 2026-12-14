@@ -9,7 +9,7 @@ from spoolsense_chroma import writer
 from spoolsense_chroma.colors import hex_to_lab
 from spoolsense_chroma.demo import demo_3mf
 from spoolsense_chroma.limits import MAX_FILAMENTS
-from spoolsense_chroma.reader import CORE, read_3mf
+from spoolsense_chroma.reader import CORE, MAX_SOURCE_PALETTE, read_3mf
 from spoolsense_chroma.solver import solve_recipes
 from spoolsense_chroma.swatches import swatch_3mf
 
@@ -41,6 +41,35 @@ def _convert(data, target="bambu"):
         [hex_to_lab(t) for t in targets], [hex_to_lab(f["hex"]) for f in filaments]
     )
     return writer.convert_3mf(data, filaments, recipes, targets, target=target), recipes
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_native_source_palette_bound_before_mapping_even_with_supplied_scene(profiles, extra):
+    portable = demo_3mf()
+    targets = [t["hex"] for t in read_3mf(portable)["targets"]]
+    original = writer.convert_3mf(
+        portable, [{"hex": "#FFFFFF"}],
+        [{"indices": [0], "ratios": [1]} for _ in targets], targets,
+    )
+    scene = read_3mf(original)
+    buffer = io.BytesIO()
+    with ZipFile(io.BytesIO(original)) as source, ZipFile(buffer, "w") as output:
+        for name in source.namelist():
+            raw = source.read(name)
+            if name == writer.SETTINGS:
+                settings = json.loads(raw)
+                colors = settings["filament_colour"]
+                colors.extend([colors[0]] * (MAX_SOURCE_PALETTE + extra - len(colors)))
+                raw = json.dumps(settings)
+            output.writestr(name, raw)
+    targets = [t["hex"] for t in scene["targets"]]
+    args = (buffer.getvalue(), [{"hex": "#FFFFFF"}],
+            [{"indices": [0], "ratios": [1]} for _ in targets], targets)
+    if extra:
+        with pytest.raises(ValueError, match="Source filament palette exceeds"):
+            writer.convert_3mf(*args, scene=scene, target="orca")
+    else:
+        assert read_3mf(writer.convert_3mf(*args, scene=scene, target="orca"))["meshes"]
 
 
 def test_portable_demo_exports_mapped_faces_and_native_recipes(profiles):
@@ -233,6 +262,42 @@ def test_native_subdivision_defaults_and_stale_gcode(profiles, target):
     assert areas == pytest.approx(
         {"#123456": source["#000000"], "#FFFFFF": source["#FFFFFF"]}
     )
+
+
+@pytest.mark.parametrize("target", ["bambu", "orca"])
+@pytest.mark.parametrize("default", [1, 3])
+def test_fully_painted_native_unused_defaults(profiles, target, default):
+    original, _ = _convert(demo_3mf())
+    buffer = io.BytesIO()
+    with ZipFile(io.BytesIO(original)) as source, ZipFile(buffer, "w") as output:
+        for name in source.namelist():
+            raw = source.read(name)
+            if name == writer.MODEL:
+                root = ET.fromstring(raw)
+                for face in root.iter(f"{{{CORE}}}triangle"):
+                    face.set("paint_color", writer._leaf(2))
+                raw = ET.tostring(root)
+            elif name == writer.SETTINGS:
+                raw = json.dumps({"filament_colour": ["#FF0000", "#0000FF"]})
+            elif name == writer.PARTS:
+                root = ET.fromstring(raw)
+                for item in root.iterfind(".//metadata[@key='extruder']"):
+                    item.set("value", str(default))
+                raw = ET.tostring(root)
+            output.writestr(name, raw)
+    data = buffer.getvalue()
+    scene = read_3mf(data)
+    assert [row["hex"] for row in scene["targets"]] == ["#0000FF"]
+    args = (data, [{"hex": "#00FF00"}], [{"indices": [0], "ratios": [1]}], ["#0000FF"])
+    if default == 3:
+        with pytest.raises(ValueError, match="unmapped filament"):
+            writer.convert_3mf(*args, target=target)
+        return
+    result = read_3mf(writer.convert_3mf(*args, target=target))
+    assert [row["hex"] for row in result["targets"]] == ["#00FF00"]
+    assert result["targets"][0]["area"] == pytest.approx(scene["targets"][0]["area"])
+    assert [mesh["triangles"] for mesh in result["meshes"]] == [mesh["triangles"] for mesh in scene["meshes"]]
+    assert [mesh["vertices"] for mesh in result["meshes"]] == [mesh["vertices"] for mesh in scene["meshes"]]
 
 
 @pytest.mark.parametrize(
