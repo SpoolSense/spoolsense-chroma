@@ -384,5 +384,6 @@ exit 0'''))
     retained = list((host.app / ".local").glob("previous-venv.*/venv/old-marker"))
     assert retained and retained[0].read_text() == "original environment"
     calls = host.log.read_text()
+    assert f"sudo -u spoolsense-chroma readlink -f {host.app}/.venv/bin/python" in calls
     assert f"UV_CACHE_DIR={host.app}/.local/cache/uv" in calls
     assert f"UV_PYTHON_INSTALL_DIR={host.app}/.local/share/uv/python" in calls

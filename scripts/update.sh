@@ -51,7 +51,7 @@ sync_dependencies() {
   sudo install -d -m 0700 -o "$ACCOUNT" -g "$ACCOUNT" "$UV_CACHE" "$UV_PYTHON"
   local old_venv="" interpreter="" status=0
   if [ -L "$APP_DIR/.venv/bin/python" ]; then
-    interpreter=$(readlink -f "$APP_DIR/.venv/bin/python") || return 1
+    interpreter=$(sudo -u "$ACCOUNT" readlink -f "$APP_DIR/.venv/bin/python") || return 1
     case "$interpreter" in
       "$ROOT/var/lib/spoolsense-chroma/"*)
         old_venv=$(sudo -u "$ACCOUNT" mktemp -d "$APP_DIR/.local/previous-venv.XXXXXXXX") || return 1
