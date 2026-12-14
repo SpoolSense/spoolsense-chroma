@@ -613,3 +613,10 @@ def test_guides_describe_the_installer():
     assert "start-here.md#raspberry-pi-with-klipper" in manual
     assert "./scripts/install.sh" in manual
     assert "update.sh" not in manual and "--update" not in manual
+
+
+
+def test_uv_parents_use_service_ownership_for_later_preflight(host):
+    code, out, calls = host.run(YES)
+    assert code == 0, out
+    assert f"sudo install -d -o spoolsense-chroma -g spoolsense-chroma {host.app}/.local {host.app}/.local/bin" in calls
