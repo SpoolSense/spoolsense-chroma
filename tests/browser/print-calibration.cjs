@@ -189,6 +189,42 @@ async function main() {
     assert.equal(await confirm.isChecked(), false);
     assert.equal(await activate.isDisabled(), true);
     await confirm.check();
+    let releaseActivation;
+    let activationHeld;
+    const held = new Promise((resolve) => { activationHeld = resolve; });
+    await page.route("**/api/solve", async (route) => {
+      if (!route.request().postDataJSON().calibration) return route.continue();
+      const response = await route.fetch();
+      await new Promise((resolve) => { releaseActivation = resolve; activationHeld(); });
+      await route.fulfill({ response });
+    });
+    await activate.click();
+    await held;
+    await close.click();
+    await Promise.all([
+      responseFor(page, "solve"),
+      page.locator("#conversion-slicer").selectOption("bambu"),
+    ]);
+    releaseActivation();
+    await toolbar.click();
+    await dialog.getByText("The workbench changed while applying this profile. Try again.").waitFor();
+    assert.equal(await page.locator("#conversion-slicer").inputValue(), "bambu");
+    assert.equal(await page.evaluate(() => localStorage.getItem("chroma.export-slicer")), "bambu");
+    assert.equal(await active.isVisible(), false);
+    await page.unroute("**/api/solve");
+    await close.click();
+    const [raceConversion, raceDownload] = await Promise.all([
+      responseFor(page, "convert"),
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Download converted 3MF" }).click(),
+    ]);
+    assert.equal(raceConversion.status(), 200);
+    const raceSettings = JSON.parse(await page.evaluate(() => window.conversionSettings));
+    assert.equal(raceSettings.slicer, "bambu");
+    assert.equal(raceSettings.calibration, undefined);
+    assert.equal(await raceDownload.failure(), null);
+    await toolbar.click();
+    await confirm.check();
     await activate.click();
     await dialog.getByText("Print calibration is active.").waitFor();
     await close.click();

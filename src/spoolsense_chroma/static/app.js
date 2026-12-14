@@ -2628,20 +2628,18 @@ byId("conversion-slicer").addEventListener("change", () => {
   closePaletteAdvisor();
   if (activeResponseProfile && activeResponseProfile.context.slicer !== slicer) {
     clearResponseProfile();
-    if (!loadingModel) solve();
     setStatus("Printed response cleared because the slicer changed.");
-  } else if (responseProfileBusy === "activating" && !loadingModel) {
-    solve();
   }
   if (activePrintCalibration && activePrintCalibration.context.slicer !== slicer) {
     activePrintCalibration = undefined;
     printCalibrationConfirm.checked = false;
     if (loadingModel) refreshPrintCalibration();
-    else solve();
     setStatus("Print calibration cleared because the slicer changed.");
   }
   try { localStorage.setItem("chroma.export-slicer", slicer); } catch { /* Storage is optional. */ }
   updateConversionTarget();
+  // A new solve also invalidates an activation that has not become active yet.
+  if (!loadingModel) solve();
 });
 
 byId("convert").addEventListener("click", async () => {
