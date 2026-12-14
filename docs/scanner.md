@@ -264,8 +264,10 @@ For desk RFID, install the optional MQTT dependency with
 `uv sync --locked --python 3.12 --extra scanner --extra rfid`. Without a broker,
 HTTP status polling requires no MQTT dependency. Allow the tag state and
 availability subscriptions on the broker. Present a fresh tag after connecting
-to establish current presence. Removing a tag or losing the connection clears
-the selectable identity. **Identify desk spool**
+to establish current presence. Configure the scanner host alongside the broker
+to verify held tags via HTTP after three minutes and when selecting the spool.
+For broker-only setup, scan again after three minutes. Removing a tag or losing
+the connection clears the selectable identity. **Identify desk spool**
 shows the resolved spool for review before selection. Configure the reader and
 Chroma for the same Spoolman instance. Scanner status supplies a numeric spool
 ID without the Spoolman server identity, and separate instances can reuse IDs.
@@ -273,8 +275,9 @@ Check **This scanner uses the same Spoolman server configured in Chroma** in
 reader settings to allow its numeric ID when the active spool has no conflicting
 UID link. Confirm again after changing readers, the active reader endpoint or
 the configured Spoolman server. Otherwise Chroma uses the tag UID and checks
-for matches across a complete active spool list in one bounded response.
-Review the displayed spool before using it. Choose a spool manually if Chroma
+for matches across the complete active spool list. If the list spans multiple
+pages, Chroma verifies that the active spool IDs and UID links agree across two
+reads. Review the displayed spool before using it. Choose a spool manually if Chroma
 cannot read the complete list or identify a unique match.
 
 Scanner routes and controls are disabled in public mode. A public website cannot

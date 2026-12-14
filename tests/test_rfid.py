@@ -291,7 +291,40 @@ def test_untrusted_scanner_id_does_not_bypass_ranking_or_completeness(
             assert result["spool"] is None
         else:
             assert result["spool"]["spool_id"] == 101
-        assert len(list_requests) == 2
+        assert [p.url.params["offset"] for p in list_requests] == ["0", "100", "0", "100"]
+    service.close()
+
+
+def test_uid_lookup_rejects_active_membership_changes_with_stable_count(tmp_path):
+    legacy = spool(2, extra={"nfc_id": "aa01"})
+    native = spool(101, tags=[{"uid": "aa01"}])
+    records = [spool(1), legacy, *map(spool, range(3, 101)), native]
+    requests = []
+
+    def spoolman(request):
+        assert request.url.path == "/api/v1/spool"
+        offset = int(request.url.params["offset"])
+        limit = int(request.url.params["limit"])
+        if len(requests) == 1:
+            # An archive and an unarchive balance each other out. The first
+            # traversal skips the native match while count and order still look right.
+            records.pop(0)
+            records.append(spool(102))
+        requests.append(offset)
+        return httpx.Response(200, json=records[offset:offset + limit],
+                              headers={"X-Total-Count": str(len(records))})
+
+    service, http = access(
+        tmp_path, spoolman=spoolman,
+        scanner=lambda _request: httpx.Response(200, json=scanner_status()),
+    )
+    with http:
+        settings = {"device_id": "aabbcc", "scanner_host": "reader.local"}
+        assert http.post("/api/rfid/settings", json=settings).status_code == 200
+        result = http.get("/api/rfid/identity").json()
+        assert result["resolution"] == "unavailable"
+        assert result["spool"] is None
+        assert requests == [0, 100, 0, 100]
     service.close()
 
 
@@ -453,21 +486,24 @@ class BrokerClient:
         )
 
 
-def test_mqtt_preferred_exact_topics_and_freshness(tmp_path, monkeypatch):
-    clock = [100.0]
-    monkeypatch.setattr(rfid, "monotonic", lambda: clock[0])
-    mqtt = SimpleNamespace(
+@pytest.fixture
+def mqtt():
+    return SimpleNamespace(
         Client=BrokerClient,
         CallbackAPIVersion=SimpleNamespace(VERSION2=2),
         MQTTv311=4,
         MQTT_ERR_SUCCESS=0,
     )
+
+
+def test_mqtt_exact_topics_and_unverified_reading_expiry(tmp_path, monkeypatch, mqtt):
+    clock = [100.0]
+    monkeypatch.setattr(rfid, "monotonic", lambda: clock[0])
     rfid_access, http = access(
         tmp_path, reader_factory=lambda settings: MqttTagReader(settings, mqtt=mqtt)
     )
     settings = {
         "device_id": "aabbcc",
-        "scanner_host": "reader.local",
         "broker_host": "broker.local",
         "broker_username": "example",
         "broker_password": "fixture-password",
@@ -504,11 +540,11 @@ def test_mqtt_preferred_exact_topics_and_freshness(tmp_path, monkeypatch):
         assert reading["state"] == "present" and reading["uid"] == "aa01"
         assert not reading["tag_data_valid"]
 
-        clock[0] += 3600
-        assert http.get(request_path).json()["state"] == "present"
-        assert http.get(request_path).json()["reading_id"] == reading["reading_id"]
+        clock[0] += rfid.MQTT_TAG_MAX_AGE
+        expired = http.get(request_path).json()
+        assert expired["state"] == "stale" and expired["reading_id"] is None
         broker.send(topic, payload)
-        assert http.get(request_path).json()["reading_id"] == reading["reading_id"]
+        assert http.get(request_path).json()["reading_id"] != reading["reading_id"]
         broker.send("spoolsense/aabbcc/availability", b"offline")
         assert http.get(request_path).json()["state"] == "unavailable"
         broker.send(topic, payload)
@@ -523,14 +559,69 @@ def test_mqtt_preferred_exact_topics_and_freshness(tmp_path, monkeypatch):
     assert broker.calls[-2:] == [("disconnect",), ("stop",)]
 
 
-@pytest.mark.parametrize("failures", [(False, True), (True, False), (False,)])
-def test_mqtt_requires_both_subscription_grants_after_each_connect(failures):
-    mqtt = SimpleNamespace(
-        Client=BrokerClient,
-        CallbackAPIVersion=SimpleNamespace(VERSION2=2),
-        MQTTv311=4,
-        MQTT_ERR_SUCCESS=0,
+def test_mqtt_uses_http_to_verify_held_tags_and_detect_missed_removal(monkeypatch, mqtt):
+    clock = [100.0]
+    monkeypatch.setattr(rfid, "monotonic", lambda: clock[0])
+    reports = iter([scanner_status(), scanner_status(present=False)])
+    calls = []
+    payload = b'{"present":true,"uid":"aa01","tag_data_valid":true}'
+
+    def status(request):
+        calls.append(request)
+        assert str(request.url) == "http://reader.local/api/status"
+        assert request.method == "GET"
+        if len(calls) == 2:
+            broker.send(reader.tag_topic, payload)
+        return httpx.Response(200, json=next(reports))
+
+    reader = MqttTagReader(
+        RfidSettings(device_id="aabbcc", broker_host="broker.local", scanner_host="reader.local"),
+        mqtt=mqtt, http_transport=httpx.MockTransport(status),
     )
+    try:
+        broker = reader.client
+        broker.connected()
+        broker.suback(False, False)
+        broker.send(reader.tag_topic, payload)
+        first = reader.read()
+        assert first.state == "present" and not calls
+
+        clock[0] += rfid.MQTT_TAG_MAX_AGE
+        assert reader.read().reading_id == first.reading_id
+        assert len(calls) == 1
+
+        clock[0] += rfid.HTTP_POLL_INTERVAL
+        # The MQTT removal was lost, but explicitly selecting the spool still
+        # verifies physical presence to avoid accepting the old observation.
+        assert reader.read(refresh=True).state == "absent"
+        assert len(calls) == 2
+        assert reader.snapshot().reading_id is None
+    finally:
+        reader.close()
+
+
+def test_mqtt_offline_notification_wins_over_http_verification(mqtt):
+    def status(_request):
+        reader.client.send(reader.availability_topic, b"offline")
+        return httpx.Response(200, json=scanner_status())
+
+    reader = MqttTagReader(
+        RfidSettings(device_id="aabbcc", broker_host="broker.local", scanner_host="reader.local"),
+        mqtt=mqtt, http_transport=httpx.MockTransport(status),
+    )
+    try:
+        broker = reader.client
+        broker.connected()
+        broker.suback(False, False)
+        broker.send(reader.tag_topic, b'{"present":true,"uid":"aa01","tag_data_valid":true}')
+        assert reader.read(refresh=True).state == "unavailable"
+        assert reader.snapshot().reading_id is None
+    finally:
+        reader.close()
+
+
+@pytest.mark.parametrize("failures", [(False, True), (True, False), (False,)])
+def test_mqtt_requires_both_subscription_grants_after_each_connect(failures, mqtt):
     reader = MqttTagReader(
         RfidSettings(device_id="aabbcc", broker_host="broker.local"), mqtt=mqtt
     )

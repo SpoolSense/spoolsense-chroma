@@ -2,7 +2,7 @@
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from threading import RLock
 from time import monotonic, sleep
@@ -14,6 +14,7 @@ from .rfid_settings import RfidSettings
 
 HTTP_POLL_INTERVAL = 1.0
 HTTP_TIMEOUT = 1.5
+MQTT_TAG_MAX_AGE = 180.0
 MAX_STATUS_BYTES = 16384
 _UID_NOISE = re.compile(r'[\s:_.\-"]+')
 
@@ -177,7 +178,7 @@ class HttpTagReader(TagReader):
 
 
 class MqttTagReader(TagReader):
-    def __init__(self, settings: RfidSettings, *, mqtt=None):
+    def __init__(self, settings: RfidSettings, *, mqtt=None, http_transport=None):
         super().__init__()
         if mqtt is None:
             try:
@@ -206,7 +207,12 @@ class MqttTagReader(TagReader):
         self.client.connect_async(
             settings.broker_host, settings.broker_port, keepalive=15
         )
+        self.verifier = (
+            HttpTagReader(settings, transport=http_transport) if settings.scanner_host else None
+        )
         if self.client.loop_start() != mqtt.MQTT_ERR_SUCCESS:
+            if self.verifier is not None:
+                self.verifier.close()
             raise RfidUnavailable("Could not start the MQTT scanner connection.")
 
     def _connected(self, client, _userdata, _flags, reason_code, _properties):
@@ -295,12 +301,39 @@ class MqttTagReader(TagReader):
 
     def snapshot(self) -> Observation:
         with self.lock:
-            # The scanner publishes changes, not a periodic heartbeat. Disconnect
-            # and offline notifications invalidate the live observation instead.
-            return self.observation
+            observation = self.observation
+            timestamp = observation.observed_monotonic
+            if observation.tag and (timestamp is None or monotonic() - timestamp >= MQTT_TAG_MAX_AGE):
+                if self.verifier is None:
+                    self._clear("stale", "The MQTT tag reading expired. Scan again.")
+                    return self.observation
+                return Observation("stale", "Could not verify the MQTT tag with the scanner's HTTP status.")
+            return observation
 
     def read(self, *, refresh=False) -> Observation:
-        return self.snapshot()
+        with self.lock:
+            current = self.snapshot()
+            pending = self.observation
+            if self.verifier is None or pending.tag is None or (not refresh and current.state != "stale"):
+                return current
+        # MQTT remains the identity source. HTTP confirms continued presence of
+        # a held tag and detects removal even if the MQTT transition was lost.
+        verified = self.verifier.read(refresh=refresh)
+        with self.lock:
+            if self.observation.reading_id != pending.reading_id:
+                return self.snapshot()
+            if verified.state == "absent":
+                self._record(None)
+            elif verified.tag is None:
+                self.observation = replace(self.observation, observed_monotonic=None)
+            elif verified.tag.uid != pending.tag.uid or (
+                pending.tag.spoolman_id is not None
+                and verified.tag.spoolman_id not in (None, pending.tag.spoolman_id)
+            ):
+                self._clear("stale", "The scanner tag changed. Scan the current tag again.")
+            else:
+                self._record(pending.tag)
+            return self.snapshot()
 
     def close(self) -> None:
         with self.lock:
@@ -308,6 +341,8 @@ class MqttTagReader(TagReader):
             self._clear("unavailable", "The scanner connection changed.")
         self.client.disconnect()
         self.client.loop_stop()
+        if self.verifier is not None:
+            self.verifier.close()
 
 
 def spool_uid_links(spool: dict) -> tuple[set[str], str | None]:

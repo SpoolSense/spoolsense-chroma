@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+from collections.abc import Callable
 from time import monotonic
 
 import httpx
@@ -460,12 +461,16 @@ class SpoolmanClient:
                     rows.append(spool)
         return self._search_response(rows, total=matched, has_more=False)
 
-    def active_spool_pages(self, *, filters: dict[str, str] | None = None, require_total=False):
+    def active_spool_pages(
+        self, *, filters: dict[str, str] | None = None, require_total: bool = False,
+        deadline: float | None = None,
+    ):
         """Read bounded pages of active Spoolman records in stable ID order."""
         page_size = _ACTIVE_PAGE_SIZE
         previous_id = 0
         last_count = None
-        deadline = monotonic() + _ACTIVE_SCAN_SECONDS
+        if deadline is None:
+            deadline = monotonic() + _ACTIVE_SCAN_SECONDS
         for offset in range(0, _ACTIVE_SCAN_LIMIT, page_size):
             if monotonic() > deadline:
                 raise InventoryUnavailable("The Spoolman inventory search timed out.")
@@ -525,10 +530,24 @@ class SpoolmanClient:
             "The Spoolman inventory exceeds the bounded search limit. Try narrower filters."
         )
 
-    def active_spool_snapshot(self) -> list[dict]:
-        """Read all bounded active pages, rejecting count or ordering changes."""
+    def active_spool_snapshot(self, *, identity: Callable[[dict], object]) -> list[dict]:
+        """Read a complete active inventory and check any paged result a second time."""
+        deadline = monotonic() + _ACTIVE_SCAN_SECONDS
         try:
-            return [row for page in self.active_spool_pages(require_total=True) for row in page]
+            pages = list(self.active_spool_pages(require_total=True, deadline=deadline))
+            rows = [row for page in pages for row in page]
+            if len(pages) > 1:
+                # Matching totals and sorted IDs alone cannot detect one spool
+                # becoming inactive while another becomes active between pages.
+                observed = [(row["id"], identity(row)) for row in rows]
+                confirmed = [
+                    (row["id"], identity(row))
+                    for page in self.active_spool_pages(require_total=True, deadline=deadline)
+                    for row in page
+                ]
+                if observed != confirmed:
+                    raise InventoryUnavailable("The Spoolman inventory changed while reading pages.")
+            return rows
         except InventoryUnavailable as exc:
             raise InventoryUnavailable(
                 "Could not read the complete Spoolman inventory for RFID lookup. Choose the spool manually."

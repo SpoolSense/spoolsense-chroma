@@ -131,7 +131,9 @@ class RfidAccess:
                     raise
 
         spool_id, resolution = self.inventory.call(
-            lambda: find_uid_spool(client.active_spool_snapshot(), tag.uid)
+            lambda: find_uid_spool(
+                client.active_spool_snapshot(identity=spool_uid_links), tag.uid
+            )
         )
         if spool_id is None:
             message = (

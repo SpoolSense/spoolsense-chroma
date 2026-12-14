@@ -134,8 +134,11 @@ measurement, with explicit review of identity changes.
 MQTT must be configured on the scanner. Chroma needs broker host, port and
 optional username/password. Filter by the configured device, account for stale
 or replayed state and disconnects, and keep credentials on the Chroma host.
-Broker failure is distinct from no broker configuration; automatic failure-time
-transport switching is not specified by this decision.
+A live MQTT reading is valid for up to three minutes. When a scanner host is
+configured, Chroma verifies continued presence with the scanner's HTTP status
+before renewing that reading or using the spool in the editor. The MQTT event
+still establishes the tag identity. If there is no scanner host, scan again
+after the reading expires.
 
 ### HTTP identity without MQTT
 
@@ -159,10 +162,12 @@ unavailable/invalid status and verify the configured device identity.
    to an active spool in that instance and that its UID links agree. Confirm
    again when the reader or its endpoint changes, or when Chroma connects to a
    different Spoolman instance.
-2. Otherwise fetch a complete active spool list in one bounded response from
-   `GET /api/v1/spool?allow_archived=false` and check `X-Total-Count`. Use manual
-   selection when the list is incomplete or exceeds the response limit. Never
-   match archived spools.
+2. Otherwise read bounded, ID-ordered active spool pages from
+   `GET /api/v1/spool?allow_archived=false` and check `X-Total-Count`. When the
+   list spans pages, read it twice within the same time budget and require the
+   active spool IDs and UID links to agree. Each page is a separate request and
+   concurrent changes can still occur. Use manual selection for incomplete or
+   inconsistent results. Never match archived spools.
 3. Match middleware's `_normalize_uid`: strip quotes, separators and a `0x`
    prefix, then compare lowercase values.
 4. Rank native NFC entries in the spool `tags` list first (Spoolman v0.27+,
