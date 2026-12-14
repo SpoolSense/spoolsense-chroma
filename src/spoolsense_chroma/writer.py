@@ -574,6 +574,9 @@ def _write_portable(output, meshes, target_slots, metadata):
         _write_model_metadata(xml, metadata)
         xml.startElement("resources", {})
         for number, mesh in enumerate(meshes, 1):
+            used = sorted({index for face in mesh["triangles"] for index in face})
+            remap = {old: new for new, old in enumerate(used)}
+            vertices = [mesh["vertices"][index] for index in used]
             ident = str(number)
             part = ET.SubElement(group, "part", id=ident, subtype="normal_part")
             _metadata(part, "name", mesh["name"])
@@ -581,14 +584,14 @@ def _write_portable(output, meshes, target_slots, metadata):
             xml.startElement("object", {"id": ident, "type": "model"})
             xml.startElement("mesh", {})
             xml.startElement("vertices", {})
-            for x, y, z in mesh["vertices"]:
+            for x, y, z in vertices:
                 xml.startElement("vertex", {"x": str(x), "y": str(y), "z": str(z)})
                 xml.endElement("vertex")
             bounds.append(
                 [
                     (
-                        min(v[i] for v in mesh["vertices"]),
-                        max(v[i] for v in mesh["vertices"]),
+                        min(v[i] for v in vertices),
+                        max(v[i] for v in vertices),
                     )
                     for i in range(3)
                 ]
@@ -599,9 +602,9 @@ def _write_portable(output, meshes, target_slots, metadata):
                 xml.startElement(
                     "triangle",
                     {
-                        "v1": str(a),
-                        "v2": str(b),
-                        "v3": str(c),
+                        "v1": str(remap[a]),
+                        "v2": str(remap[b]),
+                        "v3": str(remap[c]),
                         "paint_color": _leaf(target_slots[color]),
                     },
                 )
