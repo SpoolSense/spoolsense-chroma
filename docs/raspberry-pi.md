@@ -30,14 +30,19 @@ installed, create the dedicated service account and source checkout. These
 paths match the supplied unit.
 
 ```sh
-sudo useradd --system --user-group --create-home \
+sudo useradd --system --user-group --no-create-home \
   --home-dir /var/lib/spoolsense-chroma --shell /usr/sbin/nologin spoolsense-chroma
+sudo install -d -m 0700 -o spoolsense-chroma -g spoolsense-chroma /var/lib/spoolsense-chroma
 sudo install -d -o spoolsense-chroma -g spoolsense-chroma /opt/spoolsense-chroma
 sudo -u spoolsense-chroma -H git clone --branch dev https://github.com/SpoolSense/spoolsense-chroma.git /opt/spoolsense-chroma
 cd /opt/spoolsense-chroma
 sudo install -D -m 0755 "$(command -v uv)" /opt/spoolsense-chroma/.local/bin/uv
-sudo -u spoolsense-chroma -H .local/bin/uv sync --locked --python 3.12 --managed-python --no-dev
+sudo -u spoolsense-chroma -H env UV_CACHE_DIR=/opt/spoolsense-chroma/.local/cache/uv UV_PYTHON_INSTALL_DIR=/opt/spoolsense-chroma/.local/share/uv/python .local/bin/uv sync --locked --python 3.12 --managed-python --no-dev
 ```
+
+The interpreter, dependency cache and virtual environment stay under
+`/opt/spoolsense-chroma`. The private data directory is created with mode
+0700, without copying shell startup files from `/etc/skel`.
 
 The interpreter and virtual environment belong to Chroma. Bookworm's system
 Python 3.11 is too old for Chroma, and Klipper and middleware keep their own
@@ -49,7 +54,7 @@ extra before starting the service. Inspect the actual tty's permissions. If
 its group is `dialout`, add the service account to that group.
 
 ```sh
-sudo -u spoolsense-chroma -H .local/bin/uv sync --locked --python 3.12 --managed-python --no-dev --extra scanner
+sudo -u spoolsense-chroma -H env UV_CACHE_DIR=/opt/spoolsense-chroma/.local/cache/uv UV_PYTHON_INSTALL_DIR=/opt/spoolsense-chroma/.local/share/uv/python .local/bin/uv sync --locked --python 3.12 --managed-python --no-dev --extra scanner
 sudo usermod -aG dialout spoolsense-chroma
 sudo -u spoolsense-chroma -H .venv/bin/spoolsense-chroma scanner discover
 ```

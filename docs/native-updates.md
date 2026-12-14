@@ -118,3 +118,24 @@ Automated tests exercise real Git updates with simulated service commands,
 including dependency failures, startup failures, readiness failures and local
 file conflicts. Physical Raspberry Pi/systemd acceptance remains a hardware
 check.
+
+### Moving an older Linux runtime out of the data folder
+
+For the upgrade that moves the runtime, use the download-and-run command
+above if the installed updater predates this change. This applies even if
+the installed updater makes automatic backups. The older command refreshes
+itself after syncing dependencies, so that update would still use the old
+runtime location.
+
+The installer and updater now put managed Python and its download cache under
+`/opt/spoolsense-chroma/.local`. If an existing virtual environment uses a
+Python interpreter under `/var/lib/spoolsense-chroma`, the next dependency
+sync rebuilds it in the new location. A failed sync restores the old virtual
+environment. A successful sync retains it in the reported `previous-venv`
+folder for recovery.
+
+Old `.cache/uv` and `.local/share/uv/python` folders in the data directory are
+kept during migration. After a successful restart, check the active interpreter
+with `readlink -f /opt/spoolsense-chroma/.venv/bin/python`; it should point under
+`/opt/spoolsense-chroma/.local`. Those old runtime folders can then be removed
+if no other service uses them. Keep databases, settings and measurement files.
