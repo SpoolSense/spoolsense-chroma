@@ -67,6 +67,12 @@ check.
 
 ### Moving an older Linux runtime out of the data folder
 
+For the upgrade that moves the runtime, use the download-and-run command
+above if the installed updater predates this change. This applies even if
+the installed updater makes automatic backups. The older command refreshes
+itself after syncing dependencies, so that update would still use the old
+runtime location.
+
 The installer and updater now put managed Python and its download cache under
 `/opt/spoolsense-chroma/.local`. If an existing virtual environment uses a
 Python interpreter under `/var/lib/spoolsense-chroma`, the next dependency

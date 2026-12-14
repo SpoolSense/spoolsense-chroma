@@ -42,16 +42,55 @@ TRUSTED_DIR=""
 say() { printf '%s\n' "$*"; }
 fail() { say "Error: $*" >&2; exit 1; }
 git_app() { sudo -u "$ACCOUNT" -H git -C "$APP_DIR" "$@"; }
+
+repair_legacy_uv_parents() {
+  if [ ! -L "$APP_DIR/.local" ] && [ ! -L "$APP_DIR/.local/bin" ] &&
+    [ "$(stat -c %U "$APP_DIR/.local")" = "$ACCOUNT" ] &&
+    [ "$(stat -c %U "$APP_DIR/.local/bin")" = "$ACCOUNT" ]; then
+    return 0
+  fi
+  # Older installers created these two parent directories as root.
+  # Pin and verify each directory before changing its ownership.
+  sudo python3 -I - "$APP_DIR" "$ACCOUNT" <<'PY'
+from contextlib import ExitStack
+import os
+import pwd
+import sys
+
+app_path, username = sys.argv[1:]
+account = pwd.getpwnam(username)
+flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+with ExitStack() as opened:
+    def open_folder(path, parent=None):
+        fd = os.open(path, flags, dir_fd=parent)
+        opened.callback(os.close, fd)
+        return fd
+
+    app = open_folder(app_path)
+    if os.fstat(app).st_uid != account.pw_uid:
+        raise SystemExit("The program directory must belong to the service account.")
+    local = open_folder(".local", app)
+    bin_folder = open_folder("bin", local)
+    folders = (bin_folder, local)
+    owners = [os.fstat(fd).st_uid for fd in folders]
+    if any(uid not in (0, account.pw_uid) for uid in owners):
+        raise SystemExit("The runtime directories must belong to root or the service account.")
+    for fd, uid in zip(folders, owners):
+        if uid == 0:
+            os.fchown(fd, account.pw_uid, account.pw_gid)
+PY
+}
+
 sync_dependencies() {
   local extras=()
   [ "$SCANNER" = 0 ] || extras+=(--extra scanner)
   [ "$RFID" = 0 ] || extras+=(--extra rfid)
   [ "$NIX" = 0 ] || extras+=(--extra nix)
-  sudo install -d -o "$ACCOUNT" -g "$ACCOUNT" "$APP_DIR/.local"
-  sudo install -d -m 0700 -o "$ACCOUNT" -g "$ACCOUNT" "$UV_CACHE" "$UV_PYTHON"
+  sudo -u "$ACCOUNT" install -d "$APP_DIR/.local" || return 1
+  sudo -u "$ACCOUNT" install -d -m 0700 "$UV_CACHE" "$UV_PYTHON" || return 1
   local old_venv="" interpreter="" status=0
   if [ -L "$APP_DIR/.venv/bin/python" ]; then
-    interpreter=$(sudo -u "$ACCOUNT" readlink -f "$APP_DIR/.venv/bin/python") || return 1
+    interpreter=$(sudo -u "$ACCOUNT" readlink -m "$APP_DIR/.venv/bin/python") || return 1
     case "$interpreter" in
       "$ROOT/var/lib/spoolsense-chroma/"*)
         old_venv=$(sudo -u "$ACCOUNT" mktemp -d "$APP_DIR/.local/previous-venv.XXXXXXXX") || return 1
@@ -210,6 +249,7 @@ if [ "$YES" = 0 ]; then
   read -r -p 'Update now? [y/N] ' answer || fail 'No confirmation received'
   case "$answer" in y|Y|yes|YES) ;; *) say 'Update cancelled.'; exit 0 ;; esac
 fi
+repair_legacy_uv_parents >>"$LOG" 2>&1 || fail 'Could not prepare the managed runtime directories. Review their ownership and the update log. Chroma was not stopped.'
 if [ "$WAS_RUNNING" = 1 ]; then
   sudo systemctl stop "$SERVICE" >>"$LOG" 2>&1
   STOPPED=1

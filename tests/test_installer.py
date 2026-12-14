@@ -598,3 +598,12 @@ def test_fresh_install_keeps_runtime_out_of_private_state(host):
     assert (host.app / ".local/share/uv/python").is_dir()
     assert any("useradd" in call and "--no-create-home" in call for call in calls)
     assert host.sync_call() in calls
+
+
+def test_runtime_directory_creation_uses_service_account(host):
+    code, out, calls = host.run(YES)
+    assert code == 0, out
+    assert (
+        f"sudo -u spoolsense-chroma install -d -m 0700 {host.app}/.local/cache/uv"
+        f" {host.app}/.local/share/uv/python"
+    ) in calls

@@ -58,6 +58,13 @@ class UpdateHost:
         self.stub("id", "echo 1000")
         self.stub("stat", "echo spoolsense-chroma")
         self.stub("sleep", "exit 0")
+        # Match GNU readlink -m on development hosts with BSD readlink.
+        readlink = self.bin / "readlink"
+        readlink.write_text(
+            "#!" + sys.executable + "\nimport os,sys\n"
+            "assert sys.argv[1] == '-m'\nprint(os.path.realpath(sys.argv[2]))\n"
+        )
+        readlink.chmod(0o755)
         self.stub(
             "install",
             """args=()
@@ -384,6 +391,28 @@ exit 0'''))
     retained = list((host.app / ".local").glob("previous-venv.*/venv/old-marker"))
     assert retained and retained[0].read_text() == "original environment"
     calls = host.log.read_text()
-    assert f"sudo -u spoolsense-chroma readlink -f {host.app}/.venv/bin/python" in calls
+    assert f"sudo -u spoolsense-chroma readlink -m {host.app}/.venv/bin/python" in calls
     assert f"UV_CACHE_DIR={host.app}/.local/cache/uv" in calls
     assert f"UV_PYTHON_INSTALL_DIR={host.app}/.local/share/uv/python" in calls
+
+
+def test_update_runtime_directory_creation_uses_service_account(host):
+    result = host.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        f"sudo -u spoolsense-chroma install -d -m 0700 {host.app}/.local/cache/uv"
+        f" {host.app}/.local/share/uv/python"
+    ) in host.log.read_text()
+
+
+def test_update_recovers_environment_with_missing_legacy_runtime(host):
+    legacy = host.root / "var/lib/spoolsense-chroma/.local/share/uv/python/missing/bin/python3.12"
+    venv = host.app / ".venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin/python").symlink_to(legacy)
+    (venv / "old-marker").write_text("broken old environment")
+    result = host.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert host.measurement.read_text() == "preserve me"
+    retained = list((host.app / ".local").glob("previous-venv.*/venv/old-marker"))
+    assert retained and retained[0].read_text() == "broken old environment"
