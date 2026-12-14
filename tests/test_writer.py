@@ -72,6 +72,35 @@ def test_native_source_palette_bound_before_mapping_even_with_supplied_scene(pro
         assert read_3mf(writer.convert_3mf(*args, scene=scene, target="orca"))["meshes"]
 
 
+@pytest.mark.parametrize("target", ["bambu", "orca"])
+@pytest.mark.parametrize("axis", ["x", "y", "z"])
+def test_portable_export_ignores_unused_extreme_vertices(profiles, target, axis):
+    original = demo_3mf()
+    buffer = io.BytesIO()
+    with ZipFile(io.BytesIO(original)) as source, ZipFile(buffer, "w") as output:
+        for name in source.namelist():
+            raw = source.read(name)
+            if name.endswith(".model"):
+                root = ET.fromstring(raw)
+                for mesh in root.iter(f"{{{CORE}}}mesh"):
+                    vertices = mesh.find(f"{{{CORE}}}vertices")
+                    extreme = {"x": "0", "y": "0", "z": "0", axis: "-600"}
+                    vertices.insert(0, ET.Element(f"{{{CORE}}}vertex", extreme))
+                    ET.SubElement(vertices, f"{{{CORE}}}vertex", {**extreme, axis: "600"})
+                    for face in mesh.iter(f"{{{CORE}}}triangle"):
+                        for field in ("v1", "v2", "v3"):
+                            face.set(field, str(int(face.get(field)) + 1))
+                raw = ET.tostring(root)
+            output.writestr(name, raw)
+    before, _ = _convert(original, target)
+    after, _ = _convert(buffer.getvalue(), target)
+    expected, actual = read_3mf(before), read_3mf(after)
+    assert actual["meshes"] == expected["meshes"]
+    assert actual["targets"] == expected["targets"]
+    with ZipFile(io.BytesIO(before)) as a, ZipFile(io.BytesIO(after)) as b:
+        assert a.read(writer.MODEL) == b.read(writer.MODEL)
+
+
 def test_portable_demo_exports_mapped_faces_and_native_recipes(profiles):
     data = demo_3mf()
     converted, recipes = _convert(data)

@@ -41,6 +41,9 @@ esac
 """,
     "stat": """echo "${STUB_OWNER:-spoolsense-chroma}"
 """,
+    "find": """if [[ "$*" == *"! -user spoolsense-chroma"* ]]; then exit 0; fi
+exec /usr/bin/find "$@"
+""",
     "ss": """printf '%s' "${STUB_SS:-}"
 """,
     "systemctl": """case "$1" in
@@ -155,6 +158,30 @@ def privileged(calls):
 def test_installer_is_executable_and_parses():
     assert os.access(INSTALLER, os.X_OK)
     subprocess.run(["bash", "-n", str(INSTALLER)], check=True)
+
+
+@pytest.mark.parametrize("failure", ["foreign", "unreadable"])
+def test_rerun_checks_nested_ownership_before_stopping_or_syncing(host, failure):
+    code, output, _ = host.run(YES)
+    assert code == 0, output
+    foreign = host.app / ".venv/lib/serial/__pycache__"
+    stub = host.bin / "find"
+    stub.write_text(PROLOGUE + (
+        'if [[ "$*" == *"! -user spoolsense-chroma"* ]]; then\n'
+        ' test "$3" = -path || exit 3\n'
+        f' test "$4" = "{host.app}/.local/bin/uv" || exit 3\n'
+        + (' echo "' + str(foreign) + '"; exit 0\n' if failure == "foreign" else ' exit 1\n')
+        + 'fi\nexec /usr/bin/find "$@"\n'
+    ))
+    stub.chmod(0o755)
+    code, output, calls = host.run(YES, STUB_PASSWD=host.passwd, STUB_ACTIVE="0")
+    assert code != 0
+    assert "Chroma was not stopped" in output
+    assert not any("systemctl stop" in call or "uv sync" in call for call in calls)
+    assert not any(call.startswith("chown ") for call in calls)
+    if failure == "foreign":
+        assert str(foreign) in output
+        assert "-exec chown -h" in output
 
 
 def test_installer_passes_shellcheck():
@@ -589,6 +616,13 @@ def test_guides_describe_the_installer():
     assert "update.sh" not in manual and "--update" not in manual
 
 
+
+
+def test_uv_parents_use_service_ownership_for_later_preflight(host):
+    code, out, calls = host.run(YES)
+    assert code == 0, out
+    assert f"sudo -u spoolsense-chroma install -d {host.app}/.local {host.app}/.local/bin" in calls
+
 def test_fresh_install_keeps_runtime_out_of_private_state(host):
     code, out, calls = host.run(YES)
     assert code == 0, out
@@ -607,3 +641,4 @@ def test_runtime_directory_creation_uses_service_account(host):
         f"sudo -u spoolsense-chroma install -d -m 0700 {host.app}/.local/cache/uv"
         f" {host.app}/.local/share/uv/python"
     ) in calls
+
