@@ -105,7 +105,6 @@ function showMessage(id, message) {
 }
 
 function colorSource(filament) {
-  if (filament.simulated) return "Simulated TD1S measurement";
   return filament.synthetic ? "Synthetic example" : filament.source || "Custom color";
 }
 
