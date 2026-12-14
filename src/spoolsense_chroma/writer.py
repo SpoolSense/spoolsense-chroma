@@ -24,6 +24,7 @@ from .reader import (
     PRODUCTION,
     RELATIONSHIPS,
     SEGMENTATION,
+    _check_source_palette_size,
     _hex,
     _model,
     _Package,
@@ -502,6 +503,7 @@ def _write_native(output, package, root, target_slots, metadata, plate=None, sce
     )
     if has_project_settings:
         colors = json.loads(package.read(SETTINGS, 4 * MIB)).get("filament_colour", [])
+        _check_source_palette_size(len(colors))
     else:
         colors = _published_colors(model.root)
         if colors is None:

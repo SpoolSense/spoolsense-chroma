@@ -9,7 +9,7 @@ from spoolsense_chroma import writer
 from spoolsense_chroma.colors import hex_to_lab
 from spoolsense_chroma.demo import demo_3mf
 from spoolsense_chroma.limits import MAX_FILAMENTS
-from spoolsense_chroma.reader import CORE, read_3mf
+from spoolsense_chroma.reader import CORE, MAX_SOURCE_PALETTE, read_3mf
 from spoolsense_chroma.solver import solve_recipes
 from spoolsense_chroma.swatches import swatch_3mf
 
@@ -41,6 +41,35 @@ def _convert(data, target="bambu"):
         [hex_to_lab(t) for t in targets], [hex_to_lab(f["hex"]) for f in filaments]
     )
     return writer.convert_3mf(data, filaments, recipes, targets, target=target), recipes
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_native_source_palette_bound_before_mapping_even_with_supplied_scene(profiles, extra):
+    portable = demo_3mf()
+    targets = [t["hex"] for t in read_3mf(portable)["targets"]]
+    original = writer.convert_3mf(
+        portable, [{"hex": "#FFFFFF"}],
+        [{"indices": [0], "ratios": [1]} for _ in targets], targets,
+    )
+    scene = read_3mf(original)
+    buffer = io.BytesIO()
+    with ZipFile(io.BytesIO(original)) as source, ZipFile(buffer, "w") as output:
+        for name in source.namelist():
+            raw = source.read(name)
+            if name == writer.SETTINGS:
+                settings = json.loads(raw)
+                colors = settings["filament_colour"]
+                colors.extend([colors[0]] * (MAX_SOURCE_PALETTE + extra - len(colors)))
+                raw = json.dumps(settings)
+            output.writestr(name, raw)
+    targets = [t["hex"] for t in scene["targets"]]
+    args = (buffer.getvalue(), [{"hex": "#FFFFFF"}],
+            [{"indices": [0], "ratios": [1]} for _ in targets], targets)
+    if extra:
+        with pytest.raises(ValueError, match="Source filament palette exceeds"):
+            writer.convert_3mf(*args, scene=scene, target="orca")
+    else:
+        assert read_3mf(writer.convert_3mf(*args, scene=scene, target="orca"))["meshes"]
 
 
 def test_portable_demo_exports_mapped_faces_and_native_recipes(profiles):
