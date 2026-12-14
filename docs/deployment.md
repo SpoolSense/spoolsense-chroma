@@ -1,5 +1,10 @@
 # Running Chroma as a service
 
+Uploaded projects may declare at most 256 source filament palette entries,
+including unused entries. This input limit is separate from the workbench's
+16 physical filament slots. Excessive palettes are rejected before their
+entries are expanded into conversion mappings.
+
 For the first installation, follow [Start here](start-here.md). It covers a
 printer Pi, native Mac installation and Docker on a local computer or server.
 This guide covers access,
