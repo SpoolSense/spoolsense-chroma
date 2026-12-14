@@ -15,6 +15,12 @@ not support. The installer records its answers in
 `/etc/spoolsense-chroma/installer.conf` and writes access settings to the
 `10-spoolsense-installer.conf` drop-in. It leaves other drop-ins alone.
 
+On a rerun, the installer checks that the managed checkout belongs to the
+service account before stopping Chroma. The root-owned uv executable is an
+intentional exception. If another account owns files, the installer reports
+the first path and a repair command. Review that command before running it;
+the installer does not change ownership automatically.
+
 Use 64-bit Raspberry Pi OS. Check `uname -m` for `aarch64` and `sudo ss -ltnp`
 for a free port. Chroma defaults to port 8000. The usual Moonraker port is
 7125, middleware REST port is 5001, and Mainsail/Fluidd HTTP port is 80.
