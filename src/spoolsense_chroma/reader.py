@@ -38,6 +38,7 @@ MAX_MODEL_XML_BYTES = 128 * MIB
 MAX_TRIANGLES = 5_000_000
 MAX_VERTICES = 4_000_000
 MAX_TARGETS = 256
+MAX_SOURCE_PALETTE = 256
 MAX_INSTANCES = 4096
 MAX_ELEMENTS = 3_200_000
 MAX_STRUCTURE = 30_000
@@ -247,8 +248,14 @@ def _published_colors(root):
     for line in payload.splitlines():
         key, sep, values = line.partition("=")
         if sep and key.strip() == "filament_colour":
+            _check_source_palette_size(values.count(";") + 1)
             return [color.strip().strip('"') for color in values.split(";")]
     return None
+
+
+def _check_source_palette_size(count):
+    if count > MAX_SOURCE_PALETTE:
+        raise _InputError(f"Source filament palette exceeds the {MAX_SOURCE_PALETTE}-entry limit")
 
 
 def _slicer_settings(package, warnings):
@@ -262,6 +269,7 @@ def _slicer_settings(package, warnings):
         colors = settings.get("filament_colour", [])
         if not isinstance(colors, list):
             raise _InputError("Invalid slicer filament palette")
+        _check_source_palette_size(len(colors))
         palette = [_hex(value, warnings) for value in colors]
     path = "Metadata/model_settings.config"
     if path in package.names:
