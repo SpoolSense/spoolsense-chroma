@@ -53,10 +53,14 @@ def test_portable_export_ignores_unused_extreme_vertices(profiles, target, axis)
             raw = source.read(name)
             if name.endswith(".model"):
                 root = ET.fromstring(raw)
-                for vertices in root.iter(f"{{{CORE}}}vertices"):
-                    for value in (600, -600):
-                        coordinates = {"x": "0", "y": "0", "z": "0", axis: str(value)}
-                        ET.SubElement(vertices, f"{{{CORE}}}vertex", coordinates)
+                for mesh in root.iter(f"{{{CORE}}}mesh"):
+                    vertices = mesh.find(f"{{{CORE}}}vertices")
+                    extreme = {"x": "0", "y": "0", "z": "0", axis: "-600"}
+                    vertices.insert(0, ET.Element(f"{{{CORE}}}vertex", extreme))
+                    ET.SubElement(vertices, f"{{{CORE}}}vertex", {**extreme, axis: "600"})
+                    for face in mesh.iter(f"{{{CORE}}}triangle"):
+                        for field in ("v1", "v2", "v3"):
+                            face.set(field, str(int(face.get(field)) + 1))
                 raw = ET.tostring(root)
             output.writestr(name, raw)
     before, _ = _convert(original, target)

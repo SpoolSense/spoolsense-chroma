@@ -4,6 +4,7 @@ import io
 import json
 import math
 import os
+from array import array
 from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
@@ -558,7 +559,8 @@ def _write_portable(output, meshes, target_slots, metadata):
     _metadata(group, "extruder", 1)
     # Portable models have no P3C bed origin. Translate the entire assembly
     # together to center it in XY and seat its lowest point at Z=0.
-    bounds = []
+    lower = [math.inf] * 3
+    upper = [-math.inf] * 3
     with output.open(MODEL, "w") as stream:
         xml = XMLGenerator(stream, encoding="utf-8", short_empty_elements=True)
         xml.startDocument()
@@ -574,9 +576,12 @@ def _write_portable(output, meshes, target_slots, metadata):
         _write_model_metadata(xml, metadata)
         xml.startElement("resources", {})
         for number, mesh in enumerate(meshes, 1):
-            used = sorted({index for face in mesh["triangles"] for index in face})
-            remap = {old: new for new, old in enumerate(used)}
-            vertices = [mesh["vertices"][index] for index in used]
+            vertices = mesh["vertices"]
+            triangles = mesh["triangles"]
+            # Mark the referenced vertices, then assign their new indices as they are written.
+            remap = array("i", [-1]) * len(vertices)
+            for a, b, c in triangles:
+                remap[a] = remap[b] = remap[c] = 0
             ident = str(number)
             part = ET.SubElement(group, "part", id=ident, subtype="normal_part")
             _metadata(part, "name", mesh["name"])
@@ -584,21 +589,21 @@ def _write_portable(output, meshes, target_slots, metadata):
             xml.startElement("object", {"id": ident, "type": "model"})
             xml.startElement("mesh", {})
             xml.startElement("vertices", {})
-            for x, y, z in vertices:
+            next_index = 0
+            for index, vertex in enumerate(vertices):
+                if remap[index] < 0:
+                    continue
+                remap[index] = next_index
+                next_index += 1
+                x, y, z = vertex
                 xml.startElement("vertex", {"x": str(x), "y": str(y), "z": str(z)})
                 xml.endElement("vertex")
-            bounds.append(
-                [
-                    (
-                        min(v[i] for v in vertices),
-                        max(v[i] for v in vertices),
-                    )
-                    for i in range(3)
-                ]
-            )
+                for axis, value in enumerate(vertex):
+                    lower[axis] = min(lower[axis], value)
+                    upper[axis] = max(upper[axis], value)
             xml.endElement("vertices")
             xml.startElement("triangles", {})
-            for (a, b, c), color in zip(mesh["triangles"], mesh["colors"], strict=True):
+            for (a, b, c), color in zip(triangles, mesh["colors"], strict=True):
                 xml.startElement(
                     "triangle",
                     {
@@ -621,8 +626,7 @@ def _write_portable(output, meshes, target_slots, metadata):
         xml.endElement("object")
         xml.endElement("resources")
         offsets = []
-        for axis, pairs in enumerate(zip(*bounds)):
-            low, high = min(p[0] for p in pairs), max(p[1] for p in pairs)
+        for axis, (low, high) in enumerate(zip(lower, upper, strict=True)):
             offsets.append(128 - (low + high) / 2 if axis < 2 else -low)
         xml.startElement("build", {})
         xml.startElement(
