@@ -14,6 +14,7 @@ from .rfid_settings import RfidSettings
 
 HTTP_POLL_INTERVAL = 1.0
 HTTP_TIMEOUT = 1.5
+HTTP_TAG_MAX_AGE = HTTP_TIMEOUT + HTTP_POLL_INTERVAL
 MQTT_TAG_MAX_AGE = 180.0
 MAX_STATUS_BYTES = 16384
 _UID_NOISE = re.compile(r'[\s:_.\-"]+')
@@ -162,8 +163,7 @@ class HttpTagReader(TagReader):
             reading = self.observation
             if (
                 reading.observed_monotonic is not None
-                and monotonic() - reading.observed_monotonic
-                > HTTP_TIMEOUT + HTTP_POLL_INTERVAL
+                and monotonic() - reading.observed_monotonic > HTTP_TAG_MAX_AGE
             ):
                 return Observation(
                     "stale", "Scanner status is stale. Refresh the reader."
@@ -334,6 +334,19 @@ class MqttTagReader(TagReader):
             else:
                 self._record(pending.tag)
             return self.snapshot()
+
+    def recheck_presence(self, observation: Observation) -> Observation:
+        """Refresh a selection's HTTP verification if Spoolman took too long."""
+        current = self.snapshot()
+        checked_at = observation.observed_monotonic
+        if (
+            self.verifier is not None
+            and current.reading_id == observation.reading_id
+            and checked_at is not None
+            and monotonic() - checked_at > HTTP_TAG_MAX_AGE
+        ):
+            return self.read(refresh=True)
+        return current
 
     def close(self) -> None:
         with self.lock:
