@@ -28,12 +28,14 @@ async function drag(page, from, to, selector = ".slot-grip") {
 }
 
 async function main() {
+  const url = process.env.CHROMA_BROWSER_URL;
+  assert.ok(url, "Run with the isolated browser runner: CHROMA_BROWSER_URL is required");
   const browser = await chromium.launch({ executablePath: process.env.CHROMA_BROWSER_EXECUTABLE });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 1400 }, hasTouch: true });
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
-    await page.goto(process.env.CHROMA_BROWSER_URL || "http://127.0.0.1:8000");
+    await page.goto(url);
     await page.locator("#recipes tr").first().waitFor();
     await settled(page, () => page.evaluate(() => {
       const measured = { ...palette[0], synthetic: false, source: "Measured fixture",
@@ -71,6 +73,20 @@ async function main() {
     assert.deepEqual(restored.overrides[targetHex], { indices: [0, 2], ratios: [0.4, 0.6] });
     await settled(page, () => page.locator(".slot-grip").first().press("ArrowDown"));
     await settled(page, () => page.locator(".slot-grip").nth(1).press("ArrowUp"));
+
+    // Keyboard destinations remain visible even when the palette exceeds the viewport.
+    await page.setViewportSize({ width: 1280, height: 400 });
+    for (const [key, destination] of [["End", 6], ["Home", 0]]) {
+      await settled(page, () => page.keyboard.press(key));
+      const grip = page.locator(".slot-grip").nth(destination);
+      assert.equal(await grip.evaluate(node => node === document.activeElement), true);
+      assert.equal(await grip.evaluate(node => {
+        const rect = node.getBoundingClientRect();
+        // Browser scrolling rounds fractional CSS pixels.
+        return rect.top >= -1 && rect.bottom <= window.innerHeight + 1;
+      }), true, `${key} reveals the destination grip`);
+    }
+    await page.setViewportSize({ width: 1280, height: 1400 });
 
     // A slow solve from an earlier order cannot overwrite a newer reorder.
     let release;

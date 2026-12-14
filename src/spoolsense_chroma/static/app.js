@@ -133,7 +133,7 @@ byId("palette-slots").addEventListener("click", event => {
   }
 }, true);
 
-function reorderPalette(from, to) {
+function reorderPalette(from, to, { reveal = false } = {}) {
   if (!Number.isInteger(to) || to === from || to < 0 || to >= palette.length) return;
   const next = [...palette];
   const [moved] = next.splice(from, 1);
@@ -144,7 +144,9 @@ function reorderPalette(from, to) {
   }]));
   updatePalette(next, { overrides });
   byId("palette-reorder-status").textContent = `${filamentTitle(moved)} moved to slot ${to + 1}.`;
-  byId("palette-slots").querySelectorAll(".slot-grip")[to].focus({ preventScroll: true });
+  const grip = byId("palette-slots").querySelectorAll(".slot-grip")[to];
+  grip.focus({ preventScroll: true });
+  if (reveal) grip.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 function element(tag, className, content) {
@@ -251,7 +253,7 @@ function renderPalette() {
       const destinations = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: palette.length - 1 };
       if (Object.hasOwn(destinations, event.key)) {
         event.preventDefault();
-        reorderPalette(index, destinations[event.key]);
+        reorderPalette(index, destinations[event.key], { reveal: true });
       }
     });
     row.addEventListener("pointerdown", event => startPaletteDrag(event, row, index));
