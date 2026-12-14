@@ -37,7 +37,7 @@ def profiles(folder):
     fixtures = [
         ("machine", writer.MACHINE, {"nozzle_diameter": ["0.4"], "printer_model": "P3C"}),
         ("process", writer.PROCESS, {"layer_height": "0.2"}),
-        ("filament", writer.FILAMENT, {"filament_id": "TEST"}),
+        ("filament", writer.FILAMENT, {"filament_id": "TEST", "filament_extruder_variant": ["standard", "flow"]}),
     ]
     for kind, name, content in fixtures:
         dest = folder / kind / (name + ".json")
