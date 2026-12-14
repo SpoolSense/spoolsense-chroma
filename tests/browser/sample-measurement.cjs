@@ -1,5 +1,7 @@
 // Run against an isolated private server. USB responses are simulated.
 const assert = require("node:assert/strict");
+const path = require("node:path");
+const { tmpdir } = require("node:os");
 const fs = require("node:fs/promises");
 const { chromium } = require("playwright");
 
@@ -95,7 +97,7 @@ const { chromium } = require("playwright");
     assert.equal(await page.locator("#palette-slots").innerText(), palette);
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.evaluate(() => document.querySelector("#sample-measurement-dialog").scrollWidth <= document.querySelector("#sample-measurement-dialog").clientWidth), true);
-    await page.screenshot({ path: "/private/tmp/chroma-sample-measurement-mobile.png" });
+    await page.screenshot({ path: path.join(process.env.CHROMA_BROWSER_ARTIFACTS || tmpdir(), "chroma-sample-measurement-mobile.png") });
     await page.locator("#sample-measurement-close").click();
     connected = false;
     await open.click();

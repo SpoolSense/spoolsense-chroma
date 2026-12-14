@@ -2,6 +2,7 @@
 // With Playwright installed, run `node tests/browser/scanner.cjs`.
 // Set CHROMA_BROWSER_URL, CHROMA_BROWSER_EXECUTABLE or NODE_PATH as needed.
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const { chromium } = require("playwright");
 
 const url = process.env.CHROMA_BROWSER_URL || "http://127.0.0.1:8000";
@@ -98,6 +99,7 @@ async function simulatedWorkflow(page) {
   assert.equal(await page.getByLabel("Brand", { exact: true }).inputValue(), "Fixture brand");
   assert.equal(await page.getByLabel("Material", { exact: true }).inputValue(), "PETG");
   assert.equal(await page.getByLabel("Save to local catalogue").isChecked(), false);
+  assert.equal(await page.getByLabel("Save to local catalogue").isDisabled(), true);
   assert.match(await page.locator("#editor-color-source").textContent(), /Simulated TD1S measurement.*Lab derived from hex/);
   assert.equal(await page.locator("#palette-slots .slot").first().getAttribute("aria-label"), "Edit slot 1, PLA Cyan");
   const [solve] = await Promise.all([
@@ -106,11 +108,31 @@ async function simulatedWorkflow(page) {
   ]);
   assert.equal(solve.status(), 200);
   const [first] = solve.request().postDataJSON().filaments;
+  assert.equal(first.simulated, true);
   assert.equal(first.name, "Fixture cyan");
   assert.equal(first.manufacturer, "Fixture brand");
   assert.equal(first.material, "PETG");
   assert.deepEqual({ hex: first.hex, lab: first.lab, lab_provenance: first.lab_provenance, td_mm: first.td_mm }, values);
   assert.match(await page.locator("#slot-1-details").textContent(), /Hex estimate.*Simulated TD1S measurement/);
+  const denied = await page.request.post(`${url}/api/filaments`, { data: first });
+  assert.equal(denied.status(), 422);
+  await openSlot(page, 1);
+  await page.getByLabel("Material", { exact: true }).fill("PLA");
+  const [exportSolve] = await Promise.all([
+    page.waitForResponse(response => response.url().endsWith("/api/solve")),
+    page.getByRole("button", { name: "Use filament" }).click(),
+  ]);
+  const exportFilament = exportSolve.request().postDataJSON().filaments[0];
+  assert.equal(exportFilament.simulated, true);
+  const exported = await page.request.post(`${url}/api/swatches`, { data: {
+    filaments: [exportFilament], targets: [first.hex], slicer: "orca",
+  } });
+  assert.equal(exported.status(), 200, await exported.text());
+  const key = JSON.parse(execFileSync(process.env.CHROMA_TEST_PYTHON || ".venv/bin/python", ["-c",
+    "import io,json,sys,zipfile; print(zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())).read('color-key.json').decode())"],
+    { input: await exported.body(), encoding: "utf8" }));
+  assert.equal(key.filaments[0].simulated, true);
+
   const footer = page.locator("footer");
   await footer.getByRole("link", { name: "filamentcolors.xyz" }).waitFor();
   await footer.getByRole("link", { name: "Open Filament Database" }).waitFor();
