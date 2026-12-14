@@ -131,7 +131,9 @@ class RfidAccess:
                     raise
 
         spool_id, resolution = self.inventory.call(
-            lambda: find_uid_spool(client.active_spool_snapshot(), tag.uid)
+            lambda: find_uid_spool(
+                client.active_spool_snapshot(identity=spool_uid_links), tag.uid
+            )
         )
         if spool_id is None:
             message = (
@@ -229,10 +231,13 @@ class RfidAccess:
             binding, (spool, resolution, message) = self._resolve(
                 observation, refresh=refresh, bound_namespace=bound_namespace
             )
-            # A newer tag or a disconnect can arrive while Spoolman is being read.
-            current = reader.snapshot()
-            if current.state == "stale" and transport == "http":
-                current = reader.read()
+            # A tag can be removed or the reader can disconnect during the lookup.
+            if refresh and isinstance(reader, MqttTagReader):
+                current = reader.recheck_presence(observation)
+            else:
+                current = reader.snapshot()
+                if current.state == "stale" and transport == "http":
+                    current = reader.read()
             if current.reading_id != observation.reading_id:
                 spool, resolution, message = (
                     None,

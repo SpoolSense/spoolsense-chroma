@@ -158,8 +158,8 @@ for the import workflow and validation limits.
 
 ## TD1S on the Docker host
 
-The default build omits the optional scanner dependencies. Set
-`CHROMA_INSTALL_SCANNER=1` in the Compose `.env`. Connect the TD1S to the
+The default build includes TD1S dependencies. Set `CHROMA_INSTALL_SCANNER=0`
+in the Compose `.env` to omit them. Connect the TD1S to the
 Linux Docker host and identify its tty with `udevadm monitor --subsystem-match=tty`.
 Put the `devices` and `group_add` entries in a local `compose.override.yaml`, as
 shown in the [scanner guide](scanner.md#docker-scanner-setup). Map the

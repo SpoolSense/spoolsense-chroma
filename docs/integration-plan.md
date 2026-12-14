@@ -32,7 +32,7 @@ Supported slot models are single toolhead, toolchanger, Bondtech INDX
 compacting occupied entries into a new palette.
 
 The read-only `GET /api/printers` contract from
-[middleware #130](https://github.com/SpoolSense/spoolsense_middleware/issues/130)
+[middleware #133](https://github.com/SpoolSense/spoolsense_middleware/pull/133)
 is implemented on middleware dev by
 [PR #133](https://github.com/SpoolSense/spoolsense_middleware/pull/133).
 Chroma requires schema version 1 of this endpoint; older middleware does
@@ -134,8 +134,11 @@ measurement, with explicit review of identity changes.
 MQTT must be configured on the scanner. Chroma needs broker host, port and
 optional username/password. Filter by the configured device, account for stale
 or replayed state and disconnects, and keep credentials on the Chroma host.
-Broker failure is distinct from no broker configuration; automatic failure-time
-transport switching is not specified by this decision.
+A live MQTT reading is valid for up to three minutes. When a scanner host is
+configured, Chroma verifies continued presence with the scanner's HTTP status
+before renewing that reading or using the spool in the editor. The MQTT event
+still establishes the tag identity. If there is no scanner host, scan again
+after the reading expires.
 
 ### HTTP identity without MQTT
 
@@ -159,10 +162,12 @@ unavailable/invalid status and verify the configured device identity.
    to an active spool in that instance and that its UID links agree. Confirm
    again when the reader or its endpoint changes, or when Chroma connects to a
    different Spoolman instance.
-2. Otherwise fetch a complete active spool list in one bounded response from
-   `GET /api/v1/spool?allow_archived=false` and check `X-Total-Count`. Use manual
-   selection when the list is incomplete or exceeds the response limit. Never
-   match archived spools.
+2. Otherwise read bounded, ID-ordered active spool pages from
+   `GET /api/v1/spool?allow_archived=false` and check `X-Total-Count`. When the
+   list spans pages, read it twice within the same time budget and require the
+   active spool IDs and UID links to agree. Each page is a separate request and
+   concurrent changes can still occur. Use manual selection for incomplete or
+   inconsistent results. Never match archived spools.
 3. Match middleware's `_normalize_uid`: strip quotes, separators and a `0x`
    prefix, then compare lowercase values.
 4. Rank native NFC entries in the spool `tags` list first (Spoolman v0.27+,
@@ -212,29 +217,19 @@ Each extra value is a JSON-encoded string, using the equivalent of
 `json.dumps(value)` per key. See middleware dev `middleware/spoolman/client.py`
 for the encoding convention. Unknown TD remains unknown, not zero.
 
-### Preserve the full extra map
+### Preserve unrelated extra fields
 
-Older API documentation describes `PATCH /api/v1/spool/<id>` with `extra` as
-replacing the map; current Spoolman source merges keys and supports null member
-deletion. Chroma sends a complete merged map for compatibility. Always:
+Chroma checks the server version before writing. Spoolman 0.22 and later
+merge fields by key, so only approved `chroma_*` keys are sent. Verification
+checks those keys without treating an unrelated RFID update as a save failure.
+Versions before 0.22 replace the map and require read-merge-write with unrelated
+entries preserved verbatim. That legacy path cannot prevent a concurrent update
+between the final read and write.
 
-1. Read the selected spool and its current extra map.
-2. Preserve unrelated existing entries, including `nfc_id`, verbatim.
-3. Merge only the approved Chroma values into that map.
-4. PATCH the complete merged map and check the result.
-
-Sending only Chroma fields is unsafe on a server that replaces the map.
-Scanner dev `src/SpoolmanManager.cpp` demonstrates read–merge–write.
-This pattern preserves the read snapshot; it is not an atomic compare-and-swap
-against other writers. Implementation must check Spoolman's actual concurrency
-capabilities, handle conflicts explicitly and avoid claiming that a preflight
-read alone prevents lost concurrent updates. Retries must read current extras
-instead of replaying an old map.
-
-Ordinary measurement saving changes no catalogue color or shared filament data.
-Overwriting a spool's or filament's catalogue color would require a separate
-explicit request. A save triggers no RFID/tag write, printer/scanner command,
-assignment or load.
+Clearing an existing value requires Spoolman 0.26 or later when using per-key
+updates. Versions 0.22 through 0.25 reject null members and JSON-encoded null
+for typed fields. Chroma explains the required upgrade before writing and keeps
+the approved measurement locally. It never deletes a shared field definition.
 
 ### Local retention and remote outcome
 
@@ -267,7 +262,7 @@ load, stage, assignment or tag-write command.
 3. Chroma uses the spool assigned to the specific slot that TD1S feeds. Configure
    each inline TD1S with one printer connection and physical toolhead/lane/gate
    mapping. Resolve inventory through decision 1; for Klipper this is middleware
-   #130's printer/assignment API.
+   #133's printer/assignment API.
 4. Use only a **loaded/verified** spool for that slot. A `toolhead_stage` or
    `afc_stage` candidate waiting to be loaded is not yet the filament in the
    slot. Do not substitute the scanner's last tag or treat a last-known,
@@ -309,7 +304,7 @@ work, not an existing capability or a requirement for this integration.
 Track both workflows and identity pinning in
 [#33](https://github.com/SpoolSense/spoolsense-chroma/issues/33), verified slot
 state in [#35](https://github.com/SpoolSense/spoolsense-chroma/issues/35) and
-[middleware #130](https://github.com/SpoolSense/spoolsense_middleware/issues/130),
+[middleware #133](https://github.com/SpoolSense/spoolsense_middleware/pull/133),
 and setup/physical checks in [#37](https://github.com/SpoolSense/spoolsense-chroma/issues/37).
 Tests must cover staged-to-loaded transitions, invalid device/slot mappings,
 spool changes during capture, disconnected inventory, manual desk selection
@@ -366,8 +361,8 @@ service restart and unplug/reconnect behavior.
 
 ### Docker Compose on a separate host
 
-The base Docker image omits scanner dependencies. Set
-`CHROMA_INSTALL_SCANNER=1` to include `biqu-td1s` and `pyserial`, and
+The base Docker image includes `biqu-td1s` and `pyserial`. Set
+`CHROMA_INSTALL_SCANNER=0` to omit them, or
 `CHROMA_INSTALL_RFID=1` to include optional MQTT support. Verify the resulting runtime dependencies;
 merely exposing a USB device is insufficient.
 

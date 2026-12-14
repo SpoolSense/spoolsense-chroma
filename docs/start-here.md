@@ -169,8 +169,8 @@ both, so they stay private and later updates still pull cleanly.
 
 ### Optional TD1S in Docker
 
-On a Linux Docker host, set `CHROMA_INSTALL_SCANNER=1` in `.env` and identify the
-TD1S device node and its numeric group. Leave `compose.yaml` unchanged. Create a
+The Docker image includes TD1S dependencies by default. On a Linux Docker host,
+identify the TD1S device node and its numeric group. Leave `compose.yaml` unchanged. Create a
 `compose.override.yaml` next to it with that node and group:
 
 ```yaml
