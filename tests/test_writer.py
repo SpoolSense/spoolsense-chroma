@@ -235,6 +235,42 @@ def test_native_subdivision_defaults_and_stale_gcode(profiles, target):
     )
 
 
+@pytest.mark.parametrize("target", ["bambu", "orca"])
+@pytest.mark.parametrize("default", [1, 3])
+def test_fully_painted_native_unused_defaults(profiles, target, default):
+    original, _ = _convert(demo_3mf())
+    buffer = io.BytesIO()
+    with ZipFile(io.BytesIO(original)) as source, ZipFile(buffer, "w") as output:
+        for name in source.namelist():
+            raw = source.read(name)
+            if name == writer.MODEL:
+                root = ET.fromstring(raw)
+                for face in root.iter(f"{{{CORE}}}triangle"):
+                    face.set("paint_color", writer._leaf(2))
+                raw = ET.tostring(root)
+            elif name == writer.SETTINGS:
+                raw = json.dumps({"filament_colour": ["#FF0000", "#0000FF"]})
+            elif name == writer.PARTS:
+                root = ET.fromstring(raw)
+                for item in root.iterfind(".//metadata[@key='extruder']"):
+                    item.set("value", str(default))
+                raw = ET.tostring(root)
+            output.writestr(name, raw)
+    data = buffer.getvalue()
+    scene = read_3mf(data)
+    assert [row["hex"] for row in scene["targets"]] == ["#0000FF"]
+    args = (data, [{"hex": "#00FF00"}], [{"indices": [0], "ratios": [1]}], ["#0000FF"])
+    if default == 3:
+        with pytest.raises(ValueError, match="unmapped filament"):
+            writer.convert_3mf(*args, target=target)
+        return
+    result = read_3mf(writer.convert_3mf(*args, target=target))
+    assert [row["hex"] for row in result["targets"]] == ["#00FF00"]
+    assert result["targets"][0]["area"] == pytest.approx(scene["targets"][0]["area"])
+    assert [mesh["triangles"] for mesh in result["meshes"]] == [mesh["triangles"] for mesh in scene["meshes"]]
+    assert [mesh["vertices"] for mesh in result["meshes"]] == [mesh["vertices"] for mesh in scene["meshes"]]
+
+
 @pytest.mark.parametrize(
     ("code", "mapped"), [("0", "0"), ("4", "0FC"), ("841", "1C0FC1")]
 )

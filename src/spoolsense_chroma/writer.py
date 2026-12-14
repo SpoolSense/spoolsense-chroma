@@ -512,10 +512,7 @@ def _write_native(output, package, root, target_slots, metadata, plate=None, sce
     slots = {i: target_slots[rgb] for i, rgb in valid_colors.items() if rgb in target_slots}
     # The preview includes every resolved printable face in the targets. An
     # unused default can use a physical slot while paint retains strict mapping.
-    unused_slots = (
-        valid_colors.keys() - slots.keys()
-        if plate is not None or not has_project_settings else frozenset()
-    )
+    unused_slots = valid_colors.keys() - slots.keys()
     remap = lru_cache(maxsize=32768)(lambda code: _remap_paint(code, slots))
     selection = None
     resources = None
