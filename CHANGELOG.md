@@ -3,6 +3,21 @@
 User-facing changes are recorded here. Version 0.99.0 was the development
 prerelease. The first public release is 1.0.0.
 
+## 1.0.1
+
+### Added
+
+- Edit details for local filaments to save material and optional brand once.
+  Saved TD1S and Nix readings fill in those details when selected, including
+  after a new scan with the same spool label. Measurement values stay unchanged.
+
+### Fixed
+
+- Bambu Studio profiles are detected in standard Windows installation folders,
+  with setup help when export profiles are unavailable.
+- The filament picker offers a catalogue download when no catalogue is loaded.
+- Any physical palette slot can be removed, down to a single filament.
+
 ## 1.0.0
 
 ### Added
