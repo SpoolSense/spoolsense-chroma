@@ -1392,16 +1392,26 @@ function scannerInputFor({ hex, td_mm }) {
 
 const localDetailsDialog = byId("local-details-dialog");
 let localDetailsSession;
+function setLocalDetailsSaving(saving) {
+  for (const id of ["local-details-save", "local-details-close", "local-details-material", "local-details-brand"]) {
+    byId(id).disabled = saving;
+  }
+}
 function editLocalDetails(entry) {
   localDetailsSession = { id: entry.id };
   byId("local-details-label").textContent = entry.label;
   byId("local-details-material").value = entry.details?.material || "";
   byId("local-details-brand").value = entry.details?.manufacturer || "";
   byId("local-details-status").textContent = "";
-  byId("local-details-save").disabled = false;
+  setLocalDetailsSaving(false);
   localDetailsDialog.showModal();
 }
-byId("local-details-close").addEventListener("click", () => localDetailsDialog.close());
+byId("local-details-close").addEventListener("click", () => {
+  if (!localDetailsSession?.saving) localDetailsDialog.close();
+});
+localDetailsDialog.addEventListener("cancel", (event) => {
+  if (localDetailsSession?.saving) event.preventDefault();
+});
 localDetailsDialog.addEventListener("close", () => { localDetailsSession = undefined; });
 byId("local-details-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -1413,7 +1423,7 @@ byId("local-details-form").addEventListener("submit", async (event) => {
     return;
   }
   session.saving = true;
-  byId("local-details-save").disabled = true;
+  setLocalDetailsSaving(true);
   byId("local-details-status").textContent = "Saving details…";
   try {
     await request(`/api/saved-measurements/${encodeURIComponent(session.id)}/details`, {
@@ -1429,7 +1439,7 @@ byId("local-details-form").addEventListener("submit", async (event) => {
     }
   } finally {
     session.saving = false;
-    if (localDetailsSession === session) byId("local-details-save").disabled = false;
+    if (localDetailsSession === session) setLocalDetailsSaving(false);
   }
 });
 

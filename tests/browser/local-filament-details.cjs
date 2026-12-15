@@ -14,10 +14,17 @@ async function main() {
     }));
     let failSave = false;
     let saves = 0;
+    let holdSave = false;
+    let releaseSave;
+    let saveStarted;
     await page.route("**/api/saved-measurements?*", route => route.fulfill({ json: { entries, total: 2 } }));
-    await page.route("**/api/saved-measurements/*/details", route => {
+    await page.route("**/api/saved-measurements/*/details", async route => {
       saves++;
       if (failSave) return route.fulfill({ status: 503, json: { detail: "Filament details could not be saved" } });
+      if (holdSave) await new Promise(resolve => {
+        releaseSave = resolve;
+        saveStarted();
+      });
       const entry = entries.find(e => route.request().url().endsWith(`/${e.id}/details`));
       entry.details = route.request().postDataJSON();
       return route.fulfill({ json: entry.details });
@@ -37,7 +44,17 @@ async function main() {
         assert.equal(await page.locator("#local-details-material").inputValue(), "ASA");
         failSave = false;
       }
+      holdSave = true;
+      const started = new Promise(resolve => { saveStarted = resolve; });
       await page.locator("#local-details-save").click();
+      await started;
+      for (const id of ["local-details-close", "local-details-material", "local-details-brand", "local-details-save"]) {
+        assert.equal(await page.locator(`#${id}`).isDisabled(), true);
+      }
+      await page.keyboard.press("Escape");
+      assert.equal(await page.locator("#local-details-dialog").isVisible(), true);
+      holdSave = false;
+      releaseSave();
       await page.locator("#local-details-dialog").waitFor({ state: "hidden" });
       await page.getByRole("button", { name: `Edit details for Test spool ${i}`, exact: true }).click();
       assert.equal(await page.locator("#local-details-material").inputValue(), "ASA");
