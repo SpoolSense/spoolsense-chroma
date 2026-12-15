@@ -59,12 +59,12 @@ async function main() {
     const editor = page.getByRole("button", { name: /^Edit slot 1,/ });
     const useFilament = page.getByRole("button", { name: "Use filament" });
     await editor.click();
-    await page.getByLabel("Material", { exact: true }).fill("PETG");
+    await page.locator("#edit-dialog").getByLabel("Material", { exact: true }).fill("PETG");
     await useFilament.click();
     assert.equal(await advisor.isDisabled(), true);
     assert.equal(await page.getByText("Use one material throughout the palette to compare extra colors.").isVisible(), true);
     await editor.click();
-    await page.getByLabel("Material", { exact: true }).fill("PLA");
+    await page.locator("#edit-dialog").getByLabel("Material", { exact: true }).fill("PLA");
     await useFilament.click();
     await page.locator("#advanced-toggle").click();
     const color = targets[0].hex;
