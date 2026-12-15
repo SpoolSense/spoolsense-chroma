@@ -1,19 +1,38 @@
 # SpoolSense Chroma
 
-SpoolSense Chroma is a self-hosted web app that converts multicolor 3MF models
-into recipes for the filaments you have loaded. Run it natively on your Mac,
-Windows PC, Raspberry Pi or Linux computer, or use Docker on a local computer or home server.
-Open it in your browser to work with models and filaments.
+**SpoolSense Chroma is a filament color-management and mixing workbench built for
+CMYK 3D printing and expanded color palettes.** Use cyan, magenta, yellow, black
+and white (CMYKW), then add red, orange or other colors to suit your prints.
+
+Keep your filament colors and measurements in one place, arrange your palette
+to match the spools loaded in your printer, and create color recipes from a
+multicolor 3MF. Preview the estimated result, print a small sample, and adjust
+the mix before committing to the full model.
+
+- **Manage your filament colors:** save and reuse measured filaments, search
+  catalogues by brand and material, or choose colors manually. Arrange palettes
+  of 1–16 filaments in physical slot order.
+- **Build and test mixes:** compare the original model with its predicted colors,
+  adjust recipes, and download samples, measurement coupons or a converted 3MF
+  for Bambu Studio or OrcaSlicer.
+- **Measure with TD1S or Nix Mini 3 over USB:** capture filament color and
+  transmission distance with TD1S, or measure printed samples and mixed-color
+  coupons with Nix.
+- **Connect [Spoolman](https://github.com/Donkie/Spoolman):** choose spools from
+  your inventory and save approved measurements back to their spool records.
+- **Connect [SpoolSense](https://spoolsense.org) and Home Assistant:** import
+  Klipper slot inventory through SpoolSense middleware or Bambu AMS tray inventory
+  through Home Assistant. Use a SpoolSense RFID scanner to identify spools when
+  taking measurements.
+
+Run Chroma locally on Mac, Windows, Raspberry Pi or Linux and open it in your
+browser. Native Mac and Windows installations provide direct USB scanner access.
+Scanners and inventory integrations are optional.
 
 **[Start here: choose your setup](docs/start-here.md)**
 
 Release candidate: **1.0.0**. Public installs and updates follow the stable `main` branch.
 [Changelog](CHANGELOG.md) · [Setup guide](docs/start-here.md)
-
-Compare the original model with its predicted colors, choose filaments from a
-catalogue or measure your own, and download a converted 3MF for OrcaSlicer or
-Bambu Studio. Palettes support 1–16 physical slots. Spoolman, SpoolSense printer
-inventory and USB measurements are optional; manual palettes work on their own.
 
 Models are processed on your Chroma host and discarded after the response.
 Chroma does not slice models or send commands to a printer. Open the download in
@@ -42,42 +61,25 @@ support and creates a desktop launcher. The guide also explains how to update.
 and direct USB access. Real TD1S and Nix Mini 3 captures have passed on Windows 11
 with Proxmox USB passthrough and on macOS.
 
-For Docker or a manual source install, start from the stable `main` branch:
-
-```sh
-git clone --branch main https://github.com/SpoolSense/spoolsense-chroma.git
-cd spoolsense-chroma
-```
-
-For **Docker**, install Docker with Compose, then:
-
-```sh
-docker compose up -d --build
-```
-
-Open <http://127.0.0.1:8000> on that machine. The Compose volume keeps catalogues,
-approved measurements and connection settings across container restarts.
-
 For a **Pi running Klipper**, use the dedicated Python environment and systemd
 service in [Start here](docs/start-here.md#raspberry-pi-with-klipper). The service
 limits Chroma to one CPU's worth of time, one conversion job and low scheduling
 priority. Check resource use with the printer idle before running conversions
 during a print. Physical Pi performance is still awaiting validation.
 
-For a native desktop install with [uv](https://docs.astral.sh/uv/):
+From a local checkout, run a native desktop installation with [uv](https://docs.astral.sh/uv/):
 
 ```sh
 uv sync --locked --python 3.12
 uv run spoolsense-chroma
 ```
 
-The installers and Docker setup default to localhost. Follow the guide for SSH access or
+The installers default to localhost. Follow the guide for SSH access or
 deliberate LAN exposure. Chroma has no login; local-mode settings and integrations
 are shared with anyone who can reach it. For storage, network access and resource
 limits, see [deployment notes](docs/deployment.md).
 
-For USB scanners on Mac or Windows, use the corresponding native installer. Docker on macOS and Windows
-does not include USB forwarding; it can run the workbench without USB scanners.
+For USB scanners on Mac or Windows, use the corresponding native installer.
 
 ## First conversion
 
@@ -290,8 +292,7 @@ and select a device, then **Measure filament** from a palette editor. Review the
 capture and explicitly save it before applying its color. Scanned hex-derived
 Lab stays labeled as derived from hex. Automatic prediction can use the paired
 TD1S color and TD readings; the original measurements remain unchanged.
-Connect the TD1S to the Chroma host. Docker needs optional dependencies and USB
-passthrough; see [scanner setup](docs/scanner.md#docker-scanner-setup).
+Connect the TD1S to the Chroma host. See [scanner setup](docs/scanner.md).
 
 ![Filament capture review with explicitly labeled simulated readings](docs/images/filament-measurement.png)
 
@@ -320,7 +321,7 @@ See [setup and hardware test checklist](docs/scanner.md).
 The [Mac installer](docs/macos.md) installs a private Python runtime, scanner
 support and a desktop launcher. It provides start, stop, update and uninstall
 commands, keeps measurements in Application Support, and connects directly to
-USB devices on the Mac. Docker and Homebrew are not required.
+USB devices on the Mac. Homebrew is not required.
 
 ## Nix Mini 3 USB measurements
 
@@ -343,8 +344,7 @@ not transmission distance. Chroma uses D65/2° Lab for prediction. When comparin
 with another app, select the same color reference in both.
 
 Real USB captures have passed on macOS and Windows 11 with Proxmox passthrough.
-Pi and Linux Docker USB capture are awaiting testing. Docker Desktop on Mac or
-Windows does not provide scanner forwarding through the standard Chroma setup.
+Raspberry Pi USB capture is awaiting testing.
 If discovery fails, check the USB data cable and close other scanner applications,
 then detect again. Installation: [Mac](docs/macos.md) · [Windows](docs/windows.md).
 
