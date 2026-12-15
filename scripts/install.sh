@@ -16,6 +16,8 @@ DROPIN_DIR=$UNIT.d
 DROPIN=$DROPIN_DIR/10-spoolsense-installer.conf
 CONFIG=$ROOT/etc/spoolsense-chroma/installer.conf
 UV=$APP_DIR/.local/bin/uv
+UV_CACHE=$APP_DIR/.local/cache/uv
+UV_PYTHON=$APP_DIR/.local/share/uv/python
 UV_VERSION=0.12.3
 UV_RELEASES=https://github.com/astral-sh/uv/releases/download
 UV_ASSET=""
@@ -27,7 +29,7 @@ PORT=8000
 SAVED_PORT=8000
 SCANNER=0
 RFID=0
-CHANNEL=dev
+CHANNEL=main
 ACCOUNT_EXISTS=0
 CHECKOUT_EXISTS=0
 STEP="check this system"
@@ -131,7 +133,7 @@ choices_ok() {
   case "$ACCESS" in local | lan) ;; *) return 1 ;; esac
   case "$SCANNER" in 0 | 1) ;; *) return 1 ;; esac
   case "$RFID" in 0 | 1) ;; *) return 1 ;; esac
-  if [ "$CHANNEL" != dev ]; then return 1; fi
+  case "$CHANNEL" in main | dev) ;; *) return 1 ;; esac
   valid_port "$PORT" || return 1
   if [ "$ACCESS" = lan ]; then
     HOSTS=$(normalise_hosts "$HOSTS") || return 1
@@ -153,7 +155,7 @@ check_system() {
   if [ ! -d "$ROOT/run/systemd/system" ]; then
     fail "systemd is not running on this system. Use Docker or the manual steps in docs/raspberry-pi.md."
   fi
-  for tool in dpkg git curl sudo systemctl systemd-analyze ss getent stat install tar sha256sum; do
+  for tool in dpkg git curl sudo systemctl systemd-analyze ss getent stat install tar sha256sum find; do
     if ! command -v "$tool" > /dev/null 2>&1; then missing="$missing $tool"; fi
   done
   if [ -n "$missing" ]; then
@@ -245,6 +247,24 @@ check_targets() {
   fi
 }
 
+
+recover_checkout_channel() {
+  local retained_channel
+  if [ -f "$CONFIG" ] || [ "$CHECKOUT_EXISTS" != 1 ]; then return 0; fi
+  STEP="recover the existing checkout channel"
+  retained_channel=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR \
+    git -c safe.directory="$APP_DIR" -C "$APP_DIR" symbolic-ref --quiet --short HEAD) \
+    || fail 'Cannot establish the existing checkout channel. No files were changed.'
+  case "$retained_channel" in
+    main | dev) ;;
+    *) fail 'The existing checkout must be on main or dev. No files were changed.' ;;
+  esac
+  if [ -n "$1" ] && [ "$1" != "$retained_channel" ]; then
+    fail 'The retained checkout follows a different channel. No files were changed.'
+  fi
+  CHANNEL=$retained_channel
+}
+
 show_plan() {
   local address="http://127.0.0.1:$PORT (this computer only)" extras="none"
   if [ "$ACCESS" = lan ]; then
@@ -269,9 +289,24 @@ show_plan() {
   say "for the account, folders and service."
 }
 
+check_checkout_ownership() {
+  local foreign
+  [ "$CHECKOUT_EXISTS" = 1 ] || return 0
+  STEP="check program file ownership"
+  foreign=$(sudo find "$APP_DIR" ! -path "$UV" ! -user "$ACCOUNT" -print -quit) \
+    || fail 'Could not check program file ownership. Chroma was not stopped.'
+  if [ -n "$foreign" ]; then
+    say "A program file belongs to another account: $foreign"
+    say 'Review the ownership, then repair only the program folder with:'
+    printf '  sudo find %q ! -path %q ! -user %q -exec chown -h %q {} +\n' \
+      "$APP_DIR" "$UV" "$ACCOUNT" "$ACCOUNT:$ACCOUNT"
+    fail 'Program ownership must be corrected before setup. Chroma was not stopped.'
+  fi
+}
+
 create_account() {
   if [ "$ACCOUNT_EXISTS" = 1 ]; then return 0; fi
-  sudo useradd --system --user-group --create-home --home-dir "$STATE_DIR" --shell /usr/sbin/nologin "$ACCOUNT"
+  sudo useradd --system --user-group --no-create-home --home-dir "$STATE_DIR" --shell /usr/sbin/nologin "$ACCOUNT"
 }
 
 fetch_source() {
@@ -286,13 +321,14 @@ fetch_source() {
 uv_ok() {
   local found
   if [ ! -x "$1" ]; then return 1; fi
-  found=$("$1" --version 2> /dev/null | cut -d' ' -f2) || return 1
+  found=$(env UV_CACHE_DIR="$UV_CACHE" UV_PYTHON_INSTALL_DIR="$UV_PYTHON" "$1" --version 2> /dev/null | cut -d' ' -f2) || return 1
   if [ -z "$found" ]; then return 1; fi
   [ "$(printf '%s\n' "$UV_VERSION" "$found" | sort -V | head -n 1)" = "$UV_VERSION" ]
 }
 
 install_uv() {
   local existing expected actual
+  sudo -u "$ACCOUNT" install -d "$APP_DIR/.local" "$APP_DIR/.local/bin" || return 1
   if uv_ok "$UV"; then return 0; fi
   existing=$(command -v uv || true)
   if [ -n "$existing" ] && uv_ok "$existing"; then
@@ -326,7 +362,28 @@ sync_dependencies() {
     STOPPED=1
   fi
   say "Installing Python 3.12 and the locked dependencies. This can take several minutes on a Pi."
-  (cd "$APP_DIR" && sudo -u "$ACCOUNT" -H "$UV" sync --locked --python 3.12 --managed-python --no-dev ${extras[@]+"${extras[@]}"})
+  sudo -u "$ACCOUNT" install -d "$APP_DIR/.local" || return 1
+  sudo -u "$ACCOUNT" install -d -m 0700 "$UV_CACHE" "$UV_PYTHON" || return 1
+  local old_venv="" interpreter="" status=0
+  if [ -L "$APP_DIR/.venv/bin/python" ]; then
+    interpreter=$(sudo -u "$ACCOUNT" readlink -m "$APP_DIR/.venv/bin/python") || return 1
+    case "$interpreter" in
+      "$ROOT/var/lib/spoolsense-chroma/"*)
+        old_venv=$(sudo -u "$ACCOUNT" mktemp -d "$APP_DIR/.local/previous-venv.XXXXXXXX") || return 1
+        sudo -u "$ACCOUNT" mv "$APP_DIR/.venv" "$old_venv/venv" || return 1
+        ;;
+    esac
+  fi
+  (cd "$APP_DIR" && sudo -u "$ACCOUNT" -H env UV_CACHE_DIR="$UV_CACHE" UV_PYTHON_INSTALL_DIR="$UV_PYTHON" "$UV" sync --locked --python 3.12 --managed-python --no-dev ${extras[@]+"${extras[@]}"}) || status=$?
+  if [ "$status" != 0 ] && [ -n "$old_venv" ]; then
+    if [ -e "$APP_DIR/.venv" ]; then
+      sudo -u "$ACCOUNT" mv "$APP_DIR/.venv" "$old_venv/failed-venv" || return 1
+    fi
+    sudo -u "$ACCOUNT" mv "$old_venv/venv" "$APP_DIR/.venv" || return 1
+  elif [ -n "$old_venv" ]; then
+    say "Previous environment retained at $old_venv/venv. Legacy runtime files in the data folder were kept."
+  fi
+  return "$status"
 }
 
 grant_serial_access() {
@@ -427,20 +484,40 @@ main() {
     fi
     exec bash "$ROOT/usr/local/bin/spoolsense-chroma-update" "$@"
   fi
-  if [ "$#" -ne 0 ]; then fail "This installer takes no arguments."; fi
+  local requested_channel=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --channel)
+        [ "$#" -ge 2 ] || fail '--channel needs main or dev'
+        requested_channel=$2
+        case "$requested_channel" in main | dev) ;; *) fail '--channel must be main or dev' ;; esac
+        shift 2 ;;
+      --help|-h) say 'Usage: install.sh [--channel main|dev] [--update]'; return 0 ;;
+      *) fail "Unknown option: $1" ;;
+    esac
+  done
   check_system
   load_config
+  if [ -n "$requested_channel" ]; then
+    if [ -f "$CONFIG" ] && [ "$requested_channel" != "$CHANNEL" ]; then
+      fail 'This installation already follows a different channel. See docs/native-updates.md; no files were changed.'
+    fi
+    CHANNEL=$requested_channel
+  fi
   ask_choices
   check_targets
+  recover_checkout_channel "$requested_channel"
   show_plan
   STEP="confirm the plan"
   if [ "$(ask_flag "Continue?" 0)" != 1 ]; then fail "Setup cancelled."; fi
   STEP="confirm sudo access"
   sudo -v
+  check_checkout_ownership
   WORK=$(mktemp -d)
   CHANGED=1
   step "Create the service account"
   create_account
+  sudo install -d -m 0700 -o "$ACCOUNT" -g "$ACCOUNT" "$STATE_DIR"
   step "Download the program"
   fetch_source
   step "Install uv"

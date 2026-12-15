@@ -531,6 +531,8 @@ def create_app(
 
     @app.post("/api/filaments", status_code=201)
     def save_filament(body: FilamentInput, source: str = "filamentcolors"):
+        if body.simulated:
+            raise HTTPException(422, "Simulated readings cannot be saved to the local catalogue.")
         if public:
             raise HTTPException(
                 403,

@@ -301,3 +301,43 @@ def test_inline_approval_after_slot_recovery(tmp_path, monkeypatch, interruption
                 headers={"x-chroma-scanner-token": fresh["token"]},
             )
             assert approved.status_code == 200, approved.text
+
+
+@pytest.mark.parametrize("operation", ["start", "save", "settings"])
+def test_slow_printer_requests_do_not_block_capture_status_or_cancel(tmp_path, operation):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    scanner, printers = FakeScanner(), Printers()
+    entered, release = Event(), Event()
+    with api(tmp_path / "db", scanner, printers) as client:
+        _state, url, auth = setup(client, scanner)
+        method = "snapshot" if operation == "settings" else "verified_spool"
+        original = getattr(printers, method)
+
+        def slow(*args):
+            entered.set()
+            assert release.wait(5)
+            return original(*args)
+
+        setattr(printers, method, slow)
+        with ThreadPoolExecutor(3) as pool:
+            if operation == "start":
+                pending = pool.submit(capture, client)
+            elif operation == "save":
+                pending = pool.submit(client.post, url + "/save", headers=auth)
+            else:
+                pending = pool.submit(client.post, "/api/scanner/settings", json={
+                    "mappings": [{**MAPPING, "slot_id": "tool-2"}],
+                })
+            try:
+                assert entered.wait(2)
+                status = pool.submit(client.get, url, headers=auth).result(timeout=2)
+                assert status.status_code == 200
+                cancelled = pool.submit(client.post, url + "/cancel", headers=auth).result(timeout=2)
+                assert cancelled.status_code == 200
+                # A mapping change while the network request is pending must win.
+                assert client.post("/api/scanner/settings", json={"mappings": []}).status_code == 200
+            finally:
+                release.set()
+            assert pending.result(timeout=3).status_code == 409

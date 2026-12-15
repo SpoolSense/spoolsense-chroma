@@ -7,7 +7,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock README.md LICENSE ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY src/ src/
-ARG CHROMA_INSTALL_SCANNER=0
+ARG CHROMA_INSTALL_SCANNER=1
 ARG CHROMA_INSTALL_RFID=0
 ARG CHROMA_INSTALL_NIX=0
 RUN set --; \

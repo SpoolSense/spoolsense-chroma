@@ -129,6 +129,7 @@
           <span class="capacity" id="capacity"></span>
         </div>
         <div id="palette-slots" class="slots"></div>
+        <p id="palette-reorder-status" class="sr-only" role="status" aria-live="polite"></p>
         <div class="palette-actions">
           <button type="button" class="button secondary" id="add-slot">+ <span>Add filament</span></button>
           <button type="button" class="button secondary" id="palette-advisor" aria-haspopup="dialog" aria-describedby="palette-advisor-availability" disabled>Find an extra color</button>
@@ -136,7 +137,7 @@
         </div>
         <div class="palette-note">
           <strong>Check your slot order</strong>
-          <p>Match the slots shown here to your printer. Removing a filament shifts every slot below it up one position.</p>
+          <p id="palette-reorder-help">Drag a filament's grip to change its slot. You can also focus the grip and use the up or down arrow keys. Match this order to your printer.</p>
           <p id="material-warning" class="material-warning" role="status"></p>
           <p id="palette-advisor-availability" hidden></p>
         </div>

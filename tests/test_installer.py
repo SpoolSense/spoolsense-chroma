@@ -41,6 +41,9 @@ esac
 """,
     "stat": """echo "${STUB_OWNER:-spoolsense-chroma}"
 """,
+    "find": """if [[ "$*" == *"! -user spoolsense-chroma"* ]]; then exit 0; fi
+exec /usr/bin/find "$@"
+""",
     "ss": """printf '%s' "${STUB_SS:-}"
 """,
     "systemctl": """case "$1" in
@@ -51,8 +54,15 @@ esac
     "git": """if [ "$1" = clone ]; then
   for dest; do :; done
   mkdir -p "$dest/.git" "$dest/deploy"
+  printf 'ref: refs/heads/%s\\n' "$3" > "$dest/.git/HEAD"
   cp "$STUB_SOURCE/pyproject.toml" "$dest/"
   cp "$STUB_SOURCE/deploy/spoolsense-chroma.service" "$dest/deploy/"
+elif [ "$1" = -c ] && [ "$5" = symbolic-ref ]; then
+  head=$(cat "$4/.git/HEAD") || exit 1
+  case "$head" in
+    'ref: refs/heads/'*) echo "${head#ref: refs/heads/}" ;;
+    *) exit 1 ;;
+  esac
 fi
 """,
     "install": """args=()
@@ -103,10 +113,10 @@ class Host:
             stub.write_text(PROLOGUE + body)
             stub.chmod(0o755)
 
-    def run(self, answers, **env):
+    def run(self, answers, *, args=(), **env):
         self.log.write_text("")
         result = subprocess.run(
-            ["bash", str(INSTALLER)],
+            ["bash", str(INSTALLER), *args],
             check=False,
             input="".join(f"{answer}\n" for answer in answers),
             env={
@@ -126,7 +136,8 @@ class Host:
 
     def sync_call(self, extras=""):
         return (
-            f"sudo -u spoolsense-chroma -H {self.app}/.local/bin/uv sync --locked"
+            f"sudo -u spoolsense-chroma -H env UV_CACHE_DIR={self.app}/.local/cache/uv"
+            f" UV_PYTHON_INSTALL_DIR={self.app}/.local/share/uv/python {self.app}/.local/bin/uv sync --locked"
             f" --python 3.12 --managed-python --no-dev{extras}"
         )
 
@@ -156,6 +167,30 @@ def test_installer_is_executable_and_parses():
     subprocess.run(["bash", "-n", str(INSTALLER)], check=True)
 
 
+@pytest.mark.parametrize("failure", ["foreign", "unreadable"])
+def test_rerun_checks_nested_ownership_before_stopping_or_syncing(host, failure):
+    code, output, _ = host.run(YES)
+    assert code == 0, output
+    foreign = host.app / ".venv/lib/serial/__pycache__"
+    stub = host.bin / "find"
+    stub.write_text(PROLOGUE + (
+        'if [[ "$*" == *"! -user spoolsense-chroma"* ]]; then\n'
+        ' test "$3" = -path || exit 3\n'
+        f' test "$4" = "{host.app}/.local/bin/uv" || exit 3\n'
+        + (' echo "' + str(foreign) + '"; exit 0\n' if failure == "foreign" else ' exit 1\n')
+        + 'fi\nexec /usr/bin/find "$@"\n'
+    ))
+    stub.chmod(0o755)
+    code, output, calls = host.run(YES, STUB_PASSWD=host.passwd, STUB_ACTIVE="0")
+    assert code != 0
+    assert "Chroma was not stopped" in output
+    assert not any("systemctl stop" in call or "uv sync" in call for call in calls)
+    assert not any(call.startswith("chown ") for call in calls)
+    if failure == "foreign":
+        assert str(foreign) in output
+        assert "-exec chown -h" in output
+
+
 def test_installer_passes_shellcheck():
     shellcheck = shutil.which("shellcheck")
     if shellcheck is None:
@@ -168,11 +203,11 @@ def test_fresh_install_defaults_to_this_host_only(host):
     assert code == 0, out
     assert "Setup finished." in out
     assert (
-        f"useradd --system --user-group --create-home --home-dir {host.state}"
+        f"useradd --system --user-group --no-create-home --home-dir {host.state}"
         " --shell /usr/sbin/nologin spoolsense-chroma"
     ) in calls
     assert (
-        f"sudo -u spoolsense-chroma -H git clone --branch dev {REPO_URL} {host.app}"
+        f"sudo -u spoolsense-chroma -H git clone --branch main {REPO_URL} {host.app}"
         in calls
     )
     assert host.sync_call() in calls
@@ -184,7 +219,7 @@ def test_fresh_install_defaults_to_this_host_only(host):
     )
     assert not host.dropin.exists()
     assert host.config.read_text() == (
-        "access=local\nhosts=\nport=8000\nscanner=0\nrfid=0\nchannel=dev\n"
+        "access=local\nhosts=\nport=8000\nscanner=0\nrfid=0\nchannel=main\n"
     )
     assert "sudo systemctl enable spoolsense-chroma.service" in calls
     assert "sudo systemctl restart spoolsense-chroma.service" in calls
@@ -276,7 +311,7 @@ def test_rerun_keeps_data_and_administrator_overrides(host):
     override = host.dropin_dir / "override.conf"
     kept = "[Service]\nEnvironment=FORWARDED_ALLOW_IPS=192.0.2.1\n"
     override.write_text(kept)
-    host.state.mkdir(parents=True)
+    assert host.state.is_dir()
     database = host.state / "colors.sqlite3"
     database.write_bytes(b"catalogue")
 
@@ -582,7 +617,108 @@ def test_guides_describe_the_installer():
     assert "sudo useradd" not in start
     assert "update.sh" not in start and "--update" not in start
     manual = (ROOT / "docs/raspberry-pi.md").read_text()
-    assert "sudo useradd --system --user-group --create-home" in manual
+    assert "sudo useradd --system --user-group --no-create-home" in manual
     assert "start-here.md#raspberry-pi-with-klipper" in manual
     assert "./scripts/install.sh" in manual
     assert "update.sh" not in manual and "--update" not in manual
+
+
+
+
+def test_uv_parents_use_service_ownership_for_later_preflight(host):
+    code, out, calls = host.run(YES)
+    assert code == 0, out
+    assert f"sudo -u spoolsense-chroma install -d {host.app}/.local {host.app}/.local/bin" in calls
+
+def test_fresh_install_keeps_runtime_out_of_private_state(host):
+    code, out, calls = host.run(YES)
+    assert code == 0, out
+    assert host.state.stat().st_mode & 0o777 == 0o700
+    assert list(host.state.iterdir()) == []
+    assert (host.app / ".local/cache/uv").is_dir()
+    assert (host.app / ".local/share/uv/python").is_dir()
+    assert any("useradd" in call and "--no-create-home" in call for call in calls)
+    assert host.sync_call() in calls
+
+
+def test_runtime_directory_creation_uses_service_account(host):
+    code, out, calls = host.run(YES)
+    assert code == 0, out
+    assert (
+        f"sudo -u spoolsense-chroma install -d -m 0700 {host.app}/.local/cache/uv"
+        f" {host.app}/.local/share/uv/python"
+    ) in calls
+
+
+@pytest.mark.parametrize("channel", ["main", "dev"])
+def test_explicit_channel_is_saved_and_reused(host, channel):
+    code, output, calls = host.run(YES, args=("--channel", channel))
+    assert code == 0, output
+    assert f"git clone --branch {channel} {REPO_URL} {host.app}" in calls
+    assert f"channel={channel}\n" in host.config.read_text()
+    code, output, calls = host.run(YES, STUB_PASSWD=host.passwd)
+    assert code == 0, output
+    assert f"channel={channel}\n" in host.config.read_text()
+    assert not any("git clone" in call for call in calls)
+
+
+def test_installer_refuses_silent_channel_switch(host):
+    code, output, _ = host.run(YES, args=("--channel", "dev"))
+    assert code == 0, output
+    original = host.config.read_bytes()
+    code, output, calls = host.run(YES, args=("--channel", "main"))
+    assert code != 0
+    assert "different channel" in output
+    assert host.config.read_bytes() == original
+    assert privileged(calls) == []
+
+
+@pytest.mark.parametrize("args", [("--channel",), ("--channel", "invalid")])
+def test_invalid_channel_is_rejected_before_changes(host, args):
+    code, output, calls = host.run(YES, args=args)
+    assert code != 0
+    assert "--channel" in output
+    assert privileged(calls) == []
+
+
+@pytest.mark.parametrize("channel", ["main", "dev"])
+def test_retry_recovers_channel_after_dependency_failure(host, channel):
+    code, output, _ = host.run(
+        YES, args=("--channel", channel), STUB_FAIL="uv sync"
+    )
+    assert code != 0, output
+    assert not host.config.exists()
+    code, output, calls = host.run(YES, STUB_PASSWD=host.passwd)
+    assert code == 0, output
+    assert f"channel={channel}\n" in host.config.read_text()
+    assert not any("git clone" in call for call in calls)
+
+
+@pytest.mark.parametrize("head", ["ref: refs/heads/feature", "a" * 40, None])
+def test_retry_rejects_unknown_checkout_channel_without_changes(host, head):
+    code, output, _ = host.run(YES, STUB_FAIL="uv sync")
+    assert code != 0, output
+    head_file = host.app / ".git/HEAD"
+    if head is None:
+        head_file.unlink()
+    else:
+        head_file.write_text(head + "\n")
+    code, output, calls = host.run(YES, STUB_PASSWD=host.passwd)
+    assert code != 0
+    assert "No files were changed" in output
+    assert not host.config.exists()
+    assert privileged(calls) == []
+
+
+def test_retry_refuses_explicit_channel_change_without_config(host):
+    code, output, _ = host.run(
+        YES, args=("--channel", "dev"), STUB_FAIL="uv sync"
+    )
+    assert code != 0, output
+    code, output, calls = host.run(
+        YES, args=("--channel", "main"), STUB_PASSWD=host.passwd
+    )
+    assert code != 0
+    assert "different channel" in output
+    assert not host.config.exists()
+    assert privileged(calls) == []

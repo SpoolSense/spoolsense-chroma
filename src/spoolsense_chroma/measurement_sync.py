@@ -275,6 +275,15 @@ class MeasurementSync:
                     raise InventoryConflict(
                         "Approve creation of the listed spool fields before saving."
                     )
+                version = client.server_version()
+                per_key = version >= (0, 22, 0)
+                clearing = [key for key, value in preview["values"].items() if value is None and key in extras]
+                if per_key and version < (0, 26, 0) and clearing:
+                    raise InventoryConflict(
+                        "Spoolman 0.22 through 0.25 cannot clear these existing typed fields. "
+                        "Upgrade Spoolman to 0.26 or later before saving this reading; "
+                        "the local measurement is kept."
+                    )
                 self._create_fields(client, preview["missing_fields"])
                 spool_id = preview["spool_id"]
                 # Field creation may take time. Recheck the entire read snapshot directly before PATCH.
@@ -282,13 +291,15 @@ class MeasurementSync:
                     raise InventoryConflict(
                         "Spool extras changed during review. Review again before saving."
                     )
-                merged = dict(extras)
+                merged = {} if per_key else dict(extras)
                 for key, value in preview["values"].items():
                     if value is not None:
                         merged[key] = json.dumps(value, allow_nan=False)
                     elif key in extras:
-                        # Modern Spoolman clears a typed field via a null PATCH member.
-                        merged[key] = None
+                        if per_key:
+                            merged[key] = None
+                        else:
+                            merged.pop(key, None)
                 uncertain = True
                 self._mark(
                     store,
@@ -298,7 +309,9 @@ class MeasurementSync:
                 )
                 client.patch_spool_extras(spool_id, merged)
                 verified = _extras(client, spool_id, record)
-                if verified != {k: v for k, v in merged.items() if v is not None}:
+                expected = {k: v for k, v in merged.items() if v is not None}
+                actual = {k: v for k, v in verified.items() if k in _FIELDS} if per_key else verified
+                if actual != expected:
                     raise InventoryConflict(
                         "The Spoolman read-back differs from the submitted extras. Review the spool before retrying."
                     )

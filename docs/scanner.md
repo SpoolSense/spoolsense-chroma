@@ -175,8 +175,8 @@ behavior must be verified on the actual host.
 
 ## Docker scanner setup
 
-Connect the TD1S to the Linux Docker host. Set `CHROMA_INSTALL_SCANNER=1` in
-the Compose `.env` to build the image with the optional scanner dependencies.
+Connect the TD1S to the Linux Docker host. The image includes scanner
+dependencies by default; `CHROMA_INSTALL_SCANNER=0` opts out.
 Find the detected tty with `udevadm monitor --subsystem-match=tty` while
 connecting the TD1S. If Linux supplies a `/dev/serial/by-id/` symlink, it can
 identify the device across reconnects. Use `readlink -f` on it to find the
@@ -202,7 +202,9 @@ services:
 ```
 
 Docker Compose merges this file with `compose.yaml` automatically. Git ignores
-it, so `git pull --ff-only origin dev` keeps working. Map the actual tty
+it, so source updates do not overwrite these settings. Check the branch with
+`git branch --show-current`: use `git pull --ff-only origin main` on `main`, or
+`git pull --ff-only origin dev` on `dev`. Keep the selected branch. Map the actual tty
 at the same path inside the container so Linux serial discovery can match
 it to USB metadata. Replace the example group number with the one printed by
 `stat` and ensure that group has read/write permission on the host node. The
@@ -264,8 +266,10 @@ For desk RFID, install the optional MQTT dependency with
 `uv sync --locked --python 3.12 --extra scanner --extra rfid`. Without a broker,
 HTTP status polling requires no MQTT dependency. Allow the tag state and
 availability subscriptions on the broker. Present a fresh tag after connecting
-to establish current presence. Removing a tag or losing the connection clears
-the selectable identity. **Identify desk spool**
+to establish current presence. Configure the scanner host alongside the broker
+to verify held tags via HTTP after three minutes and when selecting the spool.
+For broker-only setup, scan again after three minutes. Removing a tag or losing
+the connection clears the selectable identity. **Identify desk spool**
 shows the resolved spool for review before selection. Configure the reader and
 Chroma for the same Spoolman instance. Scanner status supplies a numeric spool
 ID without the Spoolman server identity, and separate instances can reuse IDs.
@@ -273,8 +277,9 @@ Check **This scanner uses the same Spoolman server configured in Chroma** in
 reader settings to allow its numeric ID when the active spool has no conflicting
 UID link. Confirm again after changing readers, the active reader endpoint or
 the configured Spoolman server. Otherwise Chroma uses the tag UID and checks
-for matches across a complete active spool list in one bounded response.
-Review the displayed spool before using it. Choose a spool manually if Chroma
+for matches across the complete active spool list. If the list spans multiple
+pages, Chroma verifies that the active spool IDs and UID links agree across two
+reads. Review the displayed spool before using it. Choose a spool manually if Chroma
 cannot read the complete list or identify a unique match.
 
 Scanner routes and controls are disabled in public mode. A public website cannot
@@ -314,6 +319,19 @@ the approved record. This does not calibrate the firmware; see the
 [correction workflow](td1s-calibration.md).
 
 To include MQTT support in Docker, set `CHROMA_INSTALL_RFID=1` when building,
-independently of `CHROMA_INSTALL_SCANNER=1`. Both default off. HTTP RFID status
+independently of TD1S support. MQTT defaults off; TD1S defaults on. HTTP RFID status
 needs no extra dependency. The MQTT connection is a LAN integration; its current
 settings do not expose TLS certificates. Use a trusted broker network.
+
+### Spoolman field compatibility
+
+For Spoolman 0.22 and later, measurement saves send only Chroma's `chroma_*`
+fields. Unrelated fields, including RFID identities, are not sent back.
+Older servers replace the entire extra map, so Chroma preserves and checks that
+map before writing. Those servers cannot protect against another client changing
+unrelated fields between the final read and write; upgrading is recommended.
+
+Spoolman 0.22 through 0.25 cannot clear an existing typed extra field. If a new
+reading omits a value that is already on the spool, Chroma keeps the measurement
+locally and asks for an upgrade to 0.26 or later before saving remotely. It does
+not substitute zero, retain a stale optical value or delete a shared field.

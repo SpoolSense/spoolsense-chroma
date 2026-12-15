@@ -1,5 +1,7 @@
 // Run against a temporary database. No physical scanner is used.
 const assert = require("node:assert/strict");
+const path = require("node:path");
+const { tmpdir } = require("node:os");
 const fs = require("node:fs/promises");
 const { chromium } = require("playwright");
 
@@ -59,7 +61,7 @@ async function main() {
     await page.setViewportSize({ width: 390, height: 844 });
     assert(await page.locator("#response-profile-confirm").isVisible());
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await page.screenshot({ path: "/private/tmp/chroma-printed-response-mobile.png", fullPage: true });
+    await page.screenshot({ path: path.join(process.env.CHROMA_BROWSER_ARTIFACTS || tmpdir(), "chroma-printed-response-mobile.png"), fullPage: true });
     await page.locator("#response-profile-close").click();
     result = await solveAction(() => page.locator("#prediction-mode").selectOption("color-only"));
     assert.equal(result.response_profile, undefined);

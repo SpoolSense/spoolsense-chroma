@@ -21,7 +21,7 @@ from .printer_inventory import (
 )
 from .printer_settings import PrinterConnection
 
-MIDDLEWARE_BLOCKED = "Klipper inventory requires the read-only printer API from SpoolSense middleware #130."
+MIDDLEWARE_BLOCKED = "Klipper inventory requires the read-only printer API from SpoolSense middleware #133."
 _MAX_RESPONSE_BYTES = 128 * 1024
 _OBSERVATION_AGE = timedelta(seconds=30)
 _FUTURE_TOLERANCE = timedelta(seconds=60)

@@ -3,7 +3,7 @@ services:
     build:
       context: .
       args:
-        CHROMA_INSTALL_SCANNER: "${CHROMA_INSTALL_SCANNER:-0}"
+        CHROMA_INSTALL_SCANNER: "${CHROMA_INSTALL_SCANNER:-1}"
         CHROMA_INSTALL_RFID: "${CHROMA_INSTALL_RFID:-0}"
         CHROMA_INSTALL_NIX: "${CHROMA_INSTALL_NIX:-0}"
     init: true
@@ -27,7 +27,7 @@ services:
       - catalogue:/data
       - "${CHROMA_PROFILE_SOURCE:-profiles}:/profiles/BBL:ro"
     # Optional TD1S on a Linux Docker host. Leave these lines commented. Set
-    # CHROMA_INSTALL_SCANNER=1 in .env and copy them under services.web in a
+    # Scanner dependencies are included. Copy these under services.web in a
     # local compose.override.yaml, using the real device node and its numeric
     # host group. See docs/scanner.md.
     # devices:

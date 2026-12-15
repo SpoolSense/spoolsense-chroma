@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+from collections.abc import Callable
 from time import monotonic
 
 import httpx
@@ -460,12 +461,16 @@ class SpoolmanClient:
                     rows.append(spool)
         return self._search_response(rows, total=matched, has_more=False)
 
-    def active_spool_pages(self, *, filters: dict[str, str] | None = None):
+    def active_spool_pages(
+        self, *, filters: dict[str, str] | None = None, require_total: bool = False,
+        deadline: float | None = None,
+    ):
         """Read bounded pages of active Spoolman records in stable ID order."""
         page_size = _ACTIVE_PAGE_SIZE
         previous_id = 0
         last_count = None
-        deadline = monotonic() + _ACTIVE_SCAN_SECONDS
+        if deadline is None:
+            deadline = monotonic() + _ACTIVE_SCAN_SECONDS
         for offset in range(0, _ACTIVE_SCAN_LIMIT, page_size):
             if monotonic() > deadline:
                 raise InventoryUnavailable("The Spoolman inventory search timed out.")
@@ -499,6 +504,8 @@ class SpoolmanClient:
                 if row.get("archived", False) is False:
                     active.append(row)
             count = headers.get("x-total-count")
+            if count is None and require_total:
+                raise InventoryUnavailable("Spoolman omitted the inventory count.")
             if count is not None:
                 if not re.fullmatch(r"[0-9]{1,18}", count):
                     raise InventoryUnavailable(
@@ -523,34 +530,36 @@ class SpoolmanClient:
             "The Spoolman inventory exceeds the bounded search limit. Try narrower filters."
         )
 
-    def active_spool_snapshot(self) -> list[dict]:
-        """Read the active spool list in one response for comparisons across spools."""
-        rows, headers = self._get(
-            "spool",
-            {"allow_archived": "false", "sort": "id:asc", "limit": _ACTIVE_SCAN_LIMIT},
-        )
-        count = headers.get("x-total-count", "")
-        if (
-            not isinstance(rows, list)
-            or len(rows) > _ACTIVE_SCAN_LIMIT
-            or not re.fullmatch(r"[0-9]{1,18}", count)
-            or int(count) != len(rows)
-        ):
+    def active_spool_snapshot(self, *, identity: Callable[[dict], object]) -> list[dict]:
+        """Read a complete active inventory and check any paged result a second time."""
+        deadline = monotonic() + _ACTIVE_SCAN_SECONDS
+        try:
+            pages = list(self.active_spool_pages(require_total=True, deadline=deadline))
+            rows = [row for page in pages for row in page]
+            if len(pages) > 1:
+                # Matching totals and sorted IDs alone cannot detect one spool
+                # becoming inactive while another becomes active between pages.
+                observed = [(row["id"], identity(row)) for row in rows]
+                confirmed = [
+                    (row["id"], identity(row))
+                    for page in self.active_spool_pages(require_total=True, deadline=deadline)
+                    for row in page
+                ]
+                if observed != confirmed:
+                    raise InventoryUnavailable("The Spoolman inventory changed while reading pages.")
+            return rows
+        except InventoryUnavailable as exc:
             raise InventoryUnavailable(
                 "Could not read the complete Spoolman inventory for RFID lookup. Choose the spool manually."
-            )
-        previous_id = 0
-        for row in rows:
-            if (
-                not isinstance(row, dict)
-                or type(row.get("id")) is not int
-                or row["id"] <= previous_id
-            ):
-                raise InventoryUnavailable(
-                    "Spoolman returned an inconsistent inventory list."
-                )
-            previous_id = row["id"]
-        return rows
+            ) from exc
+
+    def server_version(self) -> tuple[int, int, int]:
+        payload, _ = self._get("info")
+        version = payload.get("version") if isinstance(payload, dict) else None
+        match = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", version) if isinstance(version, str) else None
+        if not match:
+            raise InventoryUnavailable("Could not determine the Spoolman version before saving.")
+        return tuple(int(part) for part in match.groups())
 
     @property
     def namespace(self) -> str:

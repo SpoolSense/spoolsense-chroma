@@ -4,7 +4,7 @@ Run Chroma as a native systemd service on a Pi that also runs Klipper. Use
 Docker Compose on a separate Linux host, including a dedicated Pi. Connect
 the TD1S to the host running Chroma.
 For a guided first installation and conversion, see [Start here](start-here.md).
-The application currently lives on `dev`; use that branch for these instructions.
+Use stable `main` for these instructions. The `dev` branch is for development builds.
 
 ## Native service on the printer Pi
 
@@ -15,6 +15,12 @@ not support. The installer records its answers in
 `/etc/spoolsense-chroma/installer.conf` and writes access settings to the
 `10-spoolsense-installer.conf` drop-in. It leaves other drop-ins alone.
 
+On a rerun, the installer checks that the managed checkout belongs to the
+service account before stopping Chroma. The root-owned uv executable is an
+intentional exception. If another account owns files, the installer reports
+the first path and a repair command. Review that command before running it;
+the installer does not change ownership automatically.
+
 Use 64-bit Raspberry Pi OS. Check `uname -m` for `aarch64` and `sudo ss -ltnp`
 for a free port. Chroma defaults to port 8000. The usual Moonraker port is
 7125, middleware REST port is 5001, and Mainsail/Fluidd HTTP port is 80.
@@ -24,14 +30,19 @@ installed, create the dedicated service account and source checkout. These
 paths match the supplied unit.
 
 ```sh
-sudo useradd --system --user-group --create-home \
+sudo useradd --system --user-group --no-create-home \
   --home-dir /var/lib/spoolsense-chroma --shell /usr/sbin/nologin spoolsense-chroma
+sudo install -d -m 0700 -o spoolsense-chroma -g spoolsense-chroma /var/lib/spoolsense-chroma
 sudo install -d -o spoolsense-chroma -g spoolsense-chroma /opt/spoolsense-chroma
-sudo -u spoolsense-chroma -H git clone --branch dev https://github.com/SpoolSense/spoolsense-chroma.git /opt/spoolsense-chroma
+sudo -u spoolsense-chroma -H git clone --branch main https://github.com/SpoolSense/spoolsense-chroma.git /opt/spoolsense-chroma
 cd /opt/spoolsense-chroma
 sudo install -D -m 0755 "$(command -v uv)" /opt/spoolsense-chroma/.local/bin/uv
-sudo -u spoolsense-chroma -H .local/bin/uv sync --locked --python 3.12 --managed-python --no-dev
+sudo -u spoolsense-chroma -H env UV_CACHE_DIR=/opt/spoolsense-chroma/.local/cache/uv UV_PYTHON_INSTALL_DIR=/opt/spoolsense-chroma/.local/share/uv/python .local/bin/uv sync --locked --python 3.12 --managed-python --no-dev
 ```
+
+The interpreter, dependency cache and virtual environment stay under
+`/opt/spoolsense-chroma`. The private data directory is created with mode
+0700, without copying shell startup files from `/etc/skel`.
 
 The interpreter and virtual environment belong to Chroma. Bookworm's system
 Python 3.11 is too old for Chroma, and Klipper and middleware keep their own
@@ -43,7 +54,7 @@ extra before starting the service. Inspect the actual tty's permissions. If
 its group is `dialout`, add the service account to that group.
 
 ```sh
-sudo -u spoolsense-chroma -H .local/bin/uv sync --locked --python 3.12 --managed-python --no-dev --extra scanner
+sudo -u spoolsense-chroma -H env UV_CACHE_DIR=/opt/spoolsense-chroma/.local/cache/uv UV_PYTHON_INSTALL_DIR=/opt/spoolsense-chroma/.local/share/uv/python .local/bin/uv sync --locked --python 3.12 --managed-python --no-dev --extra scanner
 sudo usermod -aG dialout spoolsense-chroma
 sudo -u spoolsense-chroma -H .venv/bin/spoolsense-chroma scanner discover
 ```
@@ -147,8 +158,8 @@ for the import workflow and validation limits.
 
 ## TD1S on the Docker host
 
-The default build omits the optional scanner dependencies. Set
-`CHROMA_INSTALL_SCANNER=1` in the Compose `.env`. Connect the TD1S to the
+The default build includes TD1S dependencies. Set `CHROMA_INSTALL_SCANNER=0`
+in the Compose `.env` to omit them. Connect the TD1S to the
 Linux Docker host and identify its tty with `udevadm monitor --subsystem-match=tty`.
 Put the `devices` and `group_add` entries in a local `compose.override.yaml`, as
 shown in the [scanner guide](scanner.md#docker-scanner-setup). Map the

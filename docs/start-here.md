@@ -2,7 +2,10 @@
 
 Chroma runs on your own machine and opens in a browser. It converts a multicolor
 3MF into filament recipes, then downloads a new 3MF for your slicer. It does not
-control your printer. Spoolman, SpoolSense and a TD1S are optional.
+control your printer. Spoolman, SpoolSense, TD1S and Nix Mini 3 are optional.
+
+New installations use stable `main`. Development builds are an explicit option;
+existing installations retain their selected update channel.
 
 Choose a setup:
 
@@ -10,13 +13,12 @@ Choose a setup:
 | --- | --- |
 | Raspberry Pi alongside Klipper or a similar printer stack | [Native service](#raspberry-pi-with-klipper), with a separate Python environment and resource limits |
 | Mac with USB scanners | [Native Mac installer](macos.md), with a desktop launcher |
-| Windows with USB scanners | [Native Windows installer](windows.md), with a desktop shortcut; hardware validation pending |
+| Windows with USB scanners | [Native Windows installer](windows.md), with a desktop shortcut and tested USB capture |
 | Linux computer or home server | [Docker Compose](#docker-on-a-local-computer-or-server), with persistent storage |
 | Mac or Windows without USB scanners | Docker Compose for the browser workbench; USB forwarding is not included |
 
-The application is currently on `dev`. These instructions deliberately check out
-that branch; `main` does not yet contain the application. This is a development
-build. Color predictions still need checking against printed samples.
+Color predictions are estimates. Download a color sample or coupon to check a
+recipe before committing to a large print.
 
 ## Raspberry Pi with Klipper
 
@@ -38,7 +40,7 @@ Run these as your normal login user, not as root. The installer asks for `sudo`
 when it creates the service account, folders and service.
 
 ```sh
-git clone --branch dev https://github.com/SpoolSense/spoolsense-chroma.git
+git clone --branch main https://github.com/SpoolSense/spoolsense-chroma.git
 cd spoolsense-chroma
 ./scripts/install.sh
 ```
@@ -132,7 +134,7 @@ Docker's [post-installation steps](https://docs.docker.com/engine/install/linux-
 to add your user to that group. Membership gives root-level access to the host.
 
 ```sh
-git clone --branch dev https://github.com/SpoolSense/spoolsense-chroma.git
+git clone --branch main https://github.com/SpoolSense/spoolsense-chroma.git
 cd spoolsense-chroma
 docker compose up -d --build
 docker compose ps
@@ -169,8 +171,8 @@ both, so they stay private and later updates still pull cleanly.
 
 ### Optional TD1S in Docker
 
-On a Linux Docker host, set `CHROMA_INSTALL_SCANNER=1` in `.env` and identify the
-TD1S device node and its numeric group. Leave `compose.yaml` unchanged. Create a
+The Docker image includes TD1S dependencies by default. On a Linux Docker host,
+identify the TD1S device node and its numeric group. Leave `compose.yaml` unchanged. Create a
 `compose.override.yaml` next to it with that node and group:
 
 ```yaml
@@ -189,13 +191,18 @@ Docker Compose merges this file with `compose.yaml` automatically. Rebuild with
 Docker Desktop runs Linux inside a VM; the Linux device mapping alone does not
 provide macOS or Windows USB access. For a TD1S on those systems, use a
 [Mac installer](macos.md) or [Windows installer](windows.md),
-or connect it to a Linux Chroma host. Windows hardware validation is pending.
+or connect it to a Linux Chroma host. Real Windows and Mac USB captures have
+passed with TD1S and Nix Mini 3.
 
 ## Your first conversion
 
 1. The page opens with a numbered 16-color reference. Set the physical palette to
    the filaments actually loaded, in the same slot order as your printer. Remove
-   unused example slots. The starting palette is synthetic.
+   unused example slots. The starting palette is synthetic. Drag the grip beside a
+   filament to reorder slots, or focus its grip and use the up/down arrow keys.
+   Measurements and manual recipe ingredients follow the filament. Reordering
+   clears any active print calibration or printed response profile tied to the
+   previous slot order.
 2. Edit a slot and select a catalogue. Choose **Download catalogue**, then search
    by name, brand or material. You can also enter a hex color or measured Lab.
    Do not treat catalogue hex values as measurements of your own spool.
@@ -208,6 +215,7 @@ or connect it to a Linux Chroma host. Windows hardware validation is pending.
    mapping, nozzle, layer height and bed placement, then slice. Check a small
    print before converting a large model. Judge the vertical faces, not just tops.
 
+Complete portable Orca slicing validation is **awaiting testing**.
 For **OrcaSlicer 2.5.3**, apply the published color settings to your own printer
 and process. The file carries no printer preset. [Orca instructions](orca-export.md)
 
@@ -235,13 +243,13 @@ service must listen on that address, not only on its own localhost.
 - **TD1S on the Pi:** run `./scripts/install.sh` again and answer yes to TD1S
   scanner support. The manual commands and device checks are in
   [Pi setup](raspberry-pi.md#native-service-on-the-printer-pi).
-  Use **Hardware**, then **Measure filament** from a palette slot. Review and
+  Use **Settings → Hardware**, then **Measure filament** from a palette slot. Review and
   save the capture explicitly. [Measurement workflow](scanner.md)
-- **Spoolman:** open **Spoolman**, enter the URL reachable from the Chroma host,
+- **Spoolman:** open **Settings → Spoolman**, enter the URL reachable from the Chroma host,
   test the connection and save. Select a spool before measuring it. Approval
   saves locally; sending it to Spoolman requires a second review under
-  **Integrations**. [Setup](inventory.md)
-- **Printer slots and RFID:** **Integrations** connects Klipper inventory through
+  **Settings → Integrations**. [Setup](inventory.md)
+- **Printer slots and RFID:** **Settings → Integrations** connects Klipper inventory through
   SpoolSense middleware and Bambu trays through Home Assistant. Desk RFID uses a
   separate reader; inline measurement requires a verified loaded spool.
   MQTT needs the `rfid` extra: answer yes to MQTT support in the Pi installer,
@@ -266,9 +274,11 @@ For later updates, back up first. Installer-managed Pi/Linux installations use
 and service settings, and attempts recovery if the updated application fails.
 [Update instructions, including older installations](native-updates.md).
 
-For Docker,
-update the source checkout with `git pull --ff-only origin dev`, then run
-`docker compose up -d --build`. Local Docker settings belong
+For Docker, check the current branch with `git branch --show-current`. On `main`,
+update with `git pull --ff-only origin main`; on `dev`, use
+`git pull --ff-only origin dev`. Then run `docker compose up -d --build`.
+If the checkout is on another branch, stop and check its intended update source.
+Do not pull `main` into a `dev` checkout to switch channels. Local Docker settings belong
 in `.env` and `compose.override.yaml`, which Git ignores, so the pull stays
 clean. If you edited `compose.yaml` for a TD1S earlier, move those lines to
 `compose.override.yaml` first, then run `git restore compose.yaml`. A Git
