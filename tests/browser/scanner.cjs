@@ -43,7 +43,7 @@ async function simulatedWorkflow(page) {
   await openSlot(page, 1);
   await page.getByLabel("Name", { exact: true }).fill("Fixture cyan");
   await page.getByLabel("Brand", { exact: true }).fill("Fixture brand");
-  await page.getByLabel("Material", { exact: true }).fill("PETG");
+  await page.locator("#edit-dialog").getByLabel("Material", { exact: true }).fill("PETG");
   await page.getByLabel("Save to local catalogue").check();
   await openScanner(page, "browser test spool");
   assert.match(await page.locator("#scanner-context").textContent(), /Slot 1.*Fixture cyan.*Fixture brand.*PETG/);
@@ -97,7 +97,7 @@ async function simulatedWorkflow(page) {
   assert.equal(await page.getByLabel("Hex color").inputValue(), values.hex);
   assert.equal(await page.getByLabel("Name", { exact: true }).inputValue(), "Fixture cyan");
   assert.equal(await page.getByLabel("Brand", { exact: true }).inputValue(), "Fixture brand");
-  assert.equal(await page.getByLabel("Material", { exact: true }).inputValue(), "PETG");
+  assert.equal(await page.locator("#edit-dialog").getByLabel("Material", { exact: true }).inputValue(), "PETG");
   assert.equal(await page.getByLabel("Save to local catalogue").isChecked(), false);
   assert.equal(await page.getByLabel("Save to local catalogue").isDisabled(), true);
   assert.match(await page.locator("#editor-color-source").textContent(), /Simulated TD1S measurement.*Lab derived from hex/);
@@ -117,7 +117,7 @@ async function simulatedWorkflow(page) {
   const denied = await page.request.post(`${url}/api/filaments`, { data: first });
   assert.equal(denied.status(), 422);
   await openSlot(page, 1);
-  await page.getByLabel("Material", { exact: true }).fill("PLA");
+  await page.locator("#edit-dialog").getByLabel("Material", { exact: true }).fill("PLA");
   const [exportSolve] = await Promise.all([
     page.waitForResponse(response => response.url().endsWith("/api/solve")),
     page.getByRole("button", { name: "Use filament" }).click(),
