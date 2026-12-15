@@ -1659,6 +1659,7 @@ async function refreshCatalogueStatus(sync = false, refreshResults = false) {
   if (!source) return;
   const query = new URLSearchParams({ source });
   const name = catalogues[source].name;
+  byId("catalogue-status-retry").hidden = true;
   let startError = "";
   if (sync) {
     catalogueSync.disabled = true;
@@ -1697,7 +1698,7 @@ async function refreshCatalogueStatus(sync = false, refreshResults = false) {
     byId("catalogue-download-button").textContent = syncing ? "Downloading…" : "Download catalogue";
     if (syncing) {
       cataloguePoll = setTimeout(() => refreshCatalogueStatus(false, true), 1000);
-    } else if (refreshResults && editor.open) {
+    } else if (editor.open && (refreshResults || (count > 0 && catalogueResults.childElementCount === 0))) {
       clearTimeout(catalogueTimer);
       searchCatalogue();
     }
@@ -1705,8 +1706,10 @@ async function refreshCatalogueStatus(sync = false, refreshResults = false) {
     if (!current()) return;
     catalogueSource.textContent = `Could not check the catalogue download. ${startError || error.message}`;
     catalogueSync.disabled = false;
+    byId("catalogue-download").hidden = false;
     byId("catalogue-download-status").textContent = catalogueSource.textContent;
-    byId("catalogue-download-button").disabled = false;
+    byId("catalogue-download-button").hidden = true;
+    byId("catalogue-status-retry").hidden = false;
     if (refreshResults) cataloguePoll = setTimeout(() => refreshCatalogueStatus(false, true), 3000);
   }
 }
@@ -1810,6 +1813,7 @@ for (const input of [searchInput, brandInput, typeInput]) {
 catalogueMore.addEventListener("click", () => searchCatalogue(catalogueOffset));
 catalogueSync.addEventListener("click", () => refreshCatalogueStatus(true));
 byId("catalogue-download-button").addEventListener("click", () => refreshCatalogueStatus(true, true));
+byId("catalogue-status-retry").addEventListener("click", () => refreshCatalogueStatus(false, true));
 catalogueDatabase.addEventListener("change", () => {
   closePaletteAdvisor();
   updatePaletteAdvisorAvailability();
@@ -3166,7 +3170,7 @@ request("/api/config").then(({ persistent_catalogue: canSave, saved_measurements
   updatePaletteAdvisorAvailability();
   updateCatalogueCredit();
   if (editor.open) searchCatalogue();
-  if (settingsDialog.open) refreshCatalogueStatus();
+  if (settingsDialog.open || editor.open) refreshCatalogueStatus();
   byId("save-catalogue-option").hidden = !canSave;
   byId("choose-saved-measurement").hidden = !canLoadSaved;
   byId("local-filaments-open").hidden = !canLoadSaved;
