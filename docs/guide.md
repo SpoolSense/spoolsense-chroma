@@ -330,7 +330,14 @@ Open **Local filaments** from the toolbar to add a measured filament or remove s
 readings. Removal asks for confirmation and removes that local label's saved history
 for the selected sample type; filaments already loaded in the palette stay unchanged.
 Selecting a saved filament uses its own name and color, without carrying over another
-spool's brand or TD. Enter its material before selecting **Use filament**.
+spool's brand or TD. Choose **Edit details** beside a saved filament to set its
+material and optional brand once. Those details fill in automatically the next time
+that filament is selected, including after a new scan with the same local spool label.
+Details are shared by raw-filament and printed-sample readings for that label. Editing
+them does not change measurements or filaments already in the palette. Older readings
+without details still need a material entered before selecting **Use filament**.
+These details are stored in Chroma's local database; measurement JSON exports contain
+readings only, so use a database backup to keep the details too.
 With paired original TD1S values in every slot, **Automatic** selects the shared
 sidewall predictor, including its TD adjustment. The original readings stay
 unchanged. [TD1S prediction workflow](scanner-sidewall-prediction.md)

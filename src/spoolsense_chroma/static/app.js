@@ -1390,6 +1390,59 @@ function scannerInputFor({ hex, td_mm }) {
   }
 }
 
+const localDetailsDialog = byId("local-details-dialog");
+let localDetailsSession;
+function setLocalDetailsSaving(saving) {
+  for (const id of ["local-details-save", "local-details-close", "local-details-material", "local-details-brand"]) {
+    byId(id).disabled = saving;
+  }
+}
+function editLocalDetails(entry) {
+  localDetailsSession = { id: entry.id };
+  byId("local-details-label").textContent = entry.label;
+  byId("local-details-material").value = entry.details?.material || "";
+  byId("local-details-brand").value = entry.details?.manufacturer || "";
+  byId("local-details-status").textContent = "";
+  setLocalDetailsSaving(false);
+  localDetailsDialog.showModal();
+}
+byId("local-details-close").addEventListener("click", () => {
+  if (!localDetailsSession?.saving) localDetailsDialog.close();
+});
+localDetailsDialog.addEventListener("cancel", (event) => {
+  if (localDetailsSession?.saving) event.preventDefault();
+});
+localDetailsDialog.addEventListener("close", () => { localDetailsSession = undefined; });
+byId("local-details-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const session = localDetailsSession;
+  if (!session || session.saving) return;
+  const material = byId("local-details-material").value.trim();
+  if (!material) {
+    byId("local-details-status").textContent = "Enter a material such as PLA or ASA.";
+    return;
+  }
+  session.saving = true;
+  setLocalDetailsSaving(true);
+  byId("local-details-status").textContent = "Saving details…";
+  try {
+    await request(`/api/saved-measurements/${encodeURIComponent(session.id)}/details`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ material, manufacturer: byId("local-details-brand").value.trim() }),
+    });
+    if (localDetailsSession !== session || !localDetailsDialog.open) return;
+    localDetailsDialog.close();
+    if (savedMeasurementsDialog.open) searchSavedMeasurements();
+  } catch (error) {
+    if (localDetailsSession === session && localDetailsDialog.open) {
+      byId("local-details-status").textContent = error.message;
+    }
+  } finally {
+    session.saving = false;
+    if (localDetailsSession === session) setLocalDetailsSaving(false);
+  }
+});
+
 async function searchSavedMeasurements(offset = 0) {
   const generation = ++savedMeasurementsRequest;
   const active = () => savedMeasurementsDialog.open
@@ -1415,10 +1468,11 @@ async function searchSavedMeasurements(offset = 0) {
       const button = element("button", "catalogue-option");
       button.type = "button";
       const label = element("span");
+      const details = { material: "", manufacturer: "", ...entry.details };
       const date = new Date(entry.measured_at).toLocaleString();
       const td = entry.palette_values.td_mm;
       label.append(element("span", "slot-name", entry.label), element("span", "slot-detail",
-        `${entry.sample_type === "printed_sample" ? "Printed sample" : "Raw filament"} · ${entry.palette_values.hex}${td === null ? "" : ` · TD ${td} mm`} · ${date}`));
+        `${[details.manufacturer, details.material].filter(Boolean).join(" · ")}${details.material ? " · " : ""}${entry.sample_type === "printed_sample" ? "Printed sample" : "Raw filament"} · ${entry.palette_values.hex}${td === null ? "" : ` · TD ${td} mm`} · ${date}`));
       button.append(swatch(entry.palette_values.hex), label);
       button.addEventListener("click", () => {
         if (!active()) return;
@@ -1431,19 +1485,19 @@ async function searchSavedMeasurements(offset = 0) {
           openEditor(palette.length + 1);
         }
         if (entry.sample_type === "printed_sample") {
-          editorColor = { manufacturer: "", material: "" };
-          byId("filament-brand").value = "";
-          byId("filament-material").value = "";
+          editorColor = { ...details };
+          byId("filament-brand").value = details.manufacturer;
+          byId("filament-material").value = details.material;
           tdInput.value = "";
           applyNixColor(entry.palette_values, entry.label, entry.label.slice(0, 120));
           savedMeasurementsDialog.close();
           return;
         }
         const scannerInput = entry.td1s_device_values === true ? scannerInputFor(entry.palette_values) : undefined;
-        fillEditor({ ...entry.palette_values, name: entry.label.slice(0, 120), manufacturer: "", material: "",
+        fillEditor({ ...entry.palette_values, name: entry.label.slice(0, 120), ...details,
           source: "Saved measurement", tdSource: "Saved measurement", synthetic: false, scannerSpoolLabel: entry.label, scannerInput });
         byId("save-catalogue").checked = false;
-        updateEditorColorSource("Enter the material before using this filament; the saved reading does not include material or brand. ");
+        updateEditorColorSource(details.material ? "Saved local filament details loaded. " : "Enter the material before using this filament, or save it with Edit details in Local filaments. ");
         savedMeasurementsDialog.close();
         byId("filament-material").focus();
       });
@@ -1461,7 +1515,13 @@ async function searchSavedMeasurements(offset = 0) {
           if (active()) { status.textContent = error.message; remove.disabled = false; }
         }
       });
-      row.append(button, remove);
+      const edit = element("button", "button secondary", "Edit details");
+      edit.type = "button";
+      edit.setAttribute("aria-label", `Edit details for ${entry.label}`);
+      edit.addEventListener("click", () => { if (active()) editLocalDetails(entry); });
+      const actions = element("div", "local-filament-actions");
+      actions.append(edit, remove);
+      row.append(button, actions);
       results.append(row);
     }
     more.hidden = data.entries.length === 0 || savedMeasurementsOffset >= data.total;
@@ -1503,6 +1563,7 @@ byId("saved-measurements-search").addEventListener("input", () => {
 byId("saved-measurements-more").addEventListener("click", () => searchSavedMeasurements(savedMeasurementsOffset));
 byId("saved-measurements-close").addEventListener("click", () => savedMeasurementsDialog.close());
 savedMeasurementsDialog.addEventListener("close", () => {
+  if (localDetailsDialog.open) localDetailsDialog.close();
   ++savedMeasurementsRequest;
   clearTimeout(savedMeasurementsTimer);
 });
