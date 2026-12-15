@@ -26,8 +26,8 @@ the mix before committing to the full model.
   taking measurements.
 
 Run Chroma locally on Mac, Windows, Raspberry Pi or Linux and open it in your
-browser. Docker is also available; native Mac and Windows installations provide
-direct USB scanner access. Scanners and inventory integrations are optional.
+browser. Native Mac and Windows installations provide direct USB scanner access.
+Scanners and inventory integrations are optional.
 
 **[Start here: choose your setup](docs/start-here.md)**
 
@@ -74,13 +74,12 @@ uv sync --locked --python 3.12
 uv run spoolsense-chroma
 ```
 
-The installers and Docker setup default to localhost. Follow the guide for SSH access or
+The installers default to localhost. Follow the guide for SSH access or
 deliberate LAN exposure. Chroma has no login; local-mode settings and integrations
 are shared with anyone who can reach it. For storage, network access and resource
 limits, see [deployment notes](docs/deployment.md).
 
-For USB scanners on Mac or Windows, use the corresponding native installer. Docker on macOS and Windows
-does not include USB forwarding; it can run the workbench without USB scanners.
+For USB scanners on Mac or Windows, use the corresponding native installer.
 
 ## First conversion
 
@@ -293,8 +292,7 @@ and select a device, then **Measure filament** from a palette editor. Review the
 capture and explicitly save it before applying its color. Scanned hex-derived
 Lab stays labeled as derived from hex. Automatic prediction can use the paired
 TD1S color and TD readings; the original measurements remain unchanged.
-Connect the TD1S to the Chroma host. Docker needs optional dependencies and USB
-passthrough; see [scanner setup](docs/scanner.md#docker-scanner-setup).
+Connect the TD1S to the Chroma host. See [scanner setup](docs/scanner.md).
 
 ![Filament capture review with explicitly labeled simulated readings](docs/images/filament-measurement.png)
 
@@ -323,7 +321,7 @@ See [setup and hardware test checklist](docs/scanner.md).
 The [Mac installer](docs/macos.md) installs a private Python runtime, scanner
 support and a desktop launcher. It provides start, stop, update and uninstall
 commands, keeps measurements in Application Support, and connects directly to
-USB devices on the Mac. Docker and Homebrew are not required.
+USB devices on the Mac. Homebrew is not required.
 
 ## Nix Mini 3 USB measurements
 
@@ -346,8 +344,7 @@ not transmission distance. Chroma uses D65/2° Lab for prediction. When comparin
 with another app, select the same color reference in both.
 
 Real USB captures have passed on macOS and Windows 11 with Proxmox passthrough.
-Pi and Linux Docker USB capture are awaiting testing. Docker Desktop on Mac or
-Windows does not provide scanner forwarding through the standard Chroma setup.
+Raspberry Pi USB capture is awaiting testing.
 If discovery fails, check the USB data cable and close other scanner applications,
 then detect again. Installation: [Mac](docs/macos.md) · [Windows](docs/windows.md).
 
