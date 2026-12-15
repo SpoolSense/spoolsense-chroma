@@ -1,9 +1,9 @@
 # Changelog
 
 User-facing changes are recorded here. Version 0.99.0 was the development
-prerelease. The first public release is 1.0.0; it is not published yet.
+prerelease. The first public release is 1.0.0.
 
-## 1.0.0 (Unreleased)
+## 1.0.0
 
 ### Added
 
@@ -45,7 +45,7 @@ prerelease. The first public release is 1.0.0; it is not published yet.
 The entry below records the earlier development stage; its validation notes
 are historical and are superseded by the current status above.
 
-## 0.99.0 (Unreleased)
+## 0.99.0
 
 ### Added
 
