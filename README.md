@@ -371,7 +371,8 @@ the palette capacity does not add a new printer preset: the Bambu target remains
 P3C-specific.
 
 The Bambu target requires the stock profile bundle from Bambu Studio **2.9.2.62**.
-On macOS the installed app is detected. Elsewhere set `CHROMA_BAMBU_PROFILES` to
+On macOS and Windows, standard Bambu Studio installations are detected. For
+other locations, set `CHROMA_BAMBU_PROFILES` to
 the bundle's `resources/profiles/BBL` directory. The site remains usable for
 preview and recipe planning without those files; that target is then disabled.
 No slicer executable is invoked to process a web request. See

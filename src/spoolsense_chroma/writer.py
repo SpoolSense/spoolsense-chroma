@@ -4,6 +4,7 @@ import io
 import json
 import math
 import os
+import sys
 from array import array
 from copy import deepcopy
 from functools import lru_cache
@@ -59,13 +60,29 @@ PROFILE_METADATA = {
 }
 
 
+def _profile_candidates():
+    if sys.platform == "win32":
+        return [
+            Path(folder) / "Bambu Studio" / "resources" / "profiles" / "BBL"
+            for key in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)")
+            if (folder := os.environ.get(key))
+        ]
+    return [Path("/Applications/BambuStudio.app/Contents/Resources/profiles/BBL")]
+
+
 def _profile_root():
-    return Path(
-        os.environ.get(
-            "CHROMA_BAMBU_PROFILES",
-            "/Applications/BambuStudio.app/Contents/Resources/profiles/BBL",
-        )
-    )
+    override = os.environ.get("CHROMA_BAMBU_PROFILES")
+    if override is not None:
+        return Path(override)
+    candidates = _profile_candidates()
+    for candidate in candidates:
+        try:
+            _profiles(candidate)
+        except ValueError:
+            continue
+        return candidate
+    # Preserve the normal profile-loading error when no installation is usable.
+    return candidates[0] if candidates else Path("/Applications/BambuStudio.app/Contents/Resources/profiles/BBL")
 
 
 def conversion_profile_available(target="bambu") -> bool:
