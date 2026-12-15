@@ -24,7 +24,7 @@ ACCOUNT=spoolsense-chroma
 UV=$APP_DIR/.local/bin/uv
 UV_CACHE=$APP_DIR/.local/cache/uv
 UV_PYTHON=$APP_DIR/.local/share/uv/python
-CHANNEL=dev
+CHANNEL=main
 PORT=8000
 SCANNER=0
 RFID=0
@@ -335,7 +335,7 @@ while IFS='=' read -r key value; do
     nix) NIX=$value ;;
   esac
 done < "$CONFIG"
-[ "$CHANNEL" = dev ] || fail 'This updater currently supports the dev channel.'
+case "$CHANNEL" in main | dev) ;; *) fail 'The saved update channel must be main or dev.' ;; esac
 case "$SCANNER:$RFID:$NIX" in [01]:[01]:[01]) ;; *) fail 'Invalid saved scanner settings' ;; esac
 [[ "$PORT" =~ ^[1-9][0-9]{3,4}$ ]] && [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ] || fail 'Invalid saved port'
 sudo -v
@@ -358,7 +358,7 @@ UPSTREAM=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_CONFIG_PARAMETERS \
   GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_COUNT=0 \
   git -C "$TRUSTED_DIR" ls-remote --exit-code \
   https://github.com/SpoolSense/spoolsense-chroma.git "refs/heads/$CHANNEL") || fail 'Could not verify the official update channel'
-upstream_re=$'^([0-9a-f]{40})\trefs/heads/dev$'
+upstream_re=$'^([0-9a-f]{40})\trefs/heads/'"$CHANNEL"'$'
 [[ "$UPSTREAM" =~ $upstream_re ]] || fail 'Invalid official update revision'
 NEW=${BASH_REMATCH[1]}
 git_app fetch origin "$CHANNEL" >>"$LOG" 2>&1

@@ -16,7 +16,7 @@ Run in Terminal:
 
 ```sh
 chroma_installer=$(mktemp) &&
-  curl -fsSL https://raw.githubusercontent.com/SpoolSense/spoolsense-chroma/dev/scripts/install-macos.sh -o "$chroma_installer" &&
+  curl -fsSL https://raw.githubusercontent.com/SpoolSense/spoolsense-chroma/main/scripts/install-macos.sh -o "$chroma_installer" &&
   /bin/bash "$chroma_installer"
 ```
 
@@ -51,12 +51,18 @@ To install the latest version, open Terminal and run this command:
 "$HOME/Library/Application Support/SpoolSense Chroma/chroma" update
 ```
 
-Updates use the ref selected at installation (`dev` by default). Dependencies
+Updates follow the branch selected at installation: `main` for new stable installs.
+Existing installations keep their previously selected branch. Dependencies
 are installed into a new release directory before the running instance is
 stopped. The preceding release is retained. If the replacement service fails
 to start, the manager restores the preceding release and restarts it if it was
-running. Re-run the installer without `--ref` to switch from a feature branch
-to `dev` after merge.
+running. To move an existing `dev` or feature-branch installation to stable, run
+the installation block above again. It uses `main` and keeps the managed data
+folder. If you used a custom root, port or launcher, pass those same options.
+
+For development testing, add `--ref dev` to the installer command. Subsequent
+updates will follow `dev` until you reinstall with `--ref main`. Development
+builds are optional and are not the default for new users.
 
 ## Files and measurements
 
@@ -75,10 +81,9 @@ Install Bambu Studio on the Mac for Chroma's default Bambu profile lookup.
 
 ## Test USB devices
 
-Close other applications using the scanner. Open **Hardware**, detect the
-device, then use its test/capture action. A successful installation or device
-listing does not prove a physical scan works. Verify an actual reading on
-the connected Mac. [Nix testing](nix-mini3.md) · [TD1S testing](scanner.md)
+Real TD1S and Nix Mini 3 USB captures have been exercised on macOS.
+Close other applications using the scanner. Open **Settings → Hardware**, detect the
+device, then use its test/capture action to display a reading.
 
 ## Uninstall
 

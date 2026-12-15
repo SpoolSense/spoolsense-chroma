@@ -29,7 +29,7 @@ PORT=8000
 SAVED_PORT=8000
 SCANNER=0
 RFID=0
-CHANNEL=dev
+CHANNEL=main
 ACCOUNT_EXISTS=0
 CHECKOUT_EXISTS=0
 STEP="check this system"
@@ -133,7 +133,7 @@ choices_ok() {
   case "$ACCESS" in local | lan) ;; *) return 1 ;; esac
   case "$SCANNER" in 0 | 1) ;; *) return 1 ;; esac
   case "$RFID" in 0 | 1) ;; *) return 1 ;; esac
-  if [ "$CHANNEL" != dev ]; then return 1; fi
+  case "$CHANNEL" in main | dev) ;; *) return 1 ;; esac
   valid_port "$PORT" || return 1
   if [ "$ACCESS" = lan ]; then
     HOSTS=$(normalise_hosts "$HOSTS") || return 1
@@ -466,9 +466,26 @@ main() {
     fi
     exec bash "$ROOT/usr/local/bin/spoolsense-chroma-update" "$@"
   fi
-  if [ "$#" -ne 0 ]; then fail "This installer takes no arguments."; fi
+  local requested_channel=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --channel)
+        [ "$#" -ge 2 ] || fail '--channel needs main or dev'
+        requested_channel=$2
+        case "$requested_channel" in main | dev) ;; *) fail '--channel must be main or dev' ;; esac
+        shift 2 ;;
+      --help|-h) say 'Usage: install.sh [--channel main|dev] [--update]'; return 0 ;;
+      *) fail "Unknown option: $1" ;;
+    esac
+  done
   check_system
   load_config
+  if [ -n "$requested_channel" ]; then
+    if [ -f "$CONFIG" ] && [ "$requested_channel" != "$CHANNEL" ]; then
+      fail 'This installation already follows a different channel. See docs/native-updates.md; no files were changed.'
+    fi
+    CHANNEL=$requested_channel
+  fi
   ask_choices
   check_targets
   show_plan

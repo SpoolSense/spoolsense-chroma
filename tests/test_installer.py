@@ -106,10 +106,10 @@ class Host:
             stub.write_text(PROLOGUE + body)
             stub.chmod(0o755)
 
-    def run(self, answers, **env):
+    def run(self, answers, *, args=(), **env):
         self.log.write_text("")
         result = subprocess.run(
-            ["bash", str(INSTALLER)],
+            ["bash", str(INSTALLER), *args],
             check=False,
             input="".join(f"{answer}\n" for answer in answers),
             env={
@@ -200,7 +200,7 @@ def test_fresh_install_defaults_to_this_host_only(host):
         " --shell /usr/sbin/nologin spoolsense-chroma"
     ) in calls
     assert (
-        f"sudo -u spoolsense-chroma -H git clone --branch dev {REPO_URL} {host.app}"
+        f"sudo -u spoolsense-chroma -H git clone --branch main {REPO_URL} {host.app}"
         in calls
     )
     assert host.sync_call() in calls
@@ -212,7 +212,7 @@ def test_fresh_install_defaults_to_this_host_only(host):
     )
     assert not host.dropin.exists()
     assert host.config.read_text() == (
-        "access=local\nhosts=\nport=8000\nscanner=0\nrfid=0\nchannel=dev\n"
+        "access=local\nhosts=\nport=8000\nscanner=0\nrfid=0\nchannel=main\n"
     )
     assert "sudo systemctl enable spoolsense-chroma.service" in calls
     assert "sudo systemctl restart spoolsense-chroma.service" in calls
@@ -641,3 +641,34 @@ def test_runtime_directory_creation_uses_service_account(host):
         f"sudo -u spoolsense-chroma install -d -m 0700 {host.app}/.local/cache/uv"
         f" {host.app}/.local/share/uv/python"
     ) in calls
+
+
+@pytest.mark.parametrize("channel", ["main", "dev"])
+def test_explicit_channel_is_saved_and_reused(host, channel):
+    code, output, calls = host.run(YES, args=("--channel", channel))
+    assert code == 0, output
+    assert f"git clone --branch {channel} {REPO_URL} {host.app}" in calls
+    assert f"channel={channel}\n" in host.config.read_text()
+    code, output, calls = host.run(YES, STUB_PASSWD=host.passwd)
+    assert code == 0, output
+    assert f"channel={channel}\n" in host.config.read_text()
+    assert not any("git clone" in call for call in calls)
+
+
+def test_installer_refuses_silent_channel_switch(host):
+    code, output, _ = host.run(YES, args=("--channel", "dev"))
+    assert code == 0, output
+    original = host.config.read_bytes()
+    code, output, calls = host.run(YES, args=("--channel", "main"))
+    assert code != 0
+    assert "different channel" in output
+    assert host.config.read_bytes() == original
+    assert privileged(calls) == []
+
+
+@pytest.mark.parametrize("args", [("--channel",), ("--channel", "invalid")])
+def test_invalid_channel_is_rejected_before_changes(host, args):
+    code, output, calls = host.run(YES, args=args)
+    assert code != 0
+    assert "--channel" in output
+    assert privileged(calls) == []

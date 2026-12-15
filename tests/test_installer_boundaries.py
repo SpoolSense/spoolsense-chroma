@@ -199,7 +199,7 @@ def test_installer_rejects_unknown_arguments(host):
         check=False,
     )
     assert result.returncode != 0
-    assert "takes no arguments" in result.stdout + result.stderr
+    assert "Unknown option:" in result.stdout + result.stderr
 
 
 def test_installer_update_requires_trusted_launcher_and_forwards_arguments(host):

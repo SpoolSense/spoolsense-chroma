@@ -136,12 +136,14 @@ def test_stop_timeout_blocks_update_activation(manager, args, monkeypatch):
     assert (args.root / 'install.json').read_bytes() == previous
 
 
-def test_update_keeps_user_settings_and_passes_expected_release(manager, args):
+@pytest.mark.parametrize("ref", ["main", "dev"])
+def test_update_keeps_user_settings_and_passes_expected_release(manager, args, ref):
+    args.ref = ref
     manager.install(args)
     manager.subprocess.run.reset_mock()
     manager.update(args.root)
     command = manager.subprocess.run.call_args.args[0]
-    for option, value in [('-Root',str(args.root)),('-Ref','dev'),('-Port','8123'),('-Launcher',str(args.launcher))]:
+    for option, value in [('-Root',str(args.root)),('-Ref',ref),('-Port','8123'),('-Launcher',str(args.launcher))]:
         assert command[command.index(option)+1] == value
     assert '-NoStart' not in command
     assert command[command.index('-ExpectedRelease')+1] == manager.release_path(args.root).name

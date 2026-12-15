@@ -34,7 +34,7 @@ sudo useradd --system --user-group --no-create-home \
   --home-dir /var/lib/spoolsense-chroma --shell /usr/sbin/nologin spoolsense-chroma
 sudo install -d -m 0700 -o spoolsense-chroma -g spoolsense-chroma /var/lib/spoolsense-chroma
 sudo install -d -o spoolsense-chroma -g spoolsense-chroma /opt/spoolsense-chroma
-sudo -u spoolsense-chroma -H git clone --branch dev https://github.com/SpoolSense/spoolsense-chroma.git /opt/spoolsense-chroma
+sudo -u spoolsense-chroma -H git clone --branch main https://github.com/SpoolSense/spoolsense-chroma.git /opt/spoolsense-chroma
 cd /opt/spoolsense-chroma
 sudo install -D -m 0755 "$(command -v uv)" /opt/spoolsense-chroma/.local/bin/uv
 sudo -u spoolsense-chroma -H env UV_CACHE_DIR=/opt/spoolsense-chroma/.local/cache/uv UV_PYTHON_INSTALL_DIR=/opt/spoolsense-chroma/.local/share/uv/python .local/bin/uv sync --locked --python 3.12 --managed-python --no-dev
