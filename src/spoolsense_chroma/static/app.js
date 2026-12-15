@@ -1390,6 +1390,22 @@ function scannerInputFor({ hex, td_mm }) {
   }
 }
 
+async function saveMeasuredFilamentDetails(measurement, filament) {
+  // Inventory and simulated readings do not belong to the local filament library.
+  if (!measurement.scope_id?.startsWith("local:") || measurement.raw_data?.simulated
+      || measurement.source === "simulated-td1s") return;
+  const material = filament.material.trim();
+  if (!material) return;
+  try {
+    await request(`/api/saved-measurements/${encodeURIComponent(measurement.id)}/details?overwrite=false`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ material, manufacturer: filament.manufacturer.trim() }),
+    });
+  } catch (error) {
+    throw new Error(`The measurement is saved, but Brand and Material could not be saved. Click Save again to retry without rescanning. ${error.message}`);
+  }
+}
+
 const localDetailsDialog = byId("local-details-dialog");
 let localDetailsSession;
 function setLocalDetailsSaving(saving) {
@@ -2606,11 +2622,13 @@ byId("measure-filament").addEventListener("click", () => {
   if (device.source === "nix") {
     const revision = editorRevision;
     const slot = editSlot;
+    const details = { material: byId("filament-material").value, manufacturer: byId("filament-brand").value };
     openNixMeasurement({ deviceId: device.device_id,
       context: `${editorLibraryOnly ? "Local filament" : `Slot ${slot}`} · ${byId("filament-name").value || "Unnamed filament"}`,
       label: editorColor.scannerSpoolLabel || byId("filament-name").value || "",
       currentHex: hexInput.value,
       isCurrent: () => editor.open && editorRevision === revision && editSlot === slot,
+      saveDetails: editorLibraryOnly ? measurement => saveMeasuredFilamentDetails(measurement, details) : undefined,
       apply: measurement => {
         applyNixColor(measurement, measurement.scope_id.replace(/^local:/, ""));
         applyButton.focus();
@@ -2627,7 +2645,7 @@ byId("measure-filament").addEventListener("click", () => {
     lab: labInputs.map(({ value }) => value),
   };
   const { inventory } = editorColor;
-  scannerSession = { slot: editSlot, revision: editorRevision, deviceId: device.device_id, filament, inventory, pollGeneration: 0 };
+  scannerSession = { slot: editSlot, revision: editorRevision, deviceId: device.device_id, filament, inventory, libraryOnly: editorLibraryOnly, pollGeneration: 0 };
   scannerApplyValues.value = "color-and-td";
   scannerSpool.value = editorColor.scannerSpoolLabel ?? "";
   byId("scanner-context").textContent = inventory ? `Slot ${editSlot}` : [editorLibraryOnly ? "Local filament" : `Slot ${editSlot}`, filament.name || "Unnamed filament", filament.manufacturer, filament.material].filter(Boolean).join(" · ");
@@ -2714,7 +2732,9 @@ scannerSave.addEventListener("click", async () => {
   session.error = "";
   renderScanner(session);
   try {
-    const { measurement, palette_values: values } = await captureRequest(capture, "/save");
+    capture.saved ??= await captureRequest(capture, "/save");
+    const { measurement, palette_values: values } = capture.saved;
+    if (session.libraryOnly) await saveMeasuredFilamentDetails(measurement, session.filament);
     if (!scannerSessionIsCurrent(session)) return;
     const source = capture.snapshot.simulated ? "Simulated TD1S measurement" : "TD1S measurement";
     let inventory = session.inline ? capture.snapshot.inventory_spool : session.inventory;
