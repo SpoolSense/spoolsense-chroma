@@ -274,9 +274,11 @@ For later updates, back up first. Installer-managed Pi/Linux installations use
 and service settings, and attempts recovery if the updated application fails.
 [Update instructions, including older installations](native-updates.md).
 
-For Docker,
-update the source checkout with `git pull --ff-only origin main`, then run
-`docker compose up -d --build`. Local Docker settings belong
+For Docker, check the current branch with `git branch --show-current`. On `main`,
+update with `git pull --ff-only origin main`; on `dev`, use
+`git pull --ff-only origin dev`. Then run `docker compose up -d --build`.
+If the checkout is on another branch, stop and check its intended update source.
+Do not pull `main` into a `dev` checkout to switch channels. Local Docker settings belong
 in `.env` and `compose.override.yaml`, which Git ignores, so the pull stays
 clean. If you edited `compose.yaml` for a TD1S earlier, move those lines to
 `compose.override.yaml` first, then run `git restore compose.yaml`. A Git

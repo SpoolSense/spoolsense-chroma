@@ -4,7 +4,7 @@ Run Chroma as a native systemd service on a Pi that also runs Klipper. Use
 Docker Compose on a separate Linux host, including a dedicated Pi. Connect
 the TD1S to the host running Chroma.
 For a guided first installation and conversion, see [Start here](start-here.md).
-The application currently lives on `dev`; use that branch for these instructions.
+Use stable `main` for these instructions. The `dev` branch is for development builds.
 
 ## Native service on the printer Pi
 

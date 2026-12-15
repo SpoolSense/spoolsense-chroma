@@ -82,8 +82,12 @@ Install Bambu Studio on the Mac for Chroma's default Bambu profile lookup.
 ## Test USB devices
 
 Real TD1S and Nix Mini 3 USB captures have been exercised on macOS.
-Close other applications using the scanner. Open **Settings → Hardware**, detect the
-device, then use its test/capture action to display a reading.
+Close other applications using the scanner, then open **Settings → Hardware**.
+
+- **TD1S:** detect and select the device, then click **Save hardware selection**.
+  Open a physical palette slot and choose **Measure filament** to capture a reading.
+- **Nix Mini 3:** detect the device, place it flat against a sample, then click
+  **Test Nix** to display a reading. Disconnect the Nix phone app first.
 
 ## Uninstall
 

@@ -85,8 +85,12 @@ separate instance; it does not migrate a checkout's measurements.
 ## Test USB devices
 
 Real TD1S and Nix Mini 3 USB captures have been exercised on Windows 11.
-Close other applications using the scanner. Open **Settings → Hardware**, detect
-the device, then use its test/capture action to display a reading.
+Close other applications using the scanner, then open **Settings → Hardware**.
+
+- **TD1S:** detect and select the device, then click **Save hardware selection**.
+  Open a physical palette slot and choose **Measure filament** to capture a reading.
+- **Nix Mini 3:** detect the device, place it flat against a sample, then click
+  **Test Nix** to display a reading. Disconnect the Nix phone app first.
 
 If the scanner is missing, check the USB data cable and **Ports (COM & LPT)**
 in Windows Device Manager. Chroma selects the device automatically from its

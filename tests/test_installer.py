@@ -54,8 +54,15 @@ esac
     "git": """if [ "$1" = clone ]; then
   for dest; do :; done
   mkdir -p "$dest/.git" "$dest/deploy"
+  printf 'ref: refs/heads/%s\\n' "$3" > "$dest/.git/HEAD"
   cp "$STUB_SOURCE/pyproject.toml" "$dest/"
   cp "$STUB_SOURCE/deploy/spoolsense-chroma.service" "$dest/deploy/"
+elif [ "$1" = -c ] && [ "$5" = symbolic-ref ]; then
+  head=$(cat "$4/.git/HEAD") || exit 1
+  case "$head" in
+    'ref: refs/heads/'*) echo "${head#ref: refs/heads/}" ;;
+    *) exit 1 ;;
+  esac
 fi
 """,
     "install": """args=()
@@ -671,4 +678,47 @@ def test_invalid_channel_is_rejected_before_changes(host, args):
     code, output, calls = host.run(YES, args=args)
     assert code != 0
     assert "--channel" in output
+    assert privileged(calls) == []
+
+
+@pytest.mark.parametrize("channel", ["main", "dev"])
+def test_retry_recovers_channel_after_dependency_failure(host, channel):
+    code, output, _ = host.run(
+        YES, args=("--channel", channel), STUB_FAIL="uv sync"
+    )
+    assert code != 0, output
+    assert not host.config.exists()
+    code, output, calls = host.run(YES, STUB_PASSWD=host.passwd)
+    assert code == 0, output
+    assert f"channel={channel}\n" in host.config.read_text()
+    assert not any("git clone" in call for call in calls)
+
+
+@pytest.mark.parametrize("head", ["ref: refs/heads/feature", "a" * 40, None])
+def test_retry_rejects_unknown_checkout_channel_without_changes(host, head):
+    code, output, _ = host.run(YES, STUB_FAIL="uv sync")
+    assert code != 0, output
+    head_file = host.app / ".git/HEAD"
+    if head is None:
+        head_file.unlink()
+    else:
+        head_file.write_text(head + "\n")
+    code, output, calls = host.run(YES, STUB_PASSWD=host.passwd)
+    assert code != 0
+    assert "No files were changed" in output
+    assert not host.config.exists()
+    assert privileged(calls) == []
+
+
+def test_retry_refuses_explicit_channel_change_without_config(host):
+    code, output, _ = host.run(
+        YES, args=("--channel", "dev"), STUB_FAIL="uv sync"
+    )
+    assert code != 0, output
+    code, output, calls = host.run(
+        YES, args=("--channel", "main"), STUB_PASSWD=host.passwd
+    )
+    assert code != 0
+    assert "different channel" in output
+    assert not host.config.exists()
     assert privileged(calls) == []

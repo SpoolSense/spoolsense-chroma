@@ -247,6 +247,24 @@ check_targets() {
   fi
 }
 
+
+recover_checkout_channel() {
+  local retained_channel
+  if [ -f "$CONFIG" ] || [ "$CHECKOUT_EXISTS" != 1 ]; then return 0; fi
+  STEP="recover the existing checkout channel"
+  retained_channel=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR \
+    git -c safe.directory="$APP_DIR" -C "$APP_DIR" symbolic-ref --quiet --short HEAD) \
+    || fail 'Cannot establish the existing checkout channel. No files were changed.'
+  case "$retained_channel" in
+    main | dev) ;;
+    *) fail 'The existing checkout must be on main or dev. No files were changed.' ;;
+  esac
+  if [ -n "$1" ] && [ "$1" != "$retained_channel" ]; then
+    fail 'The retained checkout follows a different channel. No files were changed.'
+  fi
+  CHANNEL=$retained_channel
+}
+
 show_plan() {
   local address="http://127.0.0.1:$PORT (this computer only)" extras="none"
   if [ "$ACCESS" = lan ]; then
@@ -488,6 +506,7 @@ main() {
   fi
   ask_choices
   check_targets
+  recover_checkout_channel "$requested_channel"
   show_plan
   STEP="confirm the plan"
   if [ "$(ask_flag "Continue?" 0)" != 1 ]; then fail "Setup cancelled."; fi
