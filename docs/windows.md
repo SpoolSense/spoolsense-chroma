@@ -45,6 +45,15 @@ To check whether Chroma is running, open PowerShell and run:
 
 It reports **Running** or **Stopped** without changing anything.
 
+## Bambu Studio export
+
+Chroma detects the standard Bambu Studio installation under Program Files.
+The current Bambu export requires its P3C stock profiles from version 2.9.2.62.
+If Bambu export is unavailable, select it in the slicer menu to see setup help.
+For a custom installation, set the user environment variable
+`CHROMA_BAMBU_PROFILES` to its `resources\profiles\BBL` folder, then restart
+Chroma. Keep the entire folder, including inherited profiles.
+
 ## Update Chroma
 
 To install the latest version, open PowerShell and run:

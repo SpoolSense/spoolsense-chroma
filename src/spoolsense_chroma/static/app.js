@@ -1588,14 +1588,17 @@ function openEditor(slot, libraryOnly = false) {
   fillEditor(filament ?? extraFilamentSuggestions[extraCount] ?? {});
   byId("edit-heading").textContent = libraryOnly ? "Add local filament" : `${filament ? "Edit" : "Add"} filament · Slot ${slot}`;
   applyButton.hidden = libraryOnly;
-  byId("remove-slot").hidden = !filament?.optional;
-  byId("remove-slot").disabled = false;
+  byId("remove-slot").hidden = libraryOnly || !filament;
+  byId("remove-slot").disabled = palette.length <= 1;
+  byId("remove-slot").title = palette.length <= 1 ? "Keep at least one filament in the palette." : "";
   applyButton.disabled = false;
   byId("close-dialog").disabled = false;
   for (const input of [searchInput, brandInput, typeInput]) input.value = "";
   editor.showModal();
   byId("catalogue-picker").open = !filament;
   byId("filament-name").focus();
+  byId("catalogue-download").hidden = true;
+  refreshCatalogueStatus();
   searchCatalogue();
 }
 
@@ -1651,7 +1654,7 @@ async function searchCatalogue(offset = 0) {
 async function refreshCatalogueStatus(sync = false, refreshResults = false) {
   clearTimeout(cataloguePoll);
   const generation = ++catalogueStatusRequest;
-  const current = () => generation === catalogueStatusRequest && settingsDialog.open;
+  const current = () => generation === catalogueStatusRequest && (settingsDialog.open || editor.open);
   const source = catalogueDatabase.value;
   if (!source) return;
   const query = new URLSearchParams({ source });
@@ -1659,6 +1662,8 @@ async function refreshCatalogueStatus(sync = false, refreshResults = false) {
   let startError = "";
   if (sync) {
     catalogueSync.disabled = true;
+    byId("catalogue-download-button").disabled = true;
+    byId("catalogue-download-status").textContent = "Starting catalogue download…";
     catalogueSource.textContent = "Starting catalogue download…";
     try {
       await request(`/api/catalogue/sync?${query}`, { method: "POST" });
@@ -1685,6 +1690,11 @@ async function refreshCatalogueStatus(sync = false, refreshResults = false) {
     if (startError) details.push(`Could not start the download. ${startError}`);
     if (error && !syncing) details.push(`The last download failed. ${error}`);
     catalogueSource.textContent = details.join(" ");
+    byId("catalogue-download").hidden = count > 0 && !syncing && !startError && !error;
+    byId("catalogue-download-status").textContent = details.join(" ");
+    byId("catalogue-download-button").hidden = !canSync;
+    byId("catalogue-download-button").disabled = syncing;
+    byId("catalogue-download-button").textContent = syncing ? "Downloading…" : "Download catalogue";
     if (syncing) {
       cataloguePoll = setTimeout(() => refreshCatalogueStatus(false, true), 1000);
     } else if (refreshResults && editor.open) {
@@ -1695,6 +1705,8 @@ async function refreshCatalogueStatus(sync = false, refreshResults = false) {
     if (!current()) return;
     catalogueSource.textContent = `Could not check the catalogue download. ${startError || error.message}`;
     catalogueSync.disabled = false;
+    byId("catalogue-download-status").textContent = catalogueSource.textContent;
+    byId("catalogue-download-button").disabled = false;
     if (refreshResults) cataloguePoll = setTimeout(() => refreshCatalogueStatus(false, true), 3000);
   }
 }
@@ -1758,6 +1770,7 @@ form.addEventListener("submit", async (event) => {
       return;
     } finally {
       busyButtons.forEach((button) => { button.disabled = false; });
+      byId("remove-slot").disabled = palette.length <= 1;
     }
   }
   const previous = palette.find((entry) => entry.slot === slot);
@@ -1779,6 +1792,7 @@ editor.addEventListener("close", () => {
 });
 byId("close-dialog").addEventListener("click", () => editor.close());
 byId("remove-slot").addEventListener("click", () => {
+  if (editorLibraryOnly || palette.length <= 1) return;
   updatePalette(palette.filter(({ slot }) => slot !== editSlot));
   editor.close();
   byId("palette-slots").children[Math.min(editSlot, palette.length) - 1]?.querySelector(".slot")?.focus();
@@ -1795,6 +1809,7 @@ for (const input of [searchInput, brandInput, typeInput]) {
 }
 catalogueMore.addEventListener("click", () => searchCatalogue(catalogueOffset));
 catalogueSync.addEventListener("click", () => refreshCatalogueStatus(true));
+byId("catalogue-download-button").addEventListener("click", () => refreshCatalogueStatus(true, true));
 catalogueDatabase.addEventListener("change", () => {
   closePaletteAdvisor();
   updatePaletteAdvisorAvailability();
@@ -2755,7 +2770,7 @@ function updateConversionTarget() {
   const target = conversionTargets[slicer];
   byId("conversion-target").textContent = target?.profile ?? "";
   byId("conversion-note").textContent = !target?.available
-    ? `${target?.name ?? "3MF"} export is unavailable on this server. You can still preview models and download recipe plans.`
+    ? `${target?.name ?? "3MF"} export is unavailable on this server. ${target?.setup_help ?? "You can still preview models and download recipe plans."}`
     : target.portable
       ? "Open in OrcaSlicer 2.5.3 with your own printer and actual nozzle selected. Apply the published color settings, review layer height and filament mapping, then arrange and slice. No printer preset is included."
       : `Export replaces the original printer, process and filament presets with those shown above. Review the project and physical slot mapping in ${target.name} before printing.`;
