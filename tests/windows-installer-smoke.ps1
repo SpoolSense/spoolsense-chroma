@@ -13,6 +13,7 @@ try {
     $config = Invoke-RestMethod "http://127.0.0.1:$port/api/config"
     if (-not $config.nix_available -or -not $config.scanner_available) { throw 'Scanner dependencies missing' }
     $first = Get-Content -LiteralPath "$root/install.json" -Raw | ConvertFrom-Json
+    if ($first.ref -ne 'main') { throw 'Fresh installs must follow stable main' }
     $runtime = Join-Path $root "releases/$($first.release)/.venv/Scripts/python.exe"
     & $runtime -c 'import td1s, serial, paho.mqtt.client'
     if ($LASTEXITCODE -ne 0) { throw 'Scanner or MQTT dependencies are not installed' }

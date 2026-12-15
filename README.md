@@ -2,18 +2,18 @@
 
 SpoolSense Chroma is a self-hosted web app that converts multicolor 3MF models
 into recipes for the filaments you have loaded. Run it natively on your Mac,
-Raspberry Pi or Linux computer, or use Docker on a local computer or home server.
+Windows PC, Raspberry Pi or Linux computer, or use Docker on a local computer or home server.
 Open it in your browser to work with models and filaments.
 
 **[Start here: choose your setup](docs/start-here.md)**
 
-Current version: **0.99.0 prerelease** on `dev`.
+Release candidate: **1.0.0**. Public installs and updates follow the stable `main` branch.
 [Changelog](CHANGELOG.md) · [Setup guide](docs/start-here.md)
 
 Compare the original model with its predicted colors, choose filaments from a
 catalogue or measure your own, and download a converted 3MF for OrcaSlicer or
 Bambu Studio. Palettes support 1–16 physical slots. Spoolman, SpoolSense printer
-inventory and TD1S measurements are optional; manual palettes work on their own.
+inventory and USB measurements are optional; manual palettes work on their own.
 
 Models are processed on your Chroma host and discarded after the response.
 Chroma does not slice models or send commands to a printer. Open the download in
@@ -39,12 +39,13 @@ The workbench above uses the built-in 16-color reference and example filaments.
 support and creates a desktop launcher. The guide also explains how to update.
 
 **On Windows**, use the [native installer](docs/windows.md) for a desktop shortcut
-and direct USB access. Windows hardware acceptance testing is pending.
+and direct USB access. Real TD1S and Nix Mini 3 captures have passed on Windows 11
+with Proxmox USB passthrough and on macOS.
 
-For Docker or a manual source install, start from the `dev` branch:
+For Docker or a manual source install, start from the stable `main` branch:
 
 ```sh
-git clone --branch dev https://github.com/SpoolSense/spoolsense-chroma.git
+git clone --branch main https://github.com/SpoolSense/spoolsense-chroma.git
 cd spoolsense-chroma
 ```
 
@@ -89,17 +90,23 @@ measured Lab values in the filament editor to use your own measurements.
 Editing the hex value clears existing Lab measurements so the newly entered
 color is used. The editor identifies the active source of the prediction.
 
-Projects with multiple plates open a plate picker. Choose the plate to preview
+Drag the grip beside a filament to reorder the physical palette, or focus the
+grip and use the arrow keys. Measurements follow the filament. Recipes update
+to the new slot order; order-dependent calibration profiles are cleared.
+
+Uploads can be up to 64 MiB. Projects with multiple plates open a plate picker. Choose the plate to preview
 and convert; use **Change plate** to choose another. Exports contain only the
 selected build instances. Native negative parts are retained for the slicer,
 though the preview does not render their cutouts.
 
-## Solve recipes from a settings file
+## Edit recipes
 
 Use **Edit recipe** in a target's row to choose up to three physical slots and
 whole-percentage shares totaling 100%. Each component in a mix needs at least
-10%. Manual recipes update the preview and all exports; **Use automatic recipe**
-restores the solver's choice. Changing the palette or model clears overrides.
+10%. For a single filament, set it to 100% and leave the other rows unused or
+at 0%. Manual recipes update the preview and all exports; **Use automatic recipe**
+restores the solver's choice. Editing filament values or replacing the model
+clears overrides; reordering slots keeps their recipe ingredients attached.
 
 Run the recipe planner from the terminal to get a table of targets, predicted
 colors, ΔE2000 and physical slot percentages. Add `--json` for structured
@@ -188,6 +195,8 @@ default for broad product coverage. Select **filamentcolors.xyz** for its measur
 swatches. Selecting a swatch fills its hex color and measured Lab when available;
 catalogue hex values are never labeled as measurements. Searches use the local
 cache. The browser remembers your selected database.
+
+![Settings with Spoolman, integrations, hardware and filament catalogue](docs/images/settings.png)
 
 The same workflow is available from the command line:
 
@@ -279,16 +288,15 @@ Install the optional USB dependencies with `uv sync --locked --extra scanner`
 and start `uv run --extra scanner spoolsense-chroma`. Use **Settings → Hardware** to discover
 and select a device, then **Measure filament** from a palette editor. Review the
 capture and explicitly save it before applying its color. Scanned hex-derived
-Lab stays labeled as an estimate; TD is metadata, not a new mixing model.
+Lab stays labeled as derived from hex. Automatic prediction can use the paired
+TD1S color and TD readings; the original measurements remain unchanged.
 Connect the TD1S to the Chroma host. Docker needs optional dependencies and USB
 passthrough; see [scanner setup](docs/scanner.md#docker-scanner-setup).
 
 ![Filament capture review with explicitly labeled simulated readings](docs/images/filament-measurement.png)
 
-This screenshot uses the simulator. Physical TD1S discovery and repeated captures
-have been exercised on macOS. That establishes basic communication, not absolute
-color accuracy or compatibility with every host. The remaining hardware checks
-are listed in the [scanner guide](docs/scanner.md#hardware-acceptance-checklist).
+This screenshot uses labeled simulated readings. Real TD1S discovery and captures
+have passed on macOS and Windows 11 with Proxmox USB passthrough.
 
 After capture, **Reference check** reports repeatability and differences against
 known hex/TD values. It does not adjust readings. **Settings → Hardware → Device calibration**
@@ -314,20 +322,31 @@ support and a desktop launcher. It provides start, stop, update and uninstall
 commands, keeps measurements in Application Support, and connects directly to
 USB devices on the Mac. Docker and Homebrew are not required.
 
-## Nix Mini 3 USB development
+## Nix Mini 3 USB measurements
 
-The optional `nix` extra adds **Settings → Hardware → Nix Mini 3 USB** for detecting a device,
-scanning a printed surface, reviewing D50/2 or D65/2 color, and saving or downloading
-an approved reading. Save the selected Nix in Settings → Hardware to enable it for
-**Measure filament**. An approved single-filament sample fills the editor with
-measured color while preserving TD; **Use filament** applies it to the palette.
-Saved printed measurements stay separate from TD1S raw-filament readings.
+Mac and Windows installers include Nix support. Connect the Mini 3 by USB to the
+computer running Chroma, and disconnect it from the phone app before scanning.
+A browser on another computer cannot use its own USB scanner with that server.
 
-Direct USB captures on macOS closely matched the Nix app on gray, near-white and
-green samples. USB initialization data is included in the package; no separate
-session file is needed. Pi/Docker USB hardware testing remains unfinished.
-No vendor runtime is required
-by the Python reader. [Status and setup](docs/nix-mini3.md)
+1. Open **Settings → Hardware**, click **Detect Nix**, select it as the measurement
+   device and click **Save hardware selection**. **Test Nix** checks the connection
+   and displays a reading without changing a filament.
+2. To measure one filament, print a coupon using only that filament. Open its
+   palette editor and choose **Measure filament**. Place the Nix flat against the
+   cooled coupon's large printed face, covering the sensor opening.
+3. Review and save the measurement, then choose **Use filament** to apply it.
+   Saved printed measurements stay separate from TD1S raw-filament readings.
+
+For a mixed-color coupon, use **Take measurement**. Its result can be downloaded;
+it does not replace a single filament's color. Nix measures printed surface color,
+not transmission distance. Chroma uses D65/2° Lab for prediction. When comparing
+with another app, select the same color reference in both.
+
+Real USB captures have passed on macOS and Windows 11 with Proxmox passthrough.
+Pi and Linux Docker USB capture are awaiting testing. Docker Desktop on Mac or
+Windows does not provide scanner forwarding through the standard Chroma setup.
+If discovery fails, check the USB data cable and close other scanner applications,
+then detect again. Installation: [Mac](docs/macos.md) · [Windows](docs/windows.md).
 
 ## Conversion targets
 
@@ -336,12 +355,13 @@ targets **P3C, 0.4 mm, 0.20 mm Standard, Generic PLA** and replaces the original
 printing presets. OrcaSlicer exports a **portable published 3MF** carrying color
 assignments and mixing recipes, without a printer preset. Open it in OrcaSlicer
 2.5.3 with your own printer and nozzle selected and apply the published settings.
+Complete portable Orca slicing validation is **awaiting testing**.
 Both enable mixed color sublayers; PLA and PLA+ are accepted. Export excludes
 auxiliary assets and existing G-code. Native
 supported projects retain their source geometry, placements and paint topology;
 portable models are assembled for placement in the target slicer. Review the
-project before printing. Unknown color features and multiple native plates are
-rejected instead of silently discarded. Download names preserve the uploaded
+project before printing. Unknown color features are rejected instead of silently
+discarded; multi-plate uploads require a plate selection before conversion. Download names preserve the uploaded
 basename: `filename.3mf` becomes `filename-ss_chroma.3mf`.
 
 The workbench accepts up to 16 physical filaments. Orca export supports at most
@@ -378,8 +398,8 @@ uv run --no-sync ruff check .
 uv run --no-sync pytest
 ```
 
-The GitHub Actions workflow runs lint and tests on Python 3.12.
-Browser suites currently run separately from CI. The [workbench test](tests/browser/workbench.cjs) checks palette
+The GitHub Actions workflow runs Python checks on Linux and Windows, a Windows
+installer smoke test, and browser suites on an isolated test server. The [workbench test](tests/browser/workbench.cjs) checks palette
 editing, downloads, swatch selection and a narrow viewport; its header gives
 the invocation and browser prerequisites. The [device correction test](tests/browser/device-calibration.cjs)
 uses an isolated database and simulated scanner to exercise profile creation,

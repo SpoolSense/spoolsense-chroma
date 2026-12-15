@@ -12,7 +12,8 @@ For the first update from a version without automatic backups, use the
 
 The root-owned command lives in `/usr/local/bin`, outside the service-owned
 application checkout. It refreshes itself from the official repository at the
-same downloaded commit. The updater checks the latest `dev` revision and asks before replacing the
+same downloaded commit. The updater checks the saved channel (`main` for new
+installs, or `dev` when explicitly selected) and asks before replacing the
 application. On a printer Pi, run updates while the printer is idle. Add
 `--yes` to skip the confirmation when running from a maintenance script.
 
@@ -55,6 +56,21 @@ The updater runs from a temporary snapshot so it can safely update its own
 installed script. The checked-out application ends on the downloaded commit;
 future updates still follow the channel saved by the installer.
 
+## Stable and development channels
+
+New installations follow `main`, which changes at release. To opt into development
+builds on a fresh installation, use `./scripts/install.sh --channel dev`.
+The selected channel is stored in `/etc/spoolsense-chroma/installer.conf`.
+Rerunning the installer or updater preserves it.
+
+The installer does not switch an existing Linux checkout between channels.
+Earlier development history and the stable branch may have diverged. Changing
+`channel=dev` to `channel=main` does not migrate that history; the updater will
+stop if it cannot advance safely. Keep an existing development install on its
+saved channel until a migration has been arranged, and back up its data before
+changing its checkout. Mac and Windows installers use separate program snapshots
+and can switch channels as described in their installation guides.
+
 ## Restoring data
 
 Stop Chroma with `sudo systemctl stop spoolsense-chroma.service` and confirm it
@@ -91,14 +107,14 @@ saved measurements before removing the copy of the newer state.
 
 ## One-time updater bootstrap
 
-Download and run the current updater from `dev` if the update command is
+Download and run the current updater from stable `main` if the update command is
 missing or predates automatic backups. An older installed updater refreshes
 itself after updating Chroma. Running the downloaded updater makes a backup
 before that first update.
 
 ```sh
 chroma_updater=$(mktemp) &&
-  curl -fsSL https://raw.githubusercontent.com/SpoolSense/spoolsense-chroma/dev/scripts/update.sh -o "$chroma_updater" &&
+  curl -fsSL https://raw.githubusercontent.com/SpoolSense/spoolsense-chroma/main/scripts/update.sh -o "$chroma_updater" &&
   bash "$chroma_updater"
 ```
 

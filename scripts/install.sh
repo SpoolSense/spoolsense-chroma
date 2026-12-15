@@ -29,7 +29,7 @@ PORT=8000
 SAVED_PORT=8000
 SCANNER=0
 RFID=0
-CHANNEL=dev
+CHANNEL=main
 ACCOUNT_EXISTS=0
 CHECKOUT_EXISTS=0
 STEP="check this system"
@@ -133,7 +133,7 @@ choices_ok() {
   case "$ACCESS" in local | lan) ;; *) return 1 ;; esac
   case "$SCANNER" in 0 | 1) ;; *) return 1 ;; esac
   case "$RFID" in 0 | 1) ;; *) return 1 ;; esac
-  if [ "$CHANNEL" != dev ]; then return 1; fi
+  case "$CHANNEL" in main | dev) ;; *) return 1 ;; esac
   valid_port "$PORT" || return 1
   if [ "$ACCESS" = lan ]; then
     HOSTS=$(normalise_hosts "$HOSTS") || return 1
@@ -245,6 +245,24 @@ check_targets() {
   elif [ -e "$APP_DIR" ] && [ -n "$(find "$APP_DIR" -mindepth 1 -maxdepth 1 -print -quit 2> /dev/null)" ]; then
     fail "$APP_DIR already contains other files. Move them away, then run this again."
   fi
+}
+
+
+recover_checkout_channel() {
+  local retained_channel
+  if [ -f "$CONFIG" ] || [ "$CHECKOUT_EXISTS" != 1 ]; then return 0; fi
+  STEP="recover the existing checkout channel"
+  retained_channel=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR \
+    git -c safe.directory="$APP_DIR" -C "$APP_DIR" symbolic-ref --quiet --short HEAD) \
+    || fail 'Cannot establish the existing checkout channel. No files were changed.'
+  case "$retained_channel" in
+    main | dev) ;;
+    *) fail 'The existing checkout must be on main or dev. No files were changed.' ;;
+  esac
+  if [ -n "$1" ] && [ "$1" != "$retained_channel" ]; then
+    fail 'The retained checkout follows a different channel. No files were changed.'
+  fi
+  CHANNEL=$retained_channel
 }
 
 show_plan() {
@@ -466,11 +484,29 @@ main() {
     fi
     exec bash "$ROOT/usr/local/bin/spoolsense-chroma-update" "$@"
   fi
-  if [ "$#" -ne 0 ]; then fail "This installer takes no arguments."; fi
+  local requested_channel=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --channel)
+        [ "$#" -ge 2 ] || fail '--channel needs main or dev'
+        requested_channel=$2
+        case "$requested_channel" in main | dev) ;; *) fail '--channel must be main or dev' ;; esac
+        shift 2 ;;
+      --help|-h) say 'Usage: install.sh [--channel main|dev] [--update]'; return 0 ;;
+      *) fail "Unknown option: $1" ;;
+    esac
+  done
   check_system
   load_config
+  if [ -n "$requested_channel" ]; then
+    if [ -f "$CONFIG" ] && [ "$requested_channel" != "$CHANNEL" ]; then
+      fail 'This installation already follows a different channel. See docs/native-updates.md; no files were changed.'
+    fi
+    CHANNEL=$requested_channel
+  fi
   ask_choices
   check_targets
+  recover_checkout_channel "$requested_channel"
   show_plan
   STEP="confirm the plan"
   if [ "$(ask_flag "Continue?" 0)" != 1 ]; then fail "Setup cancelled."; fi

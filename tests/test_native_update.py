@@ -519,3 +519,35 @@ def test_update_recovers_environment_with_missing_legacy_runtime(host):
     assert host.measurement.read_text() == "preserve me"
     retained = list((host.app / ".local").glob("previous-venv.*/venv/old-marker"))
     assert retained and retained[0].read_text() == "broken old environment"
+
+
+@pytest.mark.parametrize("running", [True, False])
+def test_stable_update_preserves_measurements_and_service_state(host, running):
+    host.git("-C", str(host.origin), "branch", "main")
+    config = host.root / "etc/spoolsense-chroma/installer.conf"
+    config.write_text(config.read_text().replace("channel=dev", "channel=main"))
+    stub = host.bin / "git"
+    stub.write_text(stub.read_text().replace("refs/heads/dev", "refs/heads/main"))
+    if not running:
+        host.active.unlink()
+    result = host.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert host.git("-C", str(host.app), "rev-parse", "HEAD").strip() == host.new
+    assert host.measurement.read_text() == "preserve me"
+    assert host.active.exists() == running
+    calls = host.log.read_text()
+    assert "refs/heads/main" in calls
+    assert "fetch origin main" in calls
+    assert "fetch origin dev" not in calls
+    assert len(completed_backups(host)) == 1
+
+
+def test_update_rejects_official_revision_from_wrong_channel(host):
+    config = host.root / "etc/spoolsense-chroma/installer.conf"
+    config.write_text(config.read_text().replace("channel=dev", "channel=main"))
+    result = host.run()
+    assert result.returncode != 0
+    assert "Invalid official update revision" in result.stderr
+    assert host.git("-C", str(host.app), "rev-parse", "HEAD").strip() == host.old
+    assert host.measurement.read_text() == "preserve me"
+    assert "systemctl stop" not in host.log.read_text()

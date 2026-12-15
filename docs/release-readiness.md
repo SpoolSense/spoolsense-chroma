@@ -1,72 +1,96 @@
 # Release readiness
 
-The first release should be described as an experimental color-planning and
-3MF-conversion beta. It does not establish printed-color accuracy or universal
-printer compatibility. Remaining work is prioritized below; feature ideas do
-not all block a beta.
+Version 1.0.0 is being prepared for the first public release. The repository is
+already public. The release still needs final checks, promotion to `main`, a
+version tag and a GitHub release. Updating `dev` alone does not publish a release.
 
-Primary deployment is a native service beside Klipper on a Raspberry Pi, or
-Docker on a local computer or server. [Start here](start-here.md) covers both.
-The repository is public; the application is on `dev`, with no release on `main` yet.
+Chroma runs locally in a browser. Native installers are the recommended route
+for Mac and Windows USB scanners; Linux can run natively or in Docker. Raspberry
+Pi uses the native service. See [Start here](start-here.md).
 
-## Implemented for the beta
+## Completed validation
 
-- Original/estimated 3MF previews, uploads, one-to-16 physical slots, two
-  selectable filament databases and private manual catalogue records.
-- Portable published OrcaSlicer 2.5.3 export; separate Bambu Studio 2.9.2.62
-  P3C export with supplied stock profiles. Download names use `-ss_chroma`.
-- Experimental Yule–Nielsen sidewall prediction, preserving measured inputs
-  for plain recipes. Published-data comparisons and a reproducible benchmark
-  are in [color prediction](color-prediction.md).
-- Default universal 16-color reference in a 4 × 4 grid on a shared white base,
-  with 6 mm towers and black numbers.
-  Gray remains number 12; target colors do not depend on the loaded filaments.
-- Exact-recipe test tiles with raised numbers and text/JSON keys. The UI lets
-  users choose up to 36 targets. Changing hex clears stale measured Lab.
-- Text poor-match labels, numerical differences, slot numbers and measurement
-  provenance so red/green distinctions are not the only way to use the app.
-- Export ratios compatible with the supported slicer editors: no more than
-  three components and no share below 10%. The Python solver also enforces
-  that minimum, including its 5% search grid; older 5/95 results are excluded.
-- Upload/geometry limits, bounded job concurrency and tests that reject
-  overload before consuming the body and recover after a failed compute job.
-- GPL-3.0-only license, preserved third-party notices, locked packaging and
-  ARM64 container setup with configurable memory/CPU limits.
-- Recipe CLI with table/JSON output using the same planner as the web workbench.
-- Optional Spoolman connection, inventory search and selection, typed
-  optical-field reads and local measurement association with verified spool IDs.
-- Reviewed direct Spoolman spool-field saves, Klipper and Home Assistant inventory,
-  desk RFID identity and verified-slot inline capture.
-- Optional host-side device correction profiles with independent validation,
-  explicit selection and retention of original device readings.
+- Real TD1S captures and real Nix Mini 3 USB captures on macOS.
+- Windows 11 x64 in Proxmox: installation as a normal logged-in user, desktop
+  launch with one server, browser preview, recipe solving, portable 3MF
+  conversion, and color-sample export. The installer used private Python 3.12;
+  Python and Git were already present on the VM, so absence of both was not
+  separately tested.
+- Windows update while running and while stopped. A synthetic saved measurement
+  and connection settings survived unchanged. The test record was removed after
+  verification. The checks used isolated data, not the Mac's measurement store.
+- Real USB passthrough into Windows: TD1S discovery and three stable readings;
+  Nix Mini 3 discovery and a real capture of its supplied test card. These checks
+  establish communication and capture, not independent color accuracy.
+- Bambu reference, sidewall, white-replacement and mixed-color test prints.
+  Multiple photos and later Nix coupon measurements were used to assess printed
+  results. These are useful evidence for the tested spools and process, not a
+  guarantee for every filament or printer. See [color prediction](color-prediction.md).
 
-## Required before claiming validated print results
+## Awaiting testing
 
-1. Open an exported numbered test in Orca's published-project workflow, check
-   relocated part/paint assignments, slice with the actual printer and record
-   the result. Prior GUI import verified presets and recipe relocation; it did
-   not verify the complete sliced portable project. No normal desktop slicer
-   configuration should be modified by automated checks.
-2. Print numbered upright samples on the actual machine/spools. Include pure
-   slot controls, C+Y and M+Y blends, and any extra-slot colors. Record nozzle,
-   fixed layer height, brand/material/batch, slot mapping and lighting. Compare
-   measured Lab on sidewalls where possible. Reserve at least one distinct
-   ratio for validation rather than fitting. Issue #20 remains open.
-3. Exercise a representative model on physical Raspberry Pi hardware and
-   observe latency and peak memory. ARM64 Linux VM checks are not Pi timings.
+- **Physical Raspberry Pi performance:** conversion time and peak memory on a
+  real Pi, including coexistence with Klipper. ARM64 VM/container checks do not
+  establish physical Pi performance. Start with the printer idle.
+- **Complete portable Orca slicing validation:** open the exported published
+  project, check part/paint assignments, select the actual printer and process,
+  then slice and inspect the result. File-level tests and import checks already
+  exist; the complete slicer workflow is awaiting testing.
 
-## Current hardware evidence
+These two items remain documented limitations for the first release. They do
+not require another color-test print campaign before launch.
 
-Basic TD1S USB discovery and repeated captures have been exercised on macOS.
-Two Sky Blue captures returned TD 3.3 mm and nearby hex colors; an unstable
-fluorescent sample was rejected. No known-reference correction accuracy has been
-established. Initial Bambu reference prints have been reviewed visually; controlled
-sidewall measurements, portable Orca slicing and physical Pi checks remain open.
+## Scope and follow-ups
+
+- Color recipes estimate layered sidewalls. Automatic TD1S prediction uses
+  paired raw-filament color/TD readings; Nix printed-surface measurements use
+  the color model. Neither path silently applies a personal filament profile.
+- Pi and Linux Docker USB capture, Windows reboot persistence, and a full
+  unplug/reconnect acceptance matrix remain unverified. Mac/Windows USB results
+  do not establish Docker Desktop USB forwarding.
+- Scanner correction accuracy needs independently known references. A stable
+  reading alone is not an accuracy claim.
+- Automatic Linux update backups are implemented. Mac and Windows retain the
+  data folder and previous program version; keep a private data backup before
+  updating. Program rollback is not database rollback.
+- Additional import formats, printer targets and the separate scanner hardware
+  prototype are follow-up work. They do not block this release.
+
+## Release checklist
+
+- [ ] Final release checks pass for the candidate commit.
+- [x] Stable installers and updates use `main`; `dev` stays opt-in.
+- [x] README, setup guides and changelog match the candidate.
+- [ ] Reviewed release changes are promoted to `main`.
+- [ ] Create the `v1.0.0` tag and publish the GitHub release with installation links.
 
 ## Recorded software checks
 
 The dated entries below describe what ran at that time. Their test counts and
 hardware limitations are historical, not the current feature inventory.
+
+Release-candidate checks on December 14, 2026:
+
+- `uv sync --locked --extra scanner --python 3.12` and
+  `uv run --no-sync ruff check .` passed.
+- `uv run --no-sync pytest -q`: 1,023 passed and 107 skipped on macOS.
+  The first sandboxed run blocked temporary socket listeners; the rerun with
+  localhost access passed without changing those tests.
+- Isolated Linux tests: 98 installer/boundary checks passed; one ShellCheck test
+  skipped because that tool was absent. All 35 updater checks passed, including
+  stable-channel updates, private data backups and wrong-channel rejection.
+- An isolated Mac candidate installation used the default `main` channel.
+  Reinstalling while running preserved a synthetic saved measurement and
+  hardware settings. Reinstalling while stopped kept it stopped. The temporary
+  application was uninstalled after checking; the existing Mac data was untouched.
+- `uv build` produced the wheel and source archive. Package checks verified
+  frontend assets, scanner resources, licence notices and installer scripts.
+  Updated local documentation links and shell syntax were also checked.
+- Current workbench, Settings, simulated TD1S capture and correction-setup
+  screenshots were captured on a separate demo instance with no page errors.
+
+These checks use the candidate source. A new CI run and review are still needed
+before promotion. The public `main` download changes only after promotion.
 
 Checks for host-side device correction on December 8, 2026:
 
@@ -194,65 +218,3 @@ Earlier checks on December 6, before these reference/capacity changes:
 
 The earlier reference/export commit passed remote CI. No new slicer GUI
 validation, physical print or physical-Pi benchmark was performed for those changes.
-
-## Public deployment and publication
-
-Set an HTTPS reverse proxy, allowed hosts, rate/connection limits, request
-timeouts and monitoring as described in [deployment](deployment.md). Populate
-both catalogues and verify persistence after restart. The container memory limit
-is containment, not a promise that every allowed geometry fits within it.
-
-Review and commit the candidate on a work branch; run CI, then explicitly
-authorize pushing/merging, creating a tag and changing repository visibility.
-The GitHub repository is already public. Updating `dev` does not publish a
-package, container image, release tag or hosted website.
-Ship the matching source and license notices with distributions.
-
-## Follow-up features
-
-Printed recipe lookup profiles and independent holdout reports are implemented
-in #28, alongside a bounded catalogue advisor (#26). Neither establishes
-accuracy for unmeasured recipes or arbitrary printers. Per-color overrides
-(#21) are implemented. The fewer-filaments preference addresses occupied slot
-count; actual swap/purge estimates (#27) still require slicing. Physical
-calibration and TD-aware prediction need measured prints. Third-party Grinch
-redistribution rights remain unknown; original fixtures cover format regression.
-
-## New integration issues: implementation order
-
-| Priority | Issue | Current position |
-| --- | --- | --- |
-| 1 | #32 measurement storage | Local schema, migration, selection, import/export and solver adapters implemented. Direct Spoolman spool-field schema and retry provenance implemented; see [save contract status](measurements.md#spoolman-save-contract-status). |
-| 2 | #30 TD1S driver | Optional pinned serial adapter, bounded service, replay tests, simulator and CLI implemented. Physical acceptance remains open; see [scanner checklist](scanner.md#hardware-acceptance-checklist). |
-| 3 | #31 scanner API/settings | Local discovery/settings, owned capture/cancel/status and approval UI implemented and tested with simulation. |
-| 4 | #34 Spoolman integration | Inventory, local ledger association and direct spool-extra writes implemented with field consent, full-map merge, conflict checks and idempotent retry; no middleware write path. See [inventory](inventory.md). |
-| 5 | #33 measurement/RFID workflow | Inline mappings require a verified loaded spool and revalidate before approval. Desk selection supports manual Spoolman or direct MQTT/HTTP from an unlisted reader. Physical acceptance remains open. |
-| 6 | #35 printer palette sync | Accepted providers: Klipper via one middleware connection per printer; Bambu via Home Assistant tray entities. Both adapters implemented; Klipper needs middleware's versioned #133 endpoint, and physical provider acceptance remains open; see [integration plan](integration-plan.md). |
-| 7 | #37 deployment workflow | Accepted native printer-Pi uv/systemd profile with one-CPU budget, low priority and one compute/upload/thread; separate Docker host with scanner extra and USB/group mappings. Profile/unit/container changes implemented; actual systemd, Docker runtime and physical Pi/USB validation remain open. |
-| 8 | #36 TD-aware prediction | Requires printed measurements and held-out comparisons, not just software implementation. |
-
-The code now covers #19 test swatch export and #22 mapping/material warnings.
-#21 per-row recipe overrides are implemented and tested. #25's original two-extra-slot limit
-was superseded by 16-slot palette support. Printer inventory now preserves
-physical positions; unsupported or unresolved layouts require manual configuration. #29 is closed: licensing, publication and baseline documentation are complete.
-Release packaging and final validation remain separate work.
-
-Following the user's request to close completed, tested issues, #5, #6, #7, #8,
-#9, #11, #13, #19, #22 and #31 were closed against the existing implementation and passing CI.
-Hardware-dependent issues remain open until their physical checks are recorded.
-
-HueForge filament-library import is planned in [#53](https://github.com/SpoolSense/spoolsense-chroma/issues/53).
-Review follow-ups #40–47 and integration follow-ups #51 remain open. These include
-conversion edge cases, calibration/provenance handling, catalogue scheduling,
-browser CI and Spoolman concurrent-write behavior. Do not describe the beta as
-free of known issues.
-
-Issue cleanup on December 8, 2026: #1 and #3 were closed as superseded by the
-original conversion fixtures; #2 was closed because the Bambu format research is
-documented; #29 was closed because licensing, documentation and repository
-publication are complete. #20, #24 and #30 now name their remaining validation
-work explicitly. No 1.0.0 release is implied by these closures.
-
-The device-correction review fixes passed 626 Python tests, Ruff and the updated
-simulated browser workflow. Coverage includes oversized Unicode profiles, total
-provenance size and discarding a failed correction to capture without a profile.

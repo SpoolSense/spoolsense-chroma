@@ -139,12 +139,14 @@ def test_uninstall_keeps_data_and_only_removes_owned_launcher(manager, setup_arg
     assert not (root / "releases").exists()
 
 
-def test_update_preserves_ref_port_launcher_and_stopped_state(manager, setup_args):
+@pytest.mark.parametrize("ref", ["main", "dev"])
+def test_update_preserves_ref_port_launcher_and_stopped_state(manager, setup_args, ref):
+    setup_args.ref = ref
     manager.install(setup_args)
     manager.run.reset_mock()
     manager.update(setup_args.root)
     args = manager.run.call_args.args
-    assert args[args.index("--ref") + 1] == "dev"
+    assert args[args.index("--ref") + 1] == ref
     assert args[args.index("--port") + 1] == "8123"
     assert args[args.index("--launcher") + 1] == str(setup_args.launcher)
     assert "--no-start" in args

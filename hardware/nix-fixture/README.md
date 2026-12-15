@@ -7,7 +7,7 @@ numbers.
 
 Status: printed and test-fitted on a real Nix Mini 3. All parts fit.
 
-| Coupon in the tray | Nix in the sleeve | White tile in its slot |
+| Coupon in the tray | Nix in the sleeve | Diagnostic tile in the slot |
 |---|---|---|
 | ![Yellow coupon in the black tray](images/tray-coupon.jpg) | ![Nix Mini 3 in the sleeve, USB-C plugged in](images/nix-in-sleeve.jpg) | ![Nix diagnostics tile in the tray slot](images/tray-white-tile.jpg) |
 

@@ -383,7 +383,7 @@ def main():
     setup = commands.add_parser("install")
     setup.add_argument("--source", type=Path, required=True)
     setup.add_argument("--launcher", type=Path, required=True)
-    setup.add_argument("--ref", default="dev")
+    setup.add_argument("--ref", default="main")
     setup.add_argument("--port", type=int, default=8000)
     setup.add_argument("--expected-release")
     setup.add_argument("--no-start", action="store_true")

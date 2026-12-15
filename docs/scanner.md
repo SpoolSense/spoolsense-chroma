@@ -202,7 +202,9 @@ services:
 ```
 
 Docker Compose merges this file with `compose.yaml` automatically. Git ignores
-it, so `git pull --ff-only origin dev` keeps working. Map the actual tty
+it, so source updates do not overwrite these settings. Check the branch with
+`git branch --show-current`: use `git pull --ff-only origin main` on `main`, or
+`git pull --ff-only origin dev` on `dev`. Keep the selected branch. Map the actual tty
 at the same path inside the container so Linux serial discovery can match
 it to USB metadata. Replace the example group number with the one printed by
 `stat` and ensure that group has read/write permission on the host node. The
