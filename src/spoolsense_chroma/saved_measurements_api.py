@@ -7,6 +7,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
 
 from .measurements import Measurement
 
@@ -24,11 +25,18 @@ _LOCAL_READINGS = """
 """
 
 
+class LocalFilamentDetails(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    material: str = Field(min_length=1, max_length=60)
+    manufacturer: str = Field(default="", max_length=120)
+
+
 def _read_page(
     db_path: Path, query: str, limit: int, offset: int
-) -> tuple[list[Measurement], int]:
+) -> tuple[list[Measurement], int, dict[str, dict[str, str]]]:
     if not db_path.exists():
-        return [], 0
+        return [], 0, {}
     uri = db_path.resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as connection:
         connection.create_function("casefold", 1, str.casefold, deterministic=True)
@@ -36,7 +44,7 @@ def _read_page(
         if not connection.execute(
             "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'measurements'"
         ).fetchone():
-            return [], 0
+            return [], 0, {}
         params = (query.casefold(),)
         total = connection.execute(
             "SELECT COUNT(*) FROM (SELECT DISTINCT scope_id, sample_type "
@@ -56,7 +64,21 @@ def _read_page(
             """,
             (*params, limit, offset),
         ).fetchall()
-    return [Measurement.model_validate_json(row[0]) for row in rows], total
+        records = [Measurement.model_validate_json(row[0]) for row in rows]
+        details = {}
+        if records and connection.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'local_filament_details'"
+        ).fetchone():
+            scopes = list({record.scope_id for record in records})
+            placeholders = ",".join("?" for _ in scopes)
+            details = {
+                scope_id: {"material": material, "manufacturer": manufacturer}
+                for scope_id, material, manufacturer in connection.execute(
+                    "SELECT scope_id, material, manufacturer FROM local_filament_details "
+                    f"WHERE scope_id IN ({placeholders})", scopes,
+                )
+            }
+    return records, total, details
 
 
 def saved_measurements_router(db_path: Path, *, public: bool) -> APIRouter:
@@ -71,7 +93,7 @@ def saved_measurements_router(db_path: Path, *, public: bool) -> APIRouter:
         if public:
             raise HTTPException(403, "Saved measurements are disabled on public sites")
         try:
-            records, total = _read_page(db_path, q, limit, offset)
+            records, total, details = _read_page(db_path, q, limit, offset)
         except (sqlite3.Error, OSError, ValueError) as exc:
             raise HTTPException(503, "Saved measurements are unavailable") from exc
         return {
@@ -93,6 +115,7 @@ def saved_measurements_router(db_path: Path, *, public: bool) -> APIRouter:
                     ),
                     "sample_count": record.sample_count,
                     "palette_values": record.palette_values(),
+                    **({"details": details[record.scope_id]} if record.scope_id in details else {}),
                 }
                 for record in records
             ],
@@ -100,6 +123,43 @@ def saved_measurements_router(db_path: Path, *, public: bool) -> APIRouter:
             "limit": limit,
             "offset": offset,
         }
+
+    @router.patch("/api/saved-measurements/{measurement_id}/details")
+    def update_details(measurement_id: UUID, details: LocalFilamentDetails):
+        if public:
+            raise HTTPException(403, "Saved measurements are disabled on public sites")
+        if not db_path.exists():
+            raise HTTPException(404, "Saved filament not found")
+        try:
+            uri = db_path.resolve().as_uri() + "?mode=rw"
+            with closing(sqlite3.connect(uri, uri=True)) as connection:
+                connection.create_function("casefold", 1, str.casefold, deterministic=True)
+                with connection:
+                    connection.execute("BEGIN IMMEDIATE")
+                    if not connection.execute(
+                        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'measurements'"
+                    ).fetchone():
+                        raise HTTPException(404, "Saved filament not found")
+                    record = connection.execute(
+                        "SELECT scope_id " + _LOCAL_READINGS + " AND id = ?",
+                        ("", str(measurement_id)),
+                    ).fetchone()
+                    if record is None:
+                        raise HTTPException(404, "Saved filament not found")
+                    # Descriptive details belong to the spool, not its immutable readings.
+                    connection.execute(
+                        "CREATE TABLE IF NOT EXISTS local_filament_details ("
+                        "scope_id TEXT PRIMARY KEY, material TEXT NOT NULL, manufacturer TEXT NOT NULL)"
+                    )
+                    connection.execute(
+                        "INSERT INTO local_filament_details (scope_id, material, manufacturer) "
+                        "VALUES (?, ?, ?) ON CONFLICT(scope_id) DO UPDATE SET "
+                        "material = excluded.material, manufacturer = excluded.manufacturer",
+                        (record[0], details.material, details.manufacturer),
+                    )
+            return details.model_dump()
+        except (sqlite3.Error, OSError) as exc:
+            raise HTTPException(503, "Filament details could not be saved") from exc
 
     @router.delete("/api/saved-measurements/{measurement_id}")
     def remove_saved_filament(measurement_id: UUID):
@@ -142,6 +202,15 @@ def saved_measurements_router(db_path: Path, *, public: bool) -> APIRouter:
                         "DELETE FROM measurements WHERE id IN (SELECT id " + matching + ")",
                         params,
                     ).rowcount
+                    if connection.execute(
+                        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'local_filament_details'"
+                    ).fetchone() and not connection.execute(
+                        "SELECT 1 " + _LOCAL_READINGS + " AND scope_id = ? LIMIT 1",
+                        ("", record[0]),
+                    ).fetchone():
+                        connection.execute(
+                            "DELETE FROM local_filament_details WHERE scope_id = ?", (record[0],)
+                        )
             return {"deleted": deleted}
         except (sqlite3.Error, OSError) as exc:
             raise HTTPException(503, "Saved filament could not be removed") from exc

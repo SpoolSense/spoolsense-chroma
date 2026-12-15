@@ -312,8 +312,10 @@ fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 12px 0; pa
 .selected-filament strong { display: block; font-size: 1.15rem; }
 #catalogue-picker { margin-top: 24px; }
 #catalogue-picker summary { font-weight: 700; cursor: pointer; margin-bottom: 12px; }
-.local-filament-row { display: flex; align-items: center; gap: 8px; }
-.local-filament-row .catalogue-option { flex: 1; min-width: 0; }
+.local-filament-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.local-filament-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#local-details-form { display: grid; gap: 12px; }
+.local-filament-row .catalogue-option { flex: 1 1 180px; min-width: 0; }
 .slot-name { overflow-wrap: anywhere; }
 
 #sample-measurement-dialog .dialog-body { display: grid; gap: 16px; }

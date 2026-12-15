@@ -272,3 +272,87 @@ def test_remove_local_history_cleans_statuses_atomically(tmp_path, blocked):
         assert {row[0] for row in connection.execute("SELECT id FROM measurements")} == expected
         assert {row[0] for row in connection.execute("SELECT measurement_id FROM measurement_remote_status")} == expected
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_local_details_persist_across_readings_without_changing_measurements(tmp_path):
+    db = tmp_path / "colors.sqlite3"
+    raw = reading(1)
+    printed = reading(2, sample_type="printed_sample", source="nix-mini3-usb-experimental")
+    seed(db, raw, printed, reading(3, label="Other"))
+    with sqlite3.connect(db) as connection:
+        before = connection.execute("SELECT id, payload FROM measurements ORDER BY id").fetchall()
+    with local_client(db) as client:
+        response = client.patch(f"/api/saved-measurements/{raw.id}/details", json={
+            "material": " ASA ", "manufacturer": " Example brand ",
+        })
+        assert response.status_code == 200
+        assert response.json() == {"material": "ASA", "manufacturer": "Example brand"}
+    # A new capture and a new application instance keep the spool's descriptive details.
+    newer = reading(4)
+    seed(db, newer)
+    with local_client(db) as client:
+        entries = client.get("/api/saved-measurements").json()["entries"]
+        blue = [entry for entry in entries if entry["label"] == "Blue"]
+        assert len(blue) == 2
+        assert all(entry["details"] == response.json() for entry in blue)
+        assert "details" not in next(entry for entry in entries if entry["label"] == "Other")
+        assert client.patch(f"/api/saved-measurements/{printed.id}/details", json={
+            "material": "PETG", "manufacturer": "",
+        }).status_code == 200
+        assert all(entry["details"] == {"material": "PETG", "manufacturer": ""}
+                   for entry in client.get("/api/saved-measurements").json()["entries"]
+                   if entry["label"] == "Blue")
+    with sqlite3.connect(db) as connection:
+        after = connection.execute("SELECT id, payload FROM measurements ORDER BY id").fetchall()
+    assert after[:3] == before
+
+
+@pytest.mark.parametrize("fields", [
+    {"material": ""}, {"material": "   "}, {"material": "x" * 61},
+    {"material": "PLA", "manufacturer": "x" * 121},
+    {"material": "PLA", "hex": "#000000"},
+])
+def test_local_details_reject_invalid_fields(tmp_path, fields):
+    db = tmp_path / "colors.sqlite3"
+    record = reading(1)
+    seed(db, record)
+    with local_client(db) as client:
+        assert client.patch(f"/api/saved-measurements/{record.id}/details", json=fields).status_code == 422
+        assert "details" not in client.get("/api/saved-measurements").json()["entries"][0]
+
+
+@pytest.mark.parametrize("fields", [
+    {"stability": "unstable"}, {"source": "simulated-td1s"},
+    {"scope_id": "spoolman:example:spool:1"}, {"scope": "batch"},
+])
+def test_local_details_reject_nonlocal_or_ineligible_readings(tmp_path, fields):
+    db = tmp_path / "colors.sqlite3"
+    record = reading(1, **fields)
+    seed(db, record)
+    with local_client(db) as client:
+        assert client.patch(f"/api/saved-measurements/{record.id}/details", json={"material": "PLA"}).status_code == 404
+
+
+def test_local_details_public_and_missing_records(tmp_path):
+    db = tmp_path / "colors.sqlite3"
+    record = reading(1)
+    with local_client(db) as client:
+        assert client.patch(f"/api/saved-measurements/{record.id}/details", json={"material": "PLA"}).status_code == 404
+    seed(db, record)
+    with TestClient(create_app(db, public=True), base_url="http://localhost") as client:
+        assert client.patch(f"/api/saved-measurements/{record.id}/details", json={"material": "PLA"}).status_code == 403
+
+
+def test_removal_keeps_details_until_last_sample_type_removed(tmp_path):
+    db = tmp_path / "colors.sqlite3"
+    raw = reading(1)
+    printed = reading(2, sample_type="printed_sample", source="nix-mini3-usb-experimental")
+    seed(db, raw, printed)
+    with local_client(db) as client:
+        assert client.patch(f"/api/saved-measurements/{raw.id}/details", json={"material": "ASA"}).status_code == 200
+        assert client.delete(f"/api/saved-measurements/{raw.id}").status_code == 200
+        assert client.get("/api/saved-measurements").json()["entries"][0]["details"]["material"] == "ASA"
+        assert client.delete(f"/api/saved-measurements/{printed.id}").status_code == 200
+    seed(db, reading(3))
+    with local_client(db) as client:
+        assert "details" not in client.get("/api/saved-measurements").json()["entries"][0]
