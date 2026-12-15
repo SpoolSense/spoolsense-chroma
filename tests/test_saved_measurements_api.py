@@ -356,3 +356,26 @@ def test_removal_keeps_details_until_last_sample_type_removed(tmp_path):
     seed(db, reading(3))
     with local_client(db) as client:
         assert "details" not in client.get("/api/saved-measurements").json()["entries"][0]
+
+
+def test_creation_details_preserve_existing_spool_details(tmp_path):
+    db = tmp_path / "colors.sqlite3"
+    first = reading(1)
+    newer = reading(2)
+    seed(db, first, newer)
+    original = {"material": "ASA", "manufacturer": "Original brand"}
+    replacement = {"material": "PETG", "manufacturer": "Other brand"}
+    with local_client(db) as client:
+        first_url = f"/api/saved-measurements/{first.id}/details"
+        newer_url = f"/api/saved-measurements/{newer.id}/details"
+        assert client.patch(first_url + "?overwrite=false", json=original).json() == original
+        response = client.patch(newer_url + "?overwrite=false", json=replacement)
+        assert response.status_code == 200
+        assert response.json() == original
+        assert client.get("/api/saved-measurements").json()["entries"][0]["details"] == original
+        # Explicit Edit details retains its existing replacement behavior.
+        assert client.patch(newer_url, json=replacement).json() == replacement
+        assert client.get("/api/saved-measurements").json()["entries"][0]["details"] == replacement
+    with sqlite3.connect(db) as connection:
+        payloads = connection.execute("SELECT payload FROM measurements ORDER BY id").fetchall()
+    assert [Measurement.model_validate_json(row[0]) for row in payloads] == [first, newer]

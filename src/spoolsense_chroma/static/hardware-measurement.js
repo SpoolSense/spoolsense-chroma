@@ -210,11 +210,12 @@ field("save").addEventListener("click", async () => {
   renderMeasurement();
   try {
     const capture = value.capture;
-    const saved = await request(`/api/nix/captures/${capture.capture_id}/save`, {
+    capture.savedResult ??= await request(`/api/nix/captures/${capture.capture_id}/save`, {
       method: "POST", headers: { "X-Chroma-Nix-Token": capture.capture_token },
     });
+    await value.saveDetails?.(capture.savedResult.measurement);
     if (!current(value)) return;
-    value.apply(saved.measurement);
+    value.apply(capture.savedResult.measurement);
     dialog.close();
   } catch (error) {
     if (current(value)) field("status").textContent = error.message;

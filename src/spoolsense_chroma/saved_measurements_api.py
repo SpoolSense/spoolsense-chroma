@@ -125,7 +125,9 @@ def saved_measurements_router(db_path: Path, *, public: bool) -> APIRouter:
         }
 
     @router.patch("/api/saved-measurements/{measurement_id}/details")
-    def update_details(measurement_id: UUID, details: LocalFilamentDetails):
+    def update_details(
+        measurement_id: UUID, details: LocalFilamentDetails, overwrite: bool = True
+    ):
         if public:
             raise HTTPException(403, "Saved measurements are disabled on public sites")
         if not db_path.exists():
@@ -151,13 +153,20 @@ def saved_measurements_router(db_path: Path, *, public: bool) -> APIRouter:
                         "CREATE TABLE IF NOT EXISTS local_filament_details ("
                         "scope_id TEXT PRIMARY KEY, material TEXT NOT NULL, manufacturer TEXT NOT NULL)"
                     )
+                    conflict = (
+                        "DO UPDATE SET material = excluded.material, manufacturer = excluded.manufacturer"
+                        if overwrite else "DO NOTHING"
+                    )
                     connection.execute(
                         "INSERT INTO local_filament_details (scope_id, material, manufacturer) "
-                        "VALUES (?, ?, ?) ON CONFLICT(scope_id) DO UPDATE SET "
-                        "material = excluded.material, manufacturer = excluded.manufacturer",
+                        f"VALUES (?, ?, ?) ON CONFLICT(scope_id) {conflict}",
                         (record[0], details.material, details.manufacturer),
                     )
-            return details.model_dump()
+                    saved = connection.execute(
+                        "SELECT material, manufacturer FROM local_filament_details WHERE scope_id = ?",
+                        (record[0],),
+                    ).fetchone()
+            return {"material": saved[0], "manufacturer": saved[1]}
         except (sqlite3.Error, OSError) as exc:
             raise HTTPException(503, "Filament details could not be saved") from exc
 
