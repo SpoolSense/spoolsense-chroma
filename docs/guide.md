@@ -188,7 +188,10 @@ printing presets. OrcaSlicer exports a **portable published 3MF** carrying color
 assignments and mixing recipes, without a printer preset. Open it in OrcaSlicer
 2.5.3 with your own printer and nozzle selected and apply the published settings.
 Complete portable Orca slicing validation is **awaiting testing**.
-Both enable mixed color sublayers; PLA and PLA+ are accepted. Export excludes
+Both enable mixed color sublayers. Chroma currently exports PLA presets and
+accepts PLA/PLA+ only. This is a limitation of the current exporter; multicolor
+printing itself can use PETG, ASA, ABS and other materials with suitable settings.
+Export support for those materials still needs to be added. Export excludes
 auxiliary assets and existing G-code. Native
 supported projects retain their source geometry, placements and paint topology;
 portable models are assembled for placement in the target slicer. Review the
