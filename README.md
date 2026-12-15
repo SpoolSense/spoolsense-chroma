@@ -13,7 +13,10 @@ your printer's slots, and try a small color sample before printing the model.
 It runs on your own computer and opens in your browser. It's free, and there's
 no account to create.
 
-![Chroma showing the original model beside a preview of the mixed colors](docs/images/workbench.png)
+![CMYK Benchy in Chroma, with the original model and estimated mixed colors side by side](docs/images/workbench.png)
+
+CMYK Benchy by 3D Print Concepts, shown with Chroma's example CMYKW palette.
+The converted colors are estimates.
 
 **How does mixing work?** Your printer alternates thin layers of different
 filaments, and your eye blends them into one color. Chroma works out which
@@ -43,7 +46,7 @@ filaments to use and how much of each.
 ## What you need
 
 - A printer that can switch filaments, such as one with an AMS or a toolchanger
-- PLA or PLA+
+- Filaments suited to your printer and print settings
 - A multicolor 3MF, or the test model that comes with Chroma
 - One of these slicers:
 
@@ -54,6 +57,11 @@ filaments to use and how much of each.
 
 For other printers, the Orca export is the option to try. Check the imported
 recipes and sliced preview, then print a small sample before a full model.
+
+Multicolor printing can use PLA, PETG, ASA, ABS and other materials. Choose
+compatible filaments and the appropriate print settings for the material.
+**Chroma's current export limitation:** downloads use PLA presets and accept
+PLA/PLA+ only. PETG, ASA and ABS export support still needs to be added.
 
 You don't need a color scanner.
 
