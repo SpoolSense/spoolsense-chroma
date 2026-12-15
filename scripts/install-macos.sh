@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 
 ROOT="$HOME/Library/Application Support/SpoolSense Chroma"
-REF=dev
+REF=main
 PORT=8000
 START=1
 OPEN=1
@@ -14,7 +14,7 @@ WORK=""
 
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 usage() {
-  printf '%s\n' 'Usage: install-macos.sh [--port 8000] [--ref dev] [--no-start] [--no-open] [--root PATH]'
+  printf '%s\n' 'Usage: install-macos.sh [--port 8000] [--ref main] [--no-start] [--no-open] [--root PATH]'
 }
 while [ "$#" -gt 0 ]; do
   case "$1" in

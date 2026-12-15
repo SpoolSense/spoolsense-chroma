@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [string]$Root = (Join-Path $env:LOCALAPPDATA 'SpoolSense Chroma'),
-    [ValidatePattern('^[A-Za-z0-9._/-]+$')][string]$Ref = 'dev',
+    [ValidatePattern('^[A-Za-z0-9._/-]+$')][string]$Ref = 'main',
     [ValidateRange(1024,65535)][int]$Port = 8000,
     [string]$Launcher = (Join-Path ([Environment]::GetFolderPath('Desktop')) 'SpoolSense Chroma.lnk'),
     [string]$Source,

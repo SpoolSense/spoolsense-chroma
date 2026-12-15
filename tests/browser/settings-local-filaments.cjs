@@ -1,3 +1,5 @@
+const path = require('node:path');
+const { tmpdir } = require('node:os');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 (async () => {
@@ -48,7 +50,7 @@ const { chromium } = require('playwright');
     assert.equal(await page.locator('#edit-dialog').evaluate(e=>e.scrollWidth<=e.clientWidth),true);
     await page.locator('#close-dialog').click();
     await page.locator('#settings-open').click();
-    await page.screenshot({path:'/private/tmp/chroma-settings-mobile.png'});
+    await page.screenshot({path:path.join(process.env.CHROMA_BROWSER_ARTIFACTS || tmpdir(), "chroma-settings-mobile.png")});
     assert.deepEqual(errors,[]);
     console.log('Settings navigation, saved filament identity, add, confirmed removal, palette preservation and mobile layout passed.');
   } finally { await browser.close(); }

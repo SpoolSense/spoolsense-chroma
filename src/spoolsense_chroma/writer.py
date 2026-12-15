@@ -4,6 +4,7 @@ import io
 import json
 import math
 import os
+from array import array
 from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
@@ -24,6 +25,7 @@ from .reader import (
     PRODUCTION,
     RELATIONSHIPS,
     SEGMENTATION,
+    _check_source_palette_size,
     _hex,
     _model,
     _Package,
@@ -502,6 +504,7 @@ def _write_native(output, package, root, target_slots, metadata, plate=None, sce
     )
     if has_project_settings:
         colors = json.loads(package.read(SETTINGS, 4 * MIB)).get("filament_colour", [])
+        _check_source_palette_size(len(colors))
     else:
         colors = _published_colors(model.root)
         if colors is None:
@@ -512,10 +515,7 @@ def _write_native(output, package, root, target_slots, metadata, plate=None, sce
     slots = {i: target_slots[rgb] for i, rgb in valid_colors.items() if rgb in target_slots}
     # The preview includes every resolved printable face in the targets. An
     # unused default can use a physical slot while paint retains strict mapping.
-    unused_slots = (
-        valid_colors.keys() - slots.keys()
-        if plate is not None or not has_project_settings else frozenset()
-    )
+    unused_slots = valid_colors.keys() - slots.keys()
     remap = lru_cache(maxsize=32768)(lambda code: _remap_paint(code, slots))
     selection = None
     resources = None
@@ -558,7 +558,8 @@ def _write_portable(output, meshes, target_slots, metadata):
     _metadata(group, "extruder", 1)
     # Portable models have no P3C bed origin. Translate the entire assembly
     # together to center it in XY and seat its lowest point at Z=0.
-    bounds = []
+    lower = [math.inf] * 3
+    upper = [-math.inf] * 3
     with output.open(MODEL, "w") as stream:
         xml = XMLGenerator(stream, encoding="utf-8", short_empty_elements=True)
         xml.startDocument()
@@ -574,6 +575,12 @@ def _write_portable(output, meshes, target_slots, metadata):
         _write_model_metadata(xml, metadata)
         xml.startElement("resources", {})
         for number, mesh in enumerate(meshes, 1):
+            vertices = mesh["vertices"]
+            triangles = mesh["triangles"]
+            # Mark the referenced vertices, then assign their new indices as they are written.
+            remap = array("i", [-1]) * len(vertices)
+            for a, b, c in triangles:
+                remap[a] = remap[b] = remap[c] = 0
             ident = str(number)
             part = ET.SubElement(group, "part", id=ident, subtype="normal_part")
             _metadata(part, "name", mesh["name"])
@@ -581,27 +588,27 @@ def _write_portable(output, meshes, target_slots, metadata):
             xml.startElement("object", {"id": ident, "type": "model"})
             xml.startElement("mesh", {})
             xml.startElement("vertices", {})
-            for x, y, z in mesh["vertices"]:
+            next_index = 0
+            for index, vertex in enumerate(vertices):
+                if remap[index] < 0:
+                    continue
+                remap[index] = next_index
+                next_index += 1
+                x, y, z = vertex
                 xml.startElement("vertex", {"x": str(x), "y": str(y), "z": str(z)})
                 xml.endElement("vertex")
-            bounds.append(
-                [
-                    (
-                        min(v[i] for v in mesh["vertices"]),
-                        max(v[i] for v in mesh["vertices"]),
-                    )
-                    for i in range(3)
-                ]
-            )
+                for axis, value in enumerate(vertex):
+                    lower[axis] = min(lower[axis], value)
+                    upper[axis] = max(upper[axis], value)
             xml.endElement("vertices")
             xml.startElement("triangles", {})
-            for (a, b, c), color in zip(mesh["triangles"], mesh["colors"], strict=True):
+            for (a, b, c), color in zip(triangles, mesh["colors"], strict=True):
                 xml.startElement(
                     "triangle",
                     {
-                        "v1": str(a),
-                        "v2": str(b),
-                        "v3": str(c),
+                        "v1": str(remap[a]),
+                        "v2": str(remap[b]),
+                        "v3": str(remap[c]),
                         "paint_color": _leaf(target_slots[color]),
                     },
                 )
@@ -618,8 +625,7 @@ def _write_portable(output, meshes, target_slots, metadata):
         xml.endElement("object")
         xml.endElement("resources")
         offsets = []
-        for axis, pairs in enumerate(zip(*bounds)):
-            low, high = min(p[0] for p in pairs), max(p[1] for p in pairs)
+        for axis, (low, high) in enumerate(zip(lower, upper, strict=True)):
             offsets.append(128 - (low + high) / 2 if axis < 2 else -low)
         xml.startElement("build", {})
         xml.startElement(

@@ -1,7 +1,49 @@
 # Changelog
 
-User-facing changes are recorded here. Version 0.99.0 is the development
-prerelease on `dev`; 1.0.0 is reserved for the public launch.
+User-facing changes are recorded here. Version 0.99.0 was the development
+prerelease. The first public release is 1.0.0; it is not published yet.
+
+## 1.0.0 (Unreleased)
+
+### Added
+
+- Native Mac and Windows installers with desktop launchers, private Python
+  runtimes, USB scanner support and updates that preserve saved measurements.
+- Stable `main` install/update defaults, with development builds available
+  explicitly. Linux updates support both channels and back up managed data.
+- Nix Mini 3 printed-surface measurements, a quick Take measurement action,
+  saved local filaments, and printable measurement coupons.
+- Color-sample downloads for all selected recipes or a single recipe.
+- Recipe previews while editing, 10% arrow steps, total validation and
+  single-filament recipes. A color wheel supports manual filament selection.
+- A Settings area for hardware, integrations and catalogues; clearer filament
+  names and drag, touch and keyboard ordering in the physical palette.
+- Larger-model support and a plate picker for multi-plate projects.
+- Browser checks in CI, improved integration handling and automatic Linux
+  update backups with preservation checks.
+
+### Changed
+
+- Automatic prediction uses paired TD1S color/TD readings when available.
+  Nix printed-surface colors use the color model. Personal printed-response
+  profiles and experimental overrides remain optional under Advanced.
+- Sample recommendations accompany poor predicted color matches.
+- Raw measurements remain separate from catalogue colors and printed profiles.
+
+### Validation and limitations
+
+- TD1S and Nix Mini 3 USB captures passed on macOS and Windows 11. Windows was
+  tested in Proxmox with USB passthrough, including native installation and
+  updates with measurements/settings retained.
+- Bambu sidewall studies, mixed-color prints and Nix coupon measurements provide
+  evidence for the tested materials and settings. Predictions remain estimates.
+- Physical Raspberry Pi performance and complete portable Orca slicing
+  validation are **awaiting testing**. Pi/Linux Docker scanner acceptance and
+  additional Windows recovery checks remain follow-ups.
+- See [release readiness](docs/release-readiness.md) for the tested scope.
+
+The entry below records the earlier development stage; its validation notes
+are historical and are superseded by the current status above.
 
 ## 0.99.0 (Unreleased)
 

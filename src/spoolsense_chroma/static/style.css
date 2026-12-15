@@ -16,6 +16,7 @@
 .brand-logo { display: block; width: 216px; height: 72px; object-fit: contain; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 body { margin: 0; min-width: 300px; }
 button, input { font: inherit; }
 button { cursor: pointer; }
@@ -67,6 +68,14 @@ a.button { text-decoration: none; }
 .viewer-message { top: 50%; width: 100%; padding: 16px; text-align: center; transform: translateY(-50%); pointer-events: none; color: var(--muted); }
 .capacity, .metric { flex-shrink: 0; padding: 4px 7px; border-radius: 5px; background: var(--tint); color: var(--accent); font: 650 .74rem ui-monospace, SFMono-Regular, Consolas, monospace; white-space: nowrap; }
 .slots { border-top: 1px solid var(--line); }
+.slot-row { display: flex; position: relative; min-width: 0; border-bottom: 1px solid #e9eeea; background: var(--paper); }
+.slot-row .slot { min-width: 0; border-bottom: 0; padding-left: 4px; }
+.slot-grip { flex: 0 0 28px; padding: 0; border: 0; border-radius: 0; color: var(--muted); background: transparent; cursor: grab; touch-action: none; user-select: none; font-size: 1.35rem; }
+.slot-grip:hover { background: #eef4ef; color: var(--accent); }
+.slot-grip:focus-visible { outline-offset: -3px; }
+.slot-dragging { opacity: .55; cursor: grabbing; user-select: none; }
+.slot-drop-target { outline: 3px solid var(--accent); outline-offset: -3px; background: #eef4ef; }
+.slot-drop-target .slot { background: transparent; }
 .slot { width: 100%; display: grid; grid-template-columns: 27px 34px minmax(0,1fr) 16px; align-items: center; gap: 8px; padding: 10px 15px; border: 0; border-bottom: 1px solid #e9eeea; color: var(--ink); background: var(--paper); text-align: left; }
 .slot:hover { background: #f8faf7; }
 .slot:focus-visible { outline-offset: -2px; }
@@ -215,7 +224,7 @@ fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 12px 0; pa
   .palette { grid-row: 2; }
   .results { grid-row: 3; }
   .slots { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .slot:nth-child(odd) { border-right: 1px solid #e9eeea; }
+  .slot-row:nth-child(odd) { border-right: 1px solid #e9eeea; }
 }
 @media (max-width: 520px) {
   .topbar { height: 68px; padding-inline: 13px; }

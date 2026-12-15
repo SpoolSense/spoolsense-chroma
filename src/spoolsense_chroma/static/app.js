@@ -46,6 +46,108 @@ let cataloguePoll;
 let catalogueOffset = 0;
 let editorColor;
 let advancedOptions = false;
+let paletteDrag;
+let cancelledPalettePointer;
+let suppressPaletteClick = false;
+
+function finishPaletteDrag() {
+  const drag = paletteDrag;
+  paletteDrag = undefined;
+  if (!drag) return;
+  if (drag.moving) cancelledPalettePointer = drag.pointerId;
+  cancelAnimationFrame(drag.scrollFrame);
+  drag.row.classList.remove("slot-dragging");
+  byId("palette-slots").querySelectorAll(".slot-drop-target").forEach(row => row.classList.remove("slot-drop-target"));
+  if (drag.row.hasPointerCapture(drag.pointerId)) drag.row.releasePointerCapture(drag.pointerId);
+  return drag;
+}
+
+function paletteDropTarget(drag) {
+  const list = byId("palette-slots");
+  const row = document.elementFromPoint(drag.x, drag.y)?.closest(".slot-row");
+  list.querySelectorAll(".slot-drop-target").forEach(item => item.classList.remove("slot-drop-target"));
+  drag.to = row?.parentElement === list ? Number(row.dataset.index) : undefined;
+  if (drag.to !== undefined && drag.to !== drag.from) row.classList.add("slot-drop-target");
+}
+
+function scrollPaletteDrag() {
+  const drag = paletteDrag;
+  if (!drag?.moving) return;
+  const direction = drag.y < 48 ? -1 : drag.y > window.innerHeight - 48 ? 1 : 0;
+  if (direction) window.scrollBy(0, direction * 12);
+  paletteDropTarget(drag);
+  drag.scrollFrame = requestAnimationFrame(scrollPaletteDrag);
+}
+
+function startPaletteDrag(event, row, from) {
+  if (!event.isPrimary || event.button !== 0 || palette.length < 2) return;
+  // Leave touch scrolling available on the filament itself; its grip handles dragging.
+  if (event.pointerType !== "mouse" && !event.target.closest(".slot-grip")) return;
+  finishPaletteDrag();
+  cancelledPalettePointer = undefined;
+  paletteDrag = { row, from, to: from, pointerId: event.pointerId,
+    startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY };
+}
+
+window.addEventListener("pointermove", event => {
+  const drag = paletteDrag;
+  if (!drag || drag.pointerId !== event.pointerId) return;
+  drag.x = event.clientX;
+  drag.y = event.clientY;
+  if (!drag.moving && Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < 6) return;
+  event.preventDefault();
+  if (!drag.moving) {
+    drag.moving = true;
+    drag.row.setPointerCapture(drag.pointerId);
+    drag.row.classList.add("slot-dragging");
+    scrollPaletteDrag();
+  }
+  paletteDropTarget(drag);
+}, { passive: false });
+
+window.addEventListener("pointerup", event => {
+  const drag = paletteDrag?.pointerId === event.pointerId ? finishPaletteDrag() : undefined;
+  if (cancelledPalettePointer === event.pointerId) {
+    cancelledPalettePointer = undefined;
+    // Completed and cancelled drags must not also open the filament editor.
+    suppressPaletteClick = true;
+    setTimeout(() => { suppressPaletteClick = false; }, 0);
+  }
+  if (drag?.moving) reorderPalette(drag.from, drag.to);
+});
+window.addEventListener("pointercancel", event => {
+  if (paletteDrag?.pointerId === event.pointerId) finishPaletteDrag();
+  if (cancelledPalettePointer === event.pointerId) cancelledPalettePointer = undefined;
+});
+window.addEventListener("blur", finishPaletteDrag);
+window.addEventListener("keydown", event => {
+  if (event.key === "Escape" && paletteDrag) {
+    event.preventDefault();
+    finishPaletteDrag();
+  }
+});
+byId("palette-slots").addEventListener("click", event => {
+  if (suppressPaletteClick) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+}, true);
+
+function reorderPalette(from, to, { reveal = false } = {}) {
+  if (!Number.isInteger(to) || to === from || to < 0 || to >= palette.length) return;
+  const next = [...palette];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  const newIndices = new Map(next.map((filament, index) => [filament, index]));
+  const overrides = new Map([...recipeOverrides].map(([hex, recipe]) => [hex, {
+    ...recipe, indices: recipe.indices.map(index => newIndices.get(palette[index])),
+  }]));
+  updatePalette(next, { overrides });
+  byId("palette-reorder-status").textContent = `${filamentTitle(moved)} moved to slot ${to + 1}.`;
+  const grip = byId("palette-slots").querySelectorAll(".slot-grip")[to];
+  grip.focus({ preventScroll: true });
+  if (reveal) grip.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
 
 function element(tag, className, content) {
   const node = document.createElement(tag);
@@ -135,9 +237,30 @@ function renderSelectedFilament() {
 }
 
 function renderPalette() {
+  finishPaletteDrag();
   const list = byId("palette-slots");
   list.replaceChildren();
-  for (const filament of palette) {
+  for (const [index, filament] of palette.entries()) {
+    const row = element("div", "slot-row");
+    row.dataset.index = index;
+    const grip = element("button", "slot-grip", "⠿");
+    grip.type = "button";
+    grip.disabled = palette.length < 2;
+    grip.setAttribute("aria-label", `Reorder slot ${filament.slot}, ${filamentTitle(filament)}`);
+    grip.setAttribute("aria-describedby", "palette-reorder-help");
+    grip.title = "Drag to reorder. Use arrow keys to move a focused grip.";
+    grip.addEventListener("keydown", event => {
+      const destinations = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: palette.length - 1 };
+      if (Object.hasOwn(destinations, event.key)) {
+        event.preventDefault();
+        reorderPalette(index, destinations[event.key], { reveal: true });
+      }
+    });
+    row.addEventListener("pointerdown", event => startPaletteDrag(event, row, index));
+    row.addEventListener("lostpointercapture", event => {
+      if (event.target === row && paletteDrag?.pointerId === event.pointerId) finishPaletteDrag();
+    });
+    row.addEventListener("dragstart", event => event.preventDefault());
     const button = element("button", "slot");
     button.type = "button";
     button.setAttribute("aria-label", `Edit slot ${filament.slot}, ${filamentTitle(filament)}`);
@@ -149,7 +272,8 @@ function renderPalette() {
     text.append(element("span", "slot-name", filamentTitle(filament)), description);
     button.append(element("span", "slot-number", String(filament.slot).padStart(2, "0")), swatch(filament.hex), text, element("span", "chevron", "›"));
     button.addEventListener("click", () => openEditor(filament.slot));
-    list.append(button);
+    row.append(grip, button);
+    list.append(row);
   }
   byId("material-warning").textContent = paletteUsesMixedMaterials() ? "Warning: mixed material types. Use matching materials for a print." : "";
   byId("palette-summary").textContent = palette.some(({ synthetic }) => synthetic) ? "Includes synthetic examples. Edit a slot to choose a catalogue color." : "Loaded filament colors";
@@ -331,8 +455,9 @@ byId("advanced-toggle").addEventListener("click", () => {
 });
 
 function solveFilaments() {
-  return palette.map(({ name, manufacturer, hex, material, lab, lab_provenance, td_mm }) => ({
+  return palette.map(({ name, manufacturer, hex, material, lab, lab_provenance, td_mm, simulated }) => ({
     name, manufacturer: manufacturer || "Unspecified", material, hex,
+    ...(simulated ? { simulated: true } : {}),
     lab: lab ?? null, lab_provenance: lab ? lab_provenance || "measured" : null, td_mm: td_mm ?? null,
   }));
 }
@@ -445,11 +570,11 @@ async function solve({ overrides = recipeOverrides, calibration = activePrintCal
   }
 }
 
-function updatePalette(next) {
+function updatePalette(next, { overrides = new Map() } = {}) {
   const wasCalibrated = Boolean(activePrintCalibration || activeResponseProfile);
   clearResponseProfile();
   closeRecipeEditor();
-  recipeOverrides.clear();
+  recipeOverrides = overrides;
   activePrintCalibration = undefined;
   printCalibrationConfirm.checked = false;
   palette = next.map((filament, index) => ({ ...filament, slot: index + 1 }));
@@ -807,9 +932,9 @@ function showCalibrationFeedback(node, message, error = false) {
   node.classList.toggle("form-error", error);
 }
 
-async function runPrintCalibration(status, pending, work) {
+async function runPrintCalibration(status, pending, work, { activating = false } = {}) {
   if (printCalibrationBusy) return;
-  printCalibrationBusy = true;
+  printCalibrationBusy = activating ? "activating" : "working";
   refreshPrintCalibration();
   showCalibrationFeedback(status, pending);
   try {
@@ -921,7 +1046,16 @@ function openPrintCalibrationKey(key) {
   printCalibrationKey = { slicer, filaments, tiles, print_context: key.print_context };
   byId("print-calibration-slicer").value = slicer;
   byId("print-calibration-palette-help").textContent = filaments.map(({ slot, name }) => `Slot ${slot} · ${name}`).join(" / ");
-  printCalibrationTiles.replaceChildren(...[...tiles].sort((a, b) => a.number - b.number).map((tile) => {
+  const groups = new Map();
+  for (const tile of [...tiles].sort((a, b) => a.number - b.number)) {
+    const recipe = tile.physical_slots.map((slot, index) => [slot, Math.round(tile.ratios[index] * 100)])
+      .sort((a, b) => a[0] - b[0]);
+    const identity = JSON.stringify(recipe);
+    if (!groups.has(identity)) groups.set(identity, []);
+    groups.get(identity).push(tile);
+  }
+  printCalibrationTiles.replaceChildren(...[...groups.values()].map((group) => {
+    const tile = group[0];
     const details = element("details", "calibration-tile");
     const label = /^#[0-9a-f]{6}$/i.test(tile.target_hex) ? ` · ${tile.target_hex}` : "";
     const recipe = tile.physical_slots.map((slot, index) => `Slot ${slot} · ${Math.round(tile.ratios[index] * 100)}%`);
@@ -943,6 +1077,10 @@ function openPrintCalibrationKey(key) {
       renderCalibrationReading(details, tile.number, readingNumber),
       add,
     );
+    if (group.length > 1) {
+      details.querySelector("summary").after(element("p", "form-help",
+        `Tiles ${group.map(({ number }) => number).join(", ")} use the same recipe. Measure tile ${tile.number} once per print run. Use a separate print run for holdout measurements.`));
+    }
     details.open = tile.number === 1;
     return details;
   }));
@@ -1052,7 +1190,7 @@ printCalibrationActivate.addEventListener("click", () => {
     updateConversionTarget();
     printCalibrationConfirm.checked = false;
     return "Print calibration is active.";
-  });
+  }, { activating: true });
 });
 byId("print-calibration-clear").addEventListener("click", () => {
   activePrintCalibration = undefined;
@@ -1381,6 +1519,8 @@ function updateCatalogueCredit() {
 function fillEditor(filament) {
   const tdSource = filament.tdSource ?? (filament.inventory && !filament.inventory.local_measurement_id ? "Spoolman optical field" : filament.source);
   editorColor = { ...filament, tdSource };
+  byId("save-catalogue").disabled = Boolean(filament.simulated);
+  if (filament.simulated) byId("save-catalogue").checked = false;
   byId("filament-name").value = filament.name ?? "";
   byId("filament-brand").value = filament.manufacturer ?? "";
   byId("filament-material").value = filament.material ?? "PLA";
@@ -1599,6 +1739,7 @@ form.addEventListener("submit", async (event) => {
     lab: hasLab ? values.map(Number) : null,
     lab_provenance: hasLab ? (editorColor.lab_provenance || "measured") : null,
     td_mm: td,
+    ...(editorColor.simulated ? { simulated: true } : {}),
   };
   if (!filament.name || !filament.material || (hasLab && !values.every(Boolean))) {
     errorNode.textContent = "Enter a name and material, and complete all three measured Lab fields if used.";
@@ -1623,7 +1764,7 @@ form.addEventListener("submit", async (event) => {
   const updated = { ...filament, type: editorColor.type, slot, synthetic, source, tdSource, scannerSpoolLabel, inventory, printer_slot: printerSlot, scannerInput, optional: previous ? previous.optional : "extra" };
   updatePalette(previous ? palette.map((entry) => entry.slot === slot ? updated : entry) : [...palette, updated]);
   editor.close();
-  byId("palette-slots").children[slot - 1]?.focus();
+  byId("palette-slots").children[slot - 1]?.querySelector(".slot")?.focus();
 });
 editor.addEventListener("cancel", (event) => { if (applyButton.disabled) event.preventDefault(); });
 editor.addEventListener("close", () => {
@@ -1640,7 +1781,7 @@ byId("close-dialog").addEventListener("click", () => editor.close());
 byId("remove-slot").addEventListener("click", () => {
   updatePalette(palette.filter(({ slot }) => slot !== editSlot));
   editor.close();
-  byId("palette-slots").children[Math.min(editSlot, palette.length) - 1]?.focus();
+  byId("palette-slots").children[Math.min(editSlot, palette.length) - 1]?.querySelector(".slot")?.focus();
 });
 byId("restore-black").addEventListener("click", () => updatePalette([...palette.slice(0, 3), examplePalette[3], ...palette.slice(3)]));
 byId("add-slot").addEventListener("click", () => openEditor(palette.length + 1));
@@ -1737,7 +1878,7 @@ function renderPaletteAdvice(session, report) {
       const slotIndex = palette.length;
       closePaletteAdvisor();
       updatePalette([...palette, { ...filament, source, optional: "extra" }]);
-      byId("palette-slots").children[slotIndex]?.focus();
+      byId("palette-slots").children[slotIndex]?.querySelector(".slot")?.focus();
     });
     const option = element("article", "advisor-option");
     option.append(head, metrics, add);
@@ -2508,7 +2649,7 @@ scannerSave.addEventListener("click", async () => {
     const scannerInput = !tdOnly && !capture.snapshot.simulated && measurement.source === "biqu-td1s"
       && !measurement.raw_data?.simulated && !Object.hasOwn(measurement.raw_data || {}, "device_calibration")
       ? scannerInputFor(values) : undefined;
-    fillEditor({ ...color, name, manufacturer, material, td_mm: values.td_mm, tdSource: source, scannerSpoolLabel: inventory ? undefined : session.spoolLabel, inventory, scannerInput });
+    fillEditor({ ...color, name, manufacturer, material, td_mm: values.td_mm, tdSource: source, simulated: Boolean(capture.snapshot.simulated) || Boolean(tdOnly && session.filament.simulated), scannerSpoolLabel: inventory ? undefined : session.spoolLabel, inventory, scannerInput });
     byId("save-catalogue").checked = false;
     updateEditorColorSource(`Measurement saved in Chroma's local ledger. ${editorLibraryOnly ? "You can close this window." : "Use filament to update the palette."}${inventory && !capture.snapshot.simulated ? " Open Integrations to review and save it to Spoolman." : ""} `);
     closeScanner();
@@ -2625,23 +2766,24 @@ function updateConversionTarget() {
 
 byId("conversion-slicer").addEventListener("change", () => {
   const slicer = byId("conversion-slicer").value;
+  let refreshRecipes = printCalibrationBusy === "activating" || responseProfileBusy === "activating";
   closePaletteAdvisor();
   if (activeResponseProfile && activeResponseProfile.context.slicer !== slicer) {
     clearResponseProfile();
-    if (!loadingModel) solve();
     setStatus("Printed response cleared because the slicer changed.");
-  } else if (responseProfileBusy === "activating" && !loadingModel) {
-    solve();
+    refreshRecipes = true;
   }
   if (activePrintCalibration && activePrintCalibration.context.slicer !== slicer) {
     activePrintCalibration = undefined;
     printCalibrationConfirm.checked = false;
     if (loadingModel) refreshPrintCalibration();
-    else solve();
     setStatus("Print calibration cleared because the slicer changed.");
+    refreshRecipes = true;
   }
   try { localStorage.setItem("chroma.export-slicer", slicer); } catch { /* Storage is optional. */ }
   updateConversionTarget();
+  // A new solve also invalidates an activation that has not become active yet.
+  if (refreshRecipes && !loadingModel) solve();
 });
 
 byId("convert").addEventListener("click", async () => {
