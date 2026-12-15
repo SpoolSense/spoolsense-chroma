@@ -259,7 +259,7 @@ async function paletteImportValidation(page) {
       assert.deepEqual(await page.locator("#palette-slots .slot").evaluateAll((slots) => slots.map((slot) => slot.getAttribute("aria-label"))),
         [`Edit slot 1, ${"P".repeat(80)} Reference 1`, "Edit slot 2, PLA Reference 2"]);
       await button(page, `Edit slot 1, ${"P".repeat(80)} Reference 1`).click();
-      assert.equal(await page.getByLabel("Material", { exact: true }).inputValue(), "P".repeat(80));
+      assert.equal(await page.locator("#edit-dialog").getByLabel("Material", { exact: true }).inputValue(), "P".repeat(80));
     }
     assert.equal(reads, 2);
   }

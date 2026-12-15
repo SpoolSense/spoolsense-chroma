@@ -365,6 +365,17 @@
       <button type="button" id="saved-measurements-more" class="button secondary" hidden>Load more saved readings</button>
     </div>
   </dialog>
+  <dialog id="local-details-dialog" aria-labelledby="local-details-heading">
+    <div class="dialog-head"><h2 id="local-details-heading">Edit filament details</h2><button type="button" id="local-details-close" class="button secondary" aria-label="Close filament details">×</button></div>
+    <form id="local-details-form" class="dialog-body">
+      <p id="local-details-label"></p>
+      <label>Material <input id="local-details-material" required maxlength="60" placeholder="e.g. PLA, PETG, ASA" autofocus></label>
+      <label>Brand (optional) <input id="local-details-brand" maxlength="120"></label>
+      <p class="form-help">Saved for this local spool label and filled in when you choose it. Measurements and filaments already in the palette stay unchanged.</p>
+      <p id="local-details-status" class="form-help" role="status"></p>
+      <button type="submit" id="local-details-save" class="button primary">Save details</button>
+    </form>
+  </dialog>
   <dialog id="integrations-dialog" aria-labelledby="integrations-heading">
     <div class="dialog-head"><h2 id="integrations-heading">Printer connections and measurements</h2><button type="button" id="integrations-close" class="button secondary" aria-label="Close integrations">×</button></div>
     <div class="dialog-body">
