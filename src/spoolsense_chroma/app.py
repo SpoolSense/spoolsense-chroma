@@ -228,6 +228,11 @@ def create_app(
                 "profile": "Bambu P3C · 0.4 mm · 0.20 mm Standard · PLA/PLA+",
                 "portable": False,
                 "available": conversion_profile_available(target="bambu"),
+                "setup_help": (
+                    "Install Bambu Studio with the P3C stock profiles on the computer running Chroma. "
+                    "For a custom installation, set CHROMA_BAMBU_PROFILES to its "
+                    "resources/profiles/BBL folder and restart Chroma."
+                ),
             },
             "orca": {
                 "name": "OrcaSlicer",

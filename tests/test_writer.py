@@ -462,3 +462,33 @@ def test_published_export_needs_no_profiles(monkeypatch, tmp_path):
     assert not writer.conversion_profile_available("bambu")
     assert writer.conversion_profile_available("orca")
     _convert(demo_3mf(), "orca")
+
+
+@pytest.mark.parametrize("variable", ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"])
+def test_windows_stock_profiles_are_detected(profiles, monkeypatch, tmp_path, variable):
+    import shutil
+
+    install = tmp_path / "installed"
+    root = install / "Bambu Studio" / "resources" / "profiles" / "BBL"
+    for kind in ("machine", "process", "filament"):
+        shutil.copytree(tmp_path / kind, root / kind)
+    monkeypatch.delenv("CHROMA_BAMBU_PROFILES")
+    monkeypatch.setattr(writer.sys, "platform", "win32")
+    for key in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv(variable, str(install))
+    assert writer._profile_root() == root
+    assert writer.conversion_profile_available()
+    _convert(demo_3mf())
+
+
+def test_profile_detection_skips_incomplete_installation(profiles, monkeypatch, tmp_path):
+    monkeypatch.delenv("CHROMA_BAMBU_PROFILES")
+    monkeypatch.setattr(writer, "_profile_candidates", lambda: [tmp_path / "missing", tmp_path])
+    assert writer._profile_root() == tmp_path
+
+
+def test_explicit_profile_override_does_not_fall_back(profiles, monkeypatch, tmp_path):
+    monkeypatch.setattr(writer, "_profile_candidates", lambda: [tmp_path])
+    monkeypatch.setenv("CHROMA_BAMBU_PROFILES", str(tmp_path / "missing"))
+    assert not writer.conversion_profile_available()

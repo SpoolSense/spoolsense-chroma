@@ -1,6 +1,6 @@
 # Bambu Studio mixed-filament projects
 
-The exporter targets Bambu Studio 2.9.2.62, P3C with a 0.4 mm nozzle, the 0.20 mm Standard process and Generic PLA. It builds a new, unsliced project. Each host needs Studio’s stock BBL profiles for the target release. On macOS the default location is the installed application's `Contents/Resources/profiles/BBL`. Other installations can set `CHROMA_BAMBU_PROFILES` to the corresponding folder. Keep its `machine`, `process` and `filament` directories with their inherited and included presets. The application reads these files locally during export. [Studio v02.09.02.62 profiles](https://github.com/bambulab/BambuStudio/tree/v02.09.02.62/resources/profiles/BBL)
+The exporter targets Bambu Studio 2.9.2.62, P3C with a 0.4 mm nozzle, the 0.20 mm Standard process and Generic PLA. It builds a new, unsliced project. Each host needs Studio’s stock BBL profiles for the target release. On macOS the default location is the installed application's `Contents/Resources/profiles/BBL`. On Windows the standard `Bambu Studio/resources/profiles/BBL` folder under Program Files is detected. Other installations can set `CHROMA_BAMBU_PROFILES` to the corresponding folder. Keep its `machine`, `process` and `filament` directories with their inherited and included presets. The application reads these files locally during export. [Studio v02.09.02.62 profiles](https://github.com/bambulab/BambuStudio/tree/v02.09.02.62/resources/profiles/BBL)
 
 ## Project settings and assignments
 
