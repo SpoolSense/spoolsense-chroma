@@ -220,15 +220,20 @@ For **OrcaSlicer 2.5.3**, apply the published color settings to your own printer
 and process. The file carries no printer preset. [Orca instructions](orca-export.md)
 
 For **Bambu Studio 2.9.2.62**, the current export targets P3C with 0.4 mm nozzles
-and the 0.20 mm Standard process. Supply its `resources/profiles/BBL` bundle on
-the Chroma host. The bundle ships inside Bambu Studio. On macOS it is
-`/Applications/BambuStudio.app/Contents/Resources/profiles/BBL`. On Windows, the standard installation under Program Files is detected too.
-For Linux or a custom installation, set `CHROMA_BAMBU_PROFILES` to the
-`resources/profiles/BBL` folder in the Bambu Studio installation.
-For Docker, copy that `BBL` folder to `profiles/BBL` in the checkout, set
-`CHROMA_PROFILE_SOURCE=./profiles/BBL` in `.env`, and recreate the service with
-`docker compose up -d`. Native hosts use `CHROMA_BAMBU_PROFILES` or automatic macOS/Windows installation
-detection. [Bambu profiles and limits](bambu-3mf-format.md)
+and the 0.20 mm Standard process. Chroma only needs the `resources/profiles/BBL`
+folder that comes with Bambu Studio. If you run Chroma on a server or Raspberry Pi,
+you can copy that folder from another computer without installing Bambu Studio
+on the Chroma host.
+
+- On macOS and Windows, Chroma detects standard Bambu Studio installations.
+- On Linux or with a custom installation, set `CHROMA_BAMBU_PROFILES` to the
+  `BBL` folder on the Chroma host. For a Linux desktop, Bambu Studio is available
+  from the [Bambu Studio releases page](https://github.com/bambulab/BambuStudio/releases).
+- For Docker, copy the `BBL` folder to `profiles/BBL` in the checkout, set
+  `CHROMA_PROFILE_SOURCE=./profiles/BBL` in `.env`, and recreate the service with
+  `docker compose up -d`.
+
+[Bambu profiles and limits](bambu-3mf-format.md)
 
 ## Add measurements and inventory when needed
 
